@@ -975,9 +975,31 @@ async function classifyPending(ids, classification, { bulk = false } = {}) {
  * @param {string} id
  */
 async function submitPending(id) {
+  const outcome = await sendPendingWorklog(id);
+  if (outcome.status === 'refused' && outcome.message) showToast(outcome.message, { durationMs: 8000 });
+  else if (outcome.status === 'failed') showToast(outcome.message, { durationMs: 10000 });
+}
+
+/**
+ * Sends a pending worklog to Jira (see submitPending()), for its row's Submit button or the Edit
+ * pending worklog panel's Submit to Jira. Once Jira has it, it's shown in the displayed week, with a
+ * toast; otherwise the caller shows why.
+ *
+ * @param {string} id
+ * @param {object} [options]
+ * @param {{ startedAt?: number, timeSpentSeconds?: number, comment?: string }} [options.changes] - The
+ *   panel's unsaved edits: stored with the submission, and sent instead of the stored values
+ * @param {{ startedAt: number, timeSpentSeconds: number, comment: string }} [options.expected] - With
+ *   `changes`, the values the edit started from; otherwise the stored ones, as the user saw them
+ * @returns {Promise<{ status: 'submitted' } | { status: 'refused', message?: string } |
+ *   { status: 'failed', message: string, stored: { startedAt: number, timeSpentSeconds: number, comment: string } }>}
+ *   'refused': nothing was sent or stored (no message when there's nothing to submit or no site);
+ *   'failed': Jira refused it or didn't answer, and it's kept in Pending with `stored`, the values sent
+ */
+async function sendPendingWorklog(id, { changes, expected } = {}) {
   const entry = findPendingWorklog(id);
   const client = currentClient;
-  if (!entry || !client) return;
+  if (!entry || !client) return { status: 'refused' };
 
   let result;
   try {
@@ -987,18 +1009,18 @@ async function submitPending(id) {
       id,
       site: siteId(client.deploymentType, client.baseUrl),
       // What the user saw when choosing to submit: a change made meanwhile in another tab is refused.
-      expected: { startedAt: entry.startedAt, timeSpentSeconds: entry.timeSpentSeconds, comment: entry.comment },
+      expected: expected ?? { startedAt: entry.startedAt, timeSpentSeconds: entry.timeSpentSeconds, comment: entry.comment },
+      changes,
       author: currentAggregatedData?.user
     });
   } catch (err) {
     // Refused before anything was sent: says why (too short, another site, already being submitted).
-    showToast(err.message, { durationMs: 8000 });
-    return;
+    return { status: 'refused', message: err.message };
   }
 
   if (result.status === 'failed' || result.status === 'uncertain') {
-    showToast(result.message, { durationMs: 10000 });
-    return;
+    const { startedAt, timeSpentSeconds, comment } = result.entry;
+    return { status: 'failed', message: result.message, stored: { startedAt, timeSpentSeconds, comment } };
   }
 
   // In Jira: show it in the displayed week (no reload), as after logging work by hand.
@@ -1012,6 +1034,17 @@ async function submitPending(id) {
     subtitle: result.message || formatWorklogDate(startedOn),
     durationMs: result.message ? 10000 : 5000
   });
+  return { status: 'submitted' };
+}
+
+/**
+ * The Edit pending worklog panel's changed fields as a pending worklog's changes (see
+ * timeTrackingStore's updatePending()); a field left undefined stays as it is.
+ * @param {{ started?: Date, timeSpentSeconds?: number, comment?: string }} changes
+ * @returns {{ startedAt?: number, timeSpentSeconds?: number, comment?: string }}
+ */
+function toPendingChanges(changes) {
+  return { startedAt: changes.started?.getTime(), timeSpentSeconds: changes.timeSpentSeconds, comment: changes.comment };
 }
 
 /**
@@ -1059,8 +1092,10 @@ function focusPendingWorklog(id, buttonClass) {
 
 /**
  * Opens a pending worklog in the worklog panel, to change its date, start time, duration, or
- * comment in this browser. Nothing is sent to Jira: saving changes only the pending worklog, and
- * only if no other tab changed it meanwhile.
+ * comment in this browser. Save sends nothing to Jira: it changes only the pending worklog, and
+ * only if no other tab changed it meanwhile. Submit to Jira (the paper plane) submits the form's
+ * values, saved or not, as the row's Submit does, and closes the panel once Jira has the worklog;
+ * otherwise the panel stays open with the form, showing why.
  * @param {string} id
  */
 function startEditPending(id) {
@@ -1078,8 +1113,9 @@ function startEditPending(id) {
     { durationMs: 8000 });
     return;
   }
-  // What the edit starts from: saving is refused if another tab changed these meanwhile.
-  const expected = { startedAt: entry.startedAt, timeSpentSeconds: entry.timeSpentSeconds, comment: entry.comment };
+  // What the edit starts from: saving is refused if another tab changed these meanwhile. A failed
+  // submission from the panel stores what it sent, which the panel's form then starts from.
+  let expected = { startedAt: entry.startedAt, timeSpentSeconds: entry.timeSpentSeconds, comment: entry.comment };
 
   worklogEditor = openWorklogEditor(worklogEditorRoot, {
     mode: 'pending',
@@ -1094,12 +1130,16 @@ function startEditPending(id) {
     },
     baseUrl: siteBaseUrl(entry.site),
     onSave: async (changes) => {
-      await timer.updatePending(id, {
-        startedAt: changes.started?.getTime(),
-        timeSpentSeconds: changes.timeSpentSeconds,
-        comment: changes.comment
-      }, expected);
+      await timer.updatePending(id, toPendingChanges(changes), expected);
       showToast(`Saved pending worklog for ${entry.issueKey}`, { success: true, subtitle: 'Kept in this browser until you submit it' });
+    },
+    onSubmit: async (changes) => {
+      const outcome = await sendPendingWorklog(id, { changes: toPendingChanges(changes), expected });
+      if (outcome.status === 'submitted') return;
+      if (outcome.stored) expected = outcome.stored;
+      const error = new Error(outcome.message || 'This pending worklog is no longer here, or no Jira site is connected, so nothing was sent.');
+      error.stored = Boolean(outcome.stored);
+      throw error;
     },
     onClose: () => {
       worklogEditor = null;

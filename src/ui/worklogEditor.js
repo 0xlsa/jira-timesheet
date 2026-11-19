@@ -2,7 +2,9 @@
  * Worklog panel, used to edit an existing worklog ('edit' mode) or log new work ('create'
  * mode), either on a given issue or on one the user picks in the panel. 'pending' mode edits a
  * pending worklog (a stopped timer session) kept in this browser: like 'edit', only changed fields
- * are saved, but through the caller's onSave alone, with no Delete, and nothing goes to Jira.
+ * are saved, but through the caller's onSave alone, with no Delete, and Save sends nothing to Jira.
+ * Its footer's Submit to Jira (paper plane) hands the form's values, saved or not, to the caller's
+ * onSubmit instead.
  *
  * - createWorklogEditorSession(): editing state (form values, validation, unsaved-changes and
  *   delete confirmations, busy state). No DOM; saving and deleting are injected callbacks.
@@ -13,6 +15,7 @@
 import { h, svg } from './dom.js';
 import { renderIssueStatusBadge, renderTimerIcon } from './weekView.js';
 import { renderIssuePicker, attachIssuePicker } from './issuePicker.js';
+import { renderSubmitIcon } from './pendingWorklogs.js';
 import { showPanel, hidePanel } from './panel.js';
 import {
   MAX_DURATION_HOURS,
@@ -59,12 +62,17 @@ function needsIssuePick(worklog, mode) {
  * @param {(values: object, issue: object) => Promise<void>} options.onSave - Edit: saves changed fields.
  *   Create: logs the new worklog from buildNewWorklog() on `issue`. Rejects with a user-facing Error.
  * @param {() => Promise<void>} [options.onDelete] - Deletes the worklog (edit only); rejects with a user-facing Error
+ * @param {(changes: object) => Promise<void>} [options.onSubmit] - Pending only: submits the worklog to Jira
+ *   with `changes` (the form's changed fields, as onSave gets them; none when nothing changed). Rejects with
+ *   a user-facing Error; one with `stored: true` means the changes are stored even so (the submission
+ *   stored them before it failed), so the form has no unsaved changes left.
  * @param {'edit' | 'create' | 'pending'} [options.mode='edit'] - 'pending' edits like 'edit', without deleting
  * @param {object} [options.initialForm] - Create: starting values from toNewWorklogForm()
  */
-export function createWorklogEditorSession(worklog, { onSave, onDelete, mode = 'edit', initialForm: newForm }) {
+export function createWorklogEditorSession(worklog, { onSave, onDelete, onSubmit, mode = 'edit', initialForm: newForm }) {
   const isCreate = mode === 'create';
   const canDelete = mode === 'edit';
+  const canSubmit = mode === 'pending' && typeof onSubmit === 'function';
   const pickIssue = needsIssuePick(worklog, mode);
   const initialForm = isCreate ? { ...newForm } : toEditForm(worklog);
   const state = {
@@ -72,7 +80,7 @@ export function createWorklogEditorSession(worklog, { onSave, onDelete, mode = '
     errors: {},
     // The issue to log work on; chosen in the panel when none was given
     issue: pickIssue ? null : worklog,
-    // 'saving' | 'deleting' while a Jira request is in flight
+    // 'saving' | 'deleting' | 'submitting' while a request is in flight
     busy: null,
     // 'discard' (unsaved changes on close) | 'delete' (confirm deletion)
     confirm: null,
@@ -83,6 +91,7 @@ export function createWorklogEditorSession(worklog, { onSave, onDelete, mode = '
     worklog,
     mode,
     pickIssue,
+    canSubmit,
     initialForm,
     state,
 
@@ -172,6 +181,38 @@ export function createWorklogEditorSession(worklog, { onSave, onDelete, mode = '
         return { status: 'saved' };
       } catch (err) {
         state.submitError = err?.message || (isCreate ? 'The work could not be logged.' : 'The worklog could not be saved.');
+        return { status: 'error' };
+      } finally {
+        state.busy = null;
+      }
+    },
+
+    /**
+     * Pending only: validates the form as Save does, then submits the worklog to Jira with the
+     * form's values, saved or not: only the changed fields go to onSubmit, so unchanged values
+     * (such as a duration's exact seconds) stay as stored. Unlike Save, it runs without changes too.
+     * A second call while one runs is ignored ('busy'), so the worklog is sent once.
+     * @returns {Promise<{ status: 'submitted' | 'invalid' | 'error' | 'busy' | 'ignored' }>}
+     */
+    async submit() {
+      if (!canSubmit) return { status: 'ignored' };
+      if (state.busy) return { status: 'busy' };
+
+      state.confirm = null;
+      const { errors } = validateEditForm(state.form);
+      state.errors = errors;
+      if (Object.keys(errors).length > 0) return { status: 'invalid' };
+
+      const changes = buildWorklogChanges(initialForm, state.form);
+      state.busy = 'submitting';
+      state.submitError = '';
+      try {
+        await onSubmit(changes);
+        return { status: 'submitted' };
+      } catch (err) {
+        state.submitError = err?.message || 'The worklog could not be submitted to Jira.';
+        // The values sent are stored now: the form, kept as it is, has nothing unsaved.
+        if (err?.stored) Object.assign(initialForm, state.form);
         return { status: 'error' };
       } finally {
         state.busy = null;
@@ -359,7 +400,13 @@ export function renderWorklogEditor(worklog, form, baseUrl, { mode = 'edit', tim
           h('span', { class: 'btn-spinner hidden', 'data-spinner': 'saving' }),
           h('span', { 'data-save-label': true }, isCreate ? 'Log work' : isPending ? 'Save' : 'Save changes')),
         // Log work only: the timer's Start or Stop, right of Log work.
-        isCreate && timerState !== undefined && renderEditorTimerButton(timerState)),
+        isCreate && timerState !== undefined && renderEditorTimerButton(timerState),
+        // Pending only: Submit to Jira, right of Save.
+        isPending && h('button', {
+          type: 'button', class: 'editor-submit-btn', 'data-action': 'submit', 'aria-label': 'Submit to Jira', title: 'Submit to Jira'
+        },
+          h('span', { class: 'btn-spinner hidden', 'data-spinner': 'submitting', 'aria-hidden': 'true' }),
+          renderSubmitIcon())),
 
       h('div', { class: 'editor-confirm hidden', 'data-confirm': 'discard', role: 'alertdialog', 'aria-labelledby': 'worklogEditorDiscardText' },
         h('p', { id: 'worklogEditorDiscardText' }, 'You have unsaved changes. Discard them?'),
@@ -400,7 +447,10 @@ function renderEditorTimerButton(timerState) {
  * @param {string} options.baseUrl
  * @param {(values: object, issue: object) => Promise<void>} options.onSave
  * @param {() => Promise<void>} [options.onDelete] - Edit only
- * @param {(reason: 'saved' | 'deleted' | 'closed') => void} options.onClose - Called as soon as the panel closes
+ * @param {(changes: object) => Promise<void>} [options.onSubmit] - Pending only: submits the worklog to Jira with
+ *   the form's changed fields (see createWorklogEditorSession()); the panel closes once it resolves, and stays
+ *   open, showing why, when it rejects
+ * @param {(reason: 'saved' | 'deleted' | 'submitted' | 'closed') => void} options.onClose - Called as soon as the panel closes
  *   (it's inert at once and finishes sliding out afterwards)
  * @param {'edit' | 'create' | 'pending'} [options.mode='edit'] - 'pending': a pending worklog kept in this
  *   browser, saved through onSave only (no Delete)
@@ -422,8 +472,8 @@ function renderEditorTimerButton(timerState) {
  *   `worklogId` is null when logging new work. `setDefaultDate` only applies when logging new work.
  *   `refreshTimer` shows the timer's current state on the issue's timer button (after a change in any tab).
  */
-export function openWorklogEditor(root, { worklog, baseUrl, onSave, onDelete, onClose, mode = 'edit', initialForm, timer, onDateChange, searchIssues }) {
-  const session = createWorklogEditorSession(worklog, { onSave, onDelete, mode, initialForm });
+export function openWorklogEditor(root, { worklog, baseUrl, onSave, onDelete, onSubmit, onClose, mode = 'edit', initialForm, timer, onDateChange, searchIssues }) {
+  const session = createWorklogEditorSession(worklog, { onSave, onDelete, onSubmit, mode, initialForm });
   const isCreate = mode === 'create';
   const saveLabel = isCreate ? 'Log work' : mode === 'pending' ? 'Save' : 'Save changes';
   const firstField = session.pickIssue ? '#worklogIssueSearch' : isCreate ? '#worklogEditHours' : '#worklogEditDate';
@@ -486,6 +536,7 @@ export function openWorklogEditor(root, { worklog, baseUrl, onSave, onDelete, on
     for (const action of ['delete', 'keep-worklog', 'confirm-delete']) {
       if (button(action)) button(action).disabled = Boolean(state.busy);
     }
+    syncSubmit();
     syncTimer();
     root.querySelector('[data-spinner="saving"]').classList.toggle('hidden', state.busy !== 'saving');
     root.querySelector('[data-spinner="deleting"]')?.classList.toggle('hidden', state.busy !== 'deleting');
@@ -510,6 +561,22 @@ export function openWorklogEditor(root, { worklog, baseUrl, onSave, onDelete, on
     for (const el of root.querySelectorAll('[data-confirm]')) {
       el.classList.toggle('hidden', el.dataset.confirm !== state.confirm);
     }
+  }
+
+  /**
+   * Pending only: Submit to Jira waits while any request runs (aria-disabled, so it keeps focus), with
+   * a spinner in place of its icon while it's the one running. Hidden without onSubmit.
+   */
+  function syncSubmit() {
+    const submitButton = button('submit');
+    if (!submitButton) return;
+    const { busy } = session.state;
+    submitButton.classList.toggle('hidden', !session.canSubmit);
+    if (busy) submitButton.setAttribute('aria-disabled', 'true');
+    else submitButton.removeAttribute('aria-disabled');
+    submitButton.setAttribute('aria-label', busy === 'submitting' ? 'Submitting to Jira…' : 'Submit to Jira');
+    submitButton.querySelector('[data-spinner="submitting"]').classList.toggle('hidden', busy !== 'submitting');
+    submitButton.querySelector('svg').classList.toggle('hidden', busy === 'submitting');
   }
 
   /** Shows the timer's current state, and any start or stop in progress, on the footer's timer button. */
@@ -602,6 +669,19 @@ export function openWorklogEditor(root, { worklog, baseUrl, onSave, onDelete, on
       session.requestDelete();
       sync();
       button('keep-worklog').focus();
+    } else if (action === 'submit') {
+      // Submits the form's values, saved or not; Save is never involved.
+      const pending = session.submit();
+      sync();
+      const { status } = await pending;
+      if (!isOpen) return;
+      if (status === 'submitted') {
+        close('submitted');
+        return;
+      }
+      sync();
+      if (status === 'invalid') root.querySelector('input.is-invalid')?.focus();
+      else if (status === 'error') button('submit').focus();
     } else if (action === 'timer') {
       // Starts or stops the timer on the issue; the form is never submitted from here.
       const issue = session.state.issue;

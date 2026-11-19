@@ -588,12 +588,7 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
      * @throws {TimeTrackingError} INVALID_PENDING, PENDING_NOT_FOUND, or PENDING_CHANGED
      */
     async updatePending(id, changes, expected) {
-      const { startedAt, timeSpentSeconds, comment } = changes ?? {};
-      if ((startedAt !== undefined && !isTimestamp(startedAt)) ||
-          (timeSpentSeconds !== undefined && (!Number.isSafeInteger(timeSpentSeconds) || timeSpentSeconds < 0)) ||
-          (comment !== undefined && typeof comment !== 'string')) {
-        throw new TimeTrackingError('Enter a valid date, start time, and duration.', 'INVALID_PENDING');
-      }
+      checkPendingChanges(changes);
 
       return transition((state) => {
         const current = state.pending.find((entry) => entry.id === id);
@@ -605,14 +600,9 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
             'PENDING_CHANGED');
         }
 
-        const next = { ...current };
+        const next = withPendingChanges(current, changes);
         // A refused submission created nothing in Jira; after an edit, it no longer describes this worklog.
         delete next.submission;
-        if (startedAt !== undefined) next.startedAt = startedAt;
-        if (timeSpentSeconds !== undefined) next.timeSpentSeconds = timeSpentSeconds;
-        if (comment !== undefined) next.comment = comment;
-        // Keeps the record valid (a stop never before its start) wherever the start moved.
-        next.stoppedAt = next.startedAt + next.timeSpentSeconds * 1000;
 
         return {
           state: { ...state, pending: state.pending.map((entry) => (entry.id === id ? next : entry)) },
@@ -727,17 +717,27 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
      * under a minute, belongs to another Jira site, or changed since the user chose to submit it.
      * Nothing is removed until completeSubmission().
      *
+     * With `changes` (unsaved edits from the Edit pending worklog panel), they're stored in the same
+     * write, as updatePending() would store them, and the edited worklog is the one sent: what's
+     * stored is always what Jira was sent, so an uncertain submission is checked against those
+     * values. `expected` is compared before the changes apply. Changes are refused once Jira may
+     * have the worklog (SUBMISSION_UNCERTAIN), unless they match what's stored.
+     *
      * @param {string} id
      * @param {object} options
      * @param {string} options.site - The connected Jira site's ID
      * @param {{ startedAt: number, timeSpentSeconds: number, comment: string }} [options.expected] - The
-     *   values the user chose to submit
+     *   values the user chose to submit (or, with `changes`, the values the edit started from)
+     * @param {{ startedAt?: number, timeSpentSeconds?: number, comment?: string }} [options.changes] - Edits
+     *   to store and submit
      * @returns {Promise<{ state: object, entry: object, previous: null | 'failed' | 'uncertain' }>} `entry`
      *   is the stored worklog to send; `previous` its state before, 'uncertain' meaning Jira may have
      *   it already (check before sending)
-     * @throws {TimeTrackingError} PENDING_NOT_FOUND, SUBMISSION_IN_PROGRESS, OTHER_SITE, TOO_SHORT, or PENDING_CHANGED
+     * @throws {TimeTrackingError} PENDING_NOT_FOUND, SUBMISSION_IN_PROGRESS, OTHER_SITE, TOO_SHORT,
+     *   PENDING_CHANGED, INVALID_PENDING, or SUBMISSION_UNCERTAIN
      */
-    beginSubmission(id, { site, expected } = {}) {
+    beginSubmission(id, { site, expected, changes } = {}) {
+      if (changes !== undefined) checkPendingChanges(changes);
       return transition((state) => {
         const current = state.pending.find((entry) => entry.id === id);
         if (!current) throw pendingNotFound();
@@ -751,13 +751,16 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
             `This worklog was tracked on ${siteHost(current.site)}, not the Jira site you're connected to, so it can't be submitted here.`,
             'OTHER_SITE');
         }
-        if (isTooShort(current)) {
+        const edited = changes === undefined ? current : withPendingChanges(current, changes);
+        if (isTooShort(edited)) {
           throw new TimeTrackingError('Jira needs a worklog of at least 1 minute. Edit the duration before submitting it.', 'TOO_SHORT');
         }
         if (expected && changedSince(current, expected)) {
           throw new TimeTrackingError('This pending worklog was changed in another tab. Check it, then submit it again.', 'PENDING_CHANGED');
         }
-        const entry = { ...current, submission: { state: 'submitting', at } };
+        // An edit once Jira may have the worklog could add it twice (as updatePending() refuses).
+        if (edited !== current && changedSince(current, edited)) refuseWhileSubmitted(current, at);
+        const entry = { ...edited, submission: { state: 'submitting', at } };
         return {
           state: { ...state, pending: state.pending.map((p) => (p.id === id ? entry : p)) },
           entry,
@@ -799,6 +802,39 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
       });
     }
   };
+}
+
+/**
+ * Refuses edits to a pending worklog that aren't valid values (see updatePending()).
+ * @param {{ startedAt?: number, timeSpentSeconds?: number, comment?: string }} [changes]
+ * @throws {TimeTrackingError} INVALID_PENDING
+ */
+function checkPendingChanges(changes) {
+  const { startedAt, timeSpentSeconds, comment } = changes ?? {};
+  if ((startedAt !== undefined && !isTimestamp(startedAt)) ||
+      (timeSpentSeconds !== undefined && (!Number.isSafeInteger(timeSpentSeconds) || timeSpentSeconds < 0)) ||
+      (comment !== undefined && typeof comment !== 'string')) {
+    throw new TimeTrackingError('Enter a valid date, start time, and duration.', 'INVALID_PENDING');
+  }
+}
+
+/**
+ * A pending worklog with edits applied (an undefined field is left as it is), its stop time
+ * following the start and duration.
+ * @param {object} entry
+ * @param {{ startedAt?: number, timeSpentSeconds?: number, comment?: string }} [changes] - Checked
+ *   with checkPendingChanges()
+ * @returns {object} A new object
+ */
+function withPendingChanges(entry, changes) {
+  const { startedAt, timeSpentSeconds, comment } = changes ?? {};
+  const next = { ...entry };
+  if (startedAt !== undefined) next.startedAt = startedAt;
+  if (timeSpentSeconds !== undefined) next.timeSpentSeconds = timeSpentSeconds;
+  if (comment !== undefined) next.comment = comment;
+  // Keeps the record valid (a stop never before its start) wherever the start moved.
+  next.stoppedAt = next.startedAt + next.timeSpentSeconds * 1000;
+  return next;
 }
 
 /** True when a pending worklog's values differ from the ones a user acted on. */

@@ -19,6 +19,10 @@ How to maintain this file (see "Changelog" under "Development and tests" in READ
 
 ## [Unreleased]
 
+### Added
+
+- Edit pending worklog has a Submit to Jira button beside Save. It sends the form's values, saved or not, and closes the panel once Jira has the worklog. If Jira refuses it, the panel stays open and says why.
+
 ## [1.2.2] - 2026-11-16
 
 ### Added

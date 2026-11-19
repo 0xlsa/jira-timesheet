@@ -289,10 +289,11 @@ export function createTimerController({
     releaseGroup: async (groupId) => (await mutate(() => store.releaseGroup(groupId), { rethrow: true, queue: true })).released,
 
     /**
-     * Marks a pending worklog as being submitted (see timeTrackingStore's beginSubmission()).
-     * Rejects with a user-facing Error when it can't be submitted.
+     * Marks a pending worklog as being submitted (see timeTrackingStore's beginSubmission()), storing
+     * any `changes` (unsaved edits) in the same write. Rejects with a user-facing Error when it can't
+     * be submitted.
      * @param {string} id
-     * @param {{ site: string, expected?: object }} options
+     * @param {{ site: string, expected?: object, changes?: object }} options
      * @returns {Promise<{ entry: object, previous: null | 'failed' | 'uncertain' }>}
      */
     beginSubmission: async (id, options) => {

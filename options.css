@@ -1253,10 +1253,11 @@ body {
   gap: 12px;
 }
 
-/* Circular add worklog button in the selected day's heading, and the timer and log work buttons
-   of each My Work row and Weekly Summary issue */
+/* Circular add worklog button in the selected day's heading, the timer and log work buttons
+   of each My Work row and Weekly Summary issue, and the Edit pending worklog panel's Submit to Jira */
 .day-summary-log-btn,
 .working-issue-timer-btn,
+.editor-submit-btn,
 .working-issues-view-btn,
 .working-issue-log-btn,
 .day-add-btn {
@@ -1277,6 +1278,7 @@ body {
 
 .day-summary-log-btn:hover,
 .working-issue-timer-btn:hover,
+.editor-submit-btn:hover,
 .working-issues-view-btn:hover,
 .working-issue-log-btn:hover,
 .day-add-btn:hover {
@@ -1287,6 +1289,7 @@ body {
 
 .day-summary-log-btn:focus-visible,
 .working-issue-timer-btn:focus-visible,
+.editor-submit-btn:focus-visible,
 .working-issues-view-btn:focus-visible,
 .working-issue-log-btn:focus-visible,
 .day-add-btn:focus-visible {
@@ -1296,6 +1299,7 @@ body {
 
 .day-summary-log-btn .icon,
 .working-issue-timer-btn .icon,
+.editor-submit-btn .icon,
 .working-issues-view-btn .icon,
 .working-issue-log-btn .icon,
 .day-add-btn .icon {
@@ -1333,6 +1337,26 @@ body {
 
 /* While a start or stop is in progress, or the timer is unavailable (aria-disabled keeps focus) */
 .working-issue-timer-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Submit to Jira in the Edit pending worklog panel's footer: the Log work panel's Start timer button
+   (solid primary blue, white icon), with a paper plane. Waits, dimmed, while the panel's request runs. */
+.editor-submit-btn {
+  color: #ffffff;
+  background-color: var(--primary);
+  border-color: var(--primary);
+}
+
+.editor-submit-btn:hover,
+.editor-submit-btn:active {
+  color: #ffffff;
+  background-color: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+.editor-submit-btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }

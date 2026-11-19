@@ -68,7 +68,9 @@ function toSourceWorklog(worklog, entry, author) {
  * Submits one pending worklog to Jira.
  *
  * 1. Marks it as being submitted (refused when it's under a minute, from another Jira site, changed
- *    since the user chose it, or already being submitted); that throws, and nothing is sent.
+ *    since the user chose it, or already being submitted); that throws, and nothing is sent. With
+ *    `changes` (unsaved edits from the Edit pending worklog panel), they're stored in the same write,
+ *    and the edited worklog is the one sent.
  * 2. After an uncertain submission, looks for it in Jira first; found, it's complete without sending.
  * 3. Creates the worklog, then removes the pending worklog. A refusal keeps it as failed; no answer
  *    keeps it as uncertain.
@@ -79,14 +81,18 @@ function toSourceWorklog(worklog, entry, author) {
  * @param {object} options.client - JiraClient for the connected site
  * @param {string} options.id - The pending worklog's ID
  * @param {string} options.site - The connected site's ID; the pending worklog must be from it
- * @param {object} [options.expected] - The values the user chose to submit
+ * @param {object} [options.expected] - The values the user chose to submit (with `changes`: the values
+ *   the edit started from)
+ * @param {{ startedAt?: number, timeSpentSeconds?: number, comment?: string }} [options.changes] - Edits
+ *   to store and submit
  * @param {object} [options.author] - Shown on the new worklog when Jira's answer has no author
  * @returns {Promise<{ status: 'submitted' | 'already-in-jira' | 'failed' | 'uncertain', entry: object,
- *   worklog?: object, message?: string }>} `worklog`, once Jira has it, as a source worklog of the week
+ *   worklog?: object, message?: string }>} `entry`: the worklog as sent (and stored, with any changes);
+ *   `worklog`, once Jira has it, as a source worklog of the week
  * @throws {Error} A user-facing reason when the pending worklog can't be submitted (step 1)
  */
-export async function submitPendingWorklog({ timer, client, id, site, expected, author }) {
-  const { entry, previous } = await timer.beginSubmission(id, { site, expected });
+export async function submitPendingWorklog({ timer, client, id, site, expected, changes, author }) {
+  const { entry, previous } = await timer.beginSubmission(id, { site, expected, ...(changes ? { changes } : {}) });
   const keep = async (uncertain, message) => {
     try {
       await timer.failSubmission(id, { uncertain, message: uncertain ? undefined : message });

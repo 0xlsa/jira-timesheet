@@ -25,6 +25,17 @@ const buttonIcon = (...shapes) => svg('svg', {
 }, ...shapes);
 
 /**
+ * The paper-plane icon of Submit to Jira: on each pending worklog's row, and in the Edit pending
+ * worklog panel's footer (src/ui/worklogEditor.js).
+ * @returns {SVGElement}
+ */
+export function renderSubmitIcon() {
+  return buttonIcon(
+    svg('line', { x1: '22', y1: '2', x2: '11', y2: '13' }),
+    svg('polygon', { points: '22 2 15 22 11 13 2 9 22 2' }));
+}
+
+/**
  * A pending worklog's duration: hours and minutes like the worklog cards ("1h 05m"), or seconds
  * under a minute ("45s"), so a short session never reads as nothing.
  * @param {number} seconds
@@ -172,9 +183,7 @@ function renderPendingWorklog(entry, currentSite, now, { menu, selected, notMove
         'aria-label': `Submit pending worklog for ${entry.issueKey}, started ${startTime}, to Jira`,
         title: blocked || (status === 'uncertain' ? 'Check Jira and submit' : 'Submit to Jira'),
         'aria-disabled': blocked ? 'true' : undefined
-      }, buttonIcon(
-        svg('line', { x1: '22', y1: '2', x2: '11', y2: '13' }),
-        svg('polygon', { points: '22 2 15 22 11 13 2 9 22 2' }))),
+      }, renderSubmitIcon()),
       h('button', {
         type: 'button', class: 'pending-edit-btn', 'data-pending-id': entry.id, 'data-focus-key': `edit:${entry.id}`,
         'aria-label': `Edit pending worklog for ${entry.issueKey}, started ${startTime}`, title: editBlocked || 'Edit pending worklog',
