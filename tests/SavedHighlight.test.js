@@ -42,9 +42,9 @@ function fakeClock(start = 1_000_000) {
 }
 
 describe('Saved highlight - which worklog, and for how long', () => {
-  it('lasts 3 seconds: 2 in full, then 1 of fading', () => {
-    assert.equal(SAVED_HIGHLIGHT_MS, 2000);
-    assert.equal(SAVED_FADE_MS, 1000);
+  it('lasts 3 seconds: 1 brightening, then 2 fading away', () => {
+    assert.equal(SAVED_HIGHLIGHT_MS, 1000);
+    assert.equal(SAVED_FADE_MS, 2000);
     assert.equal(SAVED_HIGHLIGHT_MS + SAVED_FADE_MS, 3000);
   });
 
@@ -270,25 +270,37 @@ describe('Saved highlight - styles', () => {
     assert.match(rule('.pending-worklog.is-just-saved'), /isolation: isolate/);
   });
 
-  it('shows for 2 seconds in full, then fades out over the last 1 of 3, carrying on from --saved-delay', () => {
+  it('lasts 3 seconds, carrying on from --saved-delay', () => {
     assert.match(rule('.pending-worklog.is-just-saved::after'), /animation: saved-highlight 3s linear var\(--saved-delay, 0ms\) both/);
     assert.match(rule('.saved-indicator'), /animation: saved-indicator 3s linear var\(--saved-delay, 0ms\) both/);
-    const fullShare = (SAVED_HIGHLIGHT_MS / (SAVED_HIGHLIGHT_MS + SAVED_FADE_MS)) * 100;
-    assert.equal(fullShare.toFixed(4), '66.6667');
-    assert.ok(css.includes('  33.3333%, 66.6667% {\n    opacity: 1;'), 'the band is shown in full until 2s');
-    assert.ok(css.includes('@keyframes saved-indicator {\n  0%, 66.6667% {'), 'the check shows until the fade, and goes with the band');
   });
 
-  it('opens with one gentle pulse of the band\'s background only, over its first second', () => {
+  it('blinks once, slowly, then fades away in the same motion: the band\'s background and opacity only', () => {
     const start = css.indexOf('@keyframes saved-highlight {');
     const keyframes = css.slice(start, css.indexOf('\n}\n', start));
-    assert.equal((1000 / (SAVED_HIGHLIGHT_MS + SAVED_FADE_MS) * 100).toFixed(4), '33.3333');
-    assert.equal((500 / (SAVED_HIGHLIGHT_MS + SAVED_FADE_MS) * 100).toFixed(4), '16.6667');
-    // Eased in and out, from the start: at 0.5s, the same green, deeper (halfway to the border's).
+    const peak = (SAVED_HIGHLIGHT_MS / (SAVED_HIGHLIGHT_MS + SAVED_FADE_MS)) * 100;
+    assert.equal(peak.toFixed(4), '33.3333');
+    // Eased from the start up to the deepest green at 1s (halfway to the border's green), at full strength.
     assert.match(keyframes, /0% \{\n {4}opacity: 1;\n {4}animation-timing-function: ease-in-out;/);
-    assert.match(keyframes, /16\.6667% \{\n {4}background-color: color-mix\(in srgb, var\(--success-bg\), var\(--success-border\)\);\n {4}animation-timing-function: ease-in-out;/);
-    // Back to the static band by 1s, which it keeps until the fade at 2s.
-    assert.match(keyframes, /33\.3333%, 66\.6667% \{\n {4}opacity: 1;\n {4}background-color: var\(--success-bg\);/);
+    assert.match(keyframes, /33\.3333% \{\n {4}opacity: 1;\n {4}background-color: color-mix\(in srgb, var\(--success-bg\), var\(--success-border\)\);\n {4}animation-timing-function: ease-in-out;/);
+    // From the peak straight to gone: no static phase and no second blink.
+    assert.match(keyframes, /100% \{\n {4}opacity: 0;\n {4}background-color: var\(--success-bg\);\n {2}\}$/);
+    assert.equal(keyframes.match(/^ {2}[\d.%, ]+\{/gm).length, 3, 'three keyframes: start, peak, end');
+    assert.equal(keyframes.split('color-mix(').length - 1, 1);
+  });
+
+  it('the check fades with the band, and narrows away only at the very end', () => {
+    const start = css.indexOf('@keyframes saved-indicator {');
+    const keyframes = css.slice(start, css.indexOf('\n}\n', start));
+    assert.match(keyframes, /0%, 33\.3333% \{\n {4}width: 14px;\n {4}margin-right: 6px;\n {4}opacity: 1;/);
+    assert.match(keyframes, /83\.3333% \{\n {4}width: 14px;\n {4}margin-right: 6px;/);
+    assert.ok(!/83\.3333% \{[^}]*opacity/.test(keyframes), 'its opacity keeps fading through 2.5s');
+    assert.match(keyframes, /100% \{\n {4}width: 0;\n {4}margin-right: 0;\n {4}opacity: 0;/);
+  });
+
+  it('animates nothing else', () => {
+    const start = css.indexOf('@keyframes saved-highlight {');
+    const keyframes = css.slice(start, css.indexOf('\n}\n', start));
     // Only the background: no scale, movement, border, or other change, and played once.
     for (const property of ['transform', 'scale', 'translate', 'box-shadow', 'border', 'width', 'height', 'margin']) {
       assert.ok(!keyframes.includes(`${property}:`), `no ${property} in the band's keyframes`);

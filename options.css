@@ -1827,7 +1827,7 @@ body {
 }
 
 /* A worklog just saved (src/ui/savedHighlight.js): the editing band's shape in soft green, with a
-   check before its summary, for 3 seconds: 2 in full, then fading out over the last. --saved-delay, set on
+   check before its summary, for 3 seconds: it brightens once, then fades away. --saved-delay, set on
    the row, is minus the time already shown, so a row drawn again carries on where it was. The band
    is ::after, below the contents, so it never covers a selected pending worklog's ::before band or
    takes clicks; the row keeps its size. */
@@ -1872,35 +1872,38 @@ body {
   height: 14px;
 }
 
-/* 2s of 3s shown in full (66.6667%), then the 1s fade. The band opens with one gentle pulse over its
-   first 1s (33.3333%): its green background deepens to halfway to the border's green at 0.5s
-   (16.6667%), then settles back. A row drawn again later carries on from --saved-delay, so the pulse
-   never plays twice; reduced motion (saved-highlight-instant) has none. */
+/* One slow blink that fades away in the same motion: over the first 1s of 3s (33.3333%), the band's
+   green deepens to halfway to the border's green; from there, it fades out over the last 2s, its
+   green easing back as it goes. The check fades with it, and narrows away only in the last 0.5s
+   (83.3333%), so the summary slides back once it's nearly gone. A row drawn again later carries on
+   from --saved-delay, so the blink never replays; reduced motion (saved-highlight-instant) has none. */
 @keyframes saved-highlight {
   0% {
     opacity: 1;
     animation-timing-function: ease-in-out;
   }
-  16.6667% {
+  33.3333% {
+    opacity: 1;
     background-color: color-mix(in srgb, var(--success-bg), var(--success-border));
     animation-timing-function: ease-in-out;
   }
-  33.3333%, 66.6667% {
-    opacity: 1;
-    background-color: var(--success-bg);
-    animation-timing-function: ease-out;
-  }
   100% {
     opacity: 0;
+    background-color: var(--success-bg);
   }
 }
 
 @keyframes saved-indicator {
-  0%, 66.6667% {
+  0%, 33.3333% {
     width: 14px;
     margin-right: 6px;
     opacity: 1;
-    animation-timing-function: ease-out;
+    animation-timing-function: ease-in-out;
+  }
+  83.3333% {
+    width: 14px;
+    margin-right: 6px;
+    animation-timing-function: ease-in;
   }
   100% {
     width: 0;

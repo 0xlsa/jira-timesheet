@@ -10,7 +10,7 @@
             "highlight": false
           },
           {
-            "text": "A worklog you've just saved is highlighted in its list for 3 seconds: a soft green band with a check, one gentle pulse, then it fades out. This covers logging work, editing a worklog, saving a pending worklog, and a pending worklog submitted to Jira, once it shows in the week.",
+            "text": "A worklog you've just saved is highlighted in its list for 3 seconds: a soft green band with a check, which brightens once and then fades away. This covers logging work, editing a worklog, saving a pending worklog, and a pending worklog submitted to Jira, once it shows in the week.",
             "highlight": false
           }
         ]

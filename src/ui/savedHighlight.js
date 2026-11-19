@@ -1,6 +1,6 @@
 /**
  * The highlight on a worklog just saved: a soft green band behind its row and a check before its
- * summary, for 3 seconds: one gentle pulse, then shown in full, then fading out (options.css,
+ * summary, for 3 seconds in one motion: it brightens once, then fades away (options.css,
  * .is-just-saved).
  *
  * - createSavedHighlight(): which worklog is highlighted, by its stable ID, and since when. One at
@@ -14,11 +14,11 @@
 
 import { h, svg } from './dom.js';
 
-/** How long the highlight shows in full, in milliseconds. */
-export const SAVED_HIGHLIGHT_MS = 2000;
+/** How long the highlight takes to brighten to its deepest green, in milliseconds. */
+export const SAVED_HIGHLIGHT_MS = 1000;
 
-/** How long it then takes to fade out (options.css's saved-highlight animation lasts both). */
-export const SAVED_FADE_MS = 1000;
+/** How long it then takes to fade away (options.css's saved-highlight animation lasts both). */
+export const SAVED_FADE_MS = 2000;
 
 /**
  * The page's highlighted worklog.
