@@ -1826,6 +1826,114 @@ body {
   pointer-events: none;
 }
 
+/* A worklog just saved (src/ui/savedHighlight.js): the editing band's shape in soft green, with a
+   check before its summary, for 3 seconds: 2 in full, then fading out over the last. --saved-delay, set on
+   the row, is minus the time already shown, so a row drawn again carries on where it was. The band
+   is ::after, below the contents, so it never covers a selected pending worklog's ::before band or
+   takes clicks; the row keeps its size. */
+.pending-worklog.is-just-saved {
+  position: relative;
+  isolation: isolate;
+}
+
+.worklog-item.is-just-saved::after,
+.pending-worklog.is-just-saved::after {
+  content: '';
+  position: absolute;
+  inset: 3px -8px;
+  z-index: -1;
+  border-radius: var(--radius-sm);
+  background-color: var(--success-bg);
+  box-shadow: inset 0 0 0 1px var(--success-border);
+  pointer-events: none;
+  animation: saved-highlight 3s linear var(--saved-delay, 0ms) both;
+}
+
+.pending-worklog.is-just-saved::after {
+  inset: 2px -8px;
+}
+
+/* The check: in the summary's line, so the row's height never changes; it narrows to nothing as
+   it fades, so the summary slides back instead of jumping. */
+.saved-indicator {
+  display: inline-flex;
+  vertical-align: -2px;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  overflow: hidden;
+  color: var(--success);
+  animation: saved-indicator 3s linear var(--saved-delay, 0ms) both;
+}
+
+.saved-indicator svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+
+/* 2s of 3s shown in full (66.6667%), then the 1s fade. The band opens with one gentle pulse over its
+   first 1s (33.3333%): its green background deepens to halfway to the border's green at 0.5s
+   (16.6667%), then settles back. A row drawn again later carries on from --saved-delay, so the pulse
+   never plays twice; reduced motion (saved-highlight-instant) has none. */
+@keyframes saved-highlight {
+  0% {
+    opacity: 1;
+    animation-timing-function: ease-in-out;
+  }
+  16.6667% {
+    background-color: color-mix(in srgb, var(--success-bg), var(--success-border));
+    animation-timing-function: ease-in-out;
+  }
+  33.3333%, 66.6667% {
+    opacity: 1;
+    background-color: var(--success-bg);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes saved-indicator {
+  0%, 66.6667% {
+    width: 14px;
+    margin-right: 6px;
+    opacity: 1;
+    animation-timing-function: ease-out;
+  }
+  100% {
+    width: 0;
+    margin-right: 0;
+    opacity: 0;
+  }
+}
+
+/* Reduced motion: the same 3 seconds, then gone at once, with no pulse, fade, or slide. */
+@media (prefers-reduced-motion: reduce) {
+  .worklog-item.is-just-saved::after,
+  .pending-worklog.is-just-saved::after,
+  .saved-indicator {
+    animation-name: saved-highlight-instant;
+    animation-duration: 3s;
+    animation-timing-function: step-end;
+  }
+
+  .saved-indicator {
+    animation-name: saved-indicator-instant;
+  }
+}
+
+@keyframes saved-highlight-instant {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes saved-indicator-instant {
+  from { width: 14px; margin-right: 6px; opacity: 1; }
+  to { width: 0; margin-right: 0; opacity: 0; }
+}
+
 .worklog-meta-row {
   display: flex;
   align-items: center;

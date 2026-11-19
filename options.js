@@ -56,6 +56,7 @@ import {
 import { MAX_WORKLOG_GROUPS, newGroupId, validateGroupDraft } from './src/worklog/worklogGroups.js';
 import { openWorklogGroupEditor } from './src/ui/worklogGroupEditor.js';
 import { createPendingActionsMenu } from './src/ui/pendingActionsMenu.js';
+import { createSavedHighlight, clearSavedRows } from './src/ui/savedHighlight.js';
 import { submitPendingWorklog } from './src/worklog/pendingSubmission.js';
 import { createTimerController } from './src/timer/timerController.js';
 import { loadAboutInfo, renderAboutSection, renderSettingsVersion } from './src/ui/aboutSection.js';
@@ -269,6 +270,9 @@ let pendingNotMoved = null;
 
 // Open Edit Worklog panel (see src/ui/worklogEditor.js), or null.
 let worklogEditor = null;
+// The worklog just saved from the panel, highlighted in its list for a few seconds by its ID
+// (src/ui/savedHighlight.js). Rows drawn since lose the highlight once it's over or replaced.
+const savedHighlight = createSavedHighlight({ onClear: () => clearSavedRows(daysContainer) });
 // True while the delete worklog confirmation is open.
 let isDeleteDialogOpen = false;
 // Open keyboard shortcuts drawer (see src/ui/shortcutsDrawer.js), or null.
@@ -619,6 +623,7 @@ function renderDays(aggregatedData, baseUrl = '') {
     onLogWork: aggregatedData.sourceWorklogs ? startLogWork : undefined,
     onDeleteWorklog: aggregatedData.sourceWorklogs ? confirmDeleteWorklog : undefined,
     editingWorklogId: worklogEditor?.worklogId,
+    justSaved: savedHighlight.get('worklog'),
     workingIssues: workingIssuesOptions(),
     holidays: holidaysForWeek(aggregatedData),
     dayExpanded: isDayPanelExpanded,
@@ -816,6 +821,7 @@ function pendingOptions() {
     onEdit: startEditPending,
     onDiscard: confirmDiscardPending,
     onSubmit: submitPending,
+    justSaved: savedHighlight.get('pending'),
     tab: pendingSelection.tab,
     onSelectTab: selectPendingTab,
     onMenu: togglePendingActions,
@@ -1023,9 +1029,11 @@ async function sendPendingWorklog(id, { changes, expected } = {}) {
     return { status: 'failed', message: result.message, stored: { startedAt, timeSpentSeconds, comment } };
   }
 
-  // In Jira: show it in the displayed week (no reload), as after logging work by hand.
+  // In Jira: show it in the displayed week (no reload), as after logging work by hand, highlighted
+  // there like a saved worklog. Its pending row is gone: the toast says it was submitted.
   const startedOn = new Date(result.worklog.started);
   if (currentAggregatedData?.sourceWorklogs && currentAggregatedData.weekDays.some((d) => d.dateKey === getLocalDateKey(startedOn))) {
+    savedHighlight.show('worklog', result.worklog.id);
     showWeek(replaceWorklogInWeek(currentAggregatedData, result.worklog), currentBaseUrl);
   }
   refreshActiveIssues();
@@ -1131,6 +1139,7 @@ function startEditPending(id) {
     baseUrl: siteBaseUrl(entry.site),
     onSave: async (changes) => {
       await timer.updatePending(id, toPendingChanges(changes), expected);
+      savedHighlight.show('pending', id);
       showToast(`Saved pending worklog for ${entry.issueKey}`, { success: true, subtitle: 'Kept in this browser until you submit it' });
     },
     onSubmit: async (changes) => {
@@ -1756,6 +1765,7 @@ function openLogWork({ issue, dateKey, returnFocusTo }) {
       // Add it to the displayed week (no reload) and show its day; another week loads it from Jira.
       if (currentAggregatedData?.sourceWorklogs && currentAggregatedData.weekDays.some((d) => d.dateKey === createdDateKey)) {
         selectedDateKey = createdDateKey;
+        savedHighlight.show('worklog', created.id);
         showWeek(replaceWorklogInWeek(currentAggregatedData, created), currentBaseUrl);
       }
       refreshActiveIssues();
@@ -1909,6 +1919,7 @@ function openEditor(worklogId) {
       const updated = await saveWorklogChanges(client, worklog, changes);
       // The user may have moved to another week meanwhile; that week reloads from Jira anyway.
       if (currentAggregatedData?.sourceWorklogs?.some((wl) => String(wl.id) === worklogId)) {
+        savedHighlight.show('worklog', updated.id ?? worklogId);
         showWeek(replaceWorklogInWeek(currentAggregatedData, updated), currentBaseUrl);
       }
       refreshActiveIssues();

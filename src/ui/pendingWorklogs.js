@@ -12,6 +12,7 @@
 
 import { fragment, h, svg } from './dom.js';
 import { tabAddButton, tabEditButton } from './tabBarButtons.js';
+import { renderSavedIndicator, savedRowAttributes } from './savedHighlight.js';
 import { formatDuration, formatWorklogDate } from '../worklog/worklogUtils.js';
 import { DEFAULT_CLASSIFICATION, isTooShort, submissionStatus } from '../timer/timeTrackingStore.js';
 import {
@@ -137,9 +138,11 @@ const SUBMISSION_FLAGS = {
  * @param {boolean | null} options.selected - In selection mode, whether it's selected (a checkbox
  *   first); null otherwise
  * @param {string} [options.notMoved] - Why the last bulk change didn't move it, flagged on the row
+ * @param {{ id: string, elapsedMs: number } | null} [options.justSaved] - The pending worklog just saved
+ *   (src/ui/savedHighlight.js): highlighted when it's this one
  * @returns {HTMLElement}
  */
-function renderPendingWorklog(entry, currentSite, now, { menu, selected, notMoved }) {
+function renderPendingWorklog(entry, currentSite, now, { menu, selected, notMoved, justSaved }) {
   const started = new Date(entry.startedAt);
   const startTime = formatPendingStartTime(started);
   // Added to the date and start time when there is one; whitespace alone counts as none.
@@ -156,9 +159,11 @@ function renderPendingWorklog(entry, currentSite, now, { menu, selected, notMove
     : '';
 
   const selecting = selected !== null;
+  const saved = savedRowAttributes(entry.id, justSaved);
   return h('li', {
-    class: `pending-worklog${short ? ' is-too-short' : ''}${otherSite ? ' is-other-site' : ''}${status ? ` is-${status}` : ''}${selected ? ' is-selected' : ''}${notMoved ? ' is-not-moved' : ''}`,
-    'data-pending-id': entry.id
+    class: `pending-worklog${short ? ' is-too-short' : ''}${otherSite ? ' is-other-site' : ''}${status ? ` is-${status}` : ''}${selected ? ' is-selected' : ''}${notMoved ? ' is-not-moved' : ''}${saved.highlighted ? ' is-just-saved' : ''}`,
+    'data-pending-id': entry.id,
+    style: saved.style
   },
     selecting && h('input', {
       type: 'checkbox', class: 'pending-select-checkbox', 'data-pending-id': entry.id, 'data-focus-key': `select:${entry.id}`,
@@ -168,7 +173,8 @@ function renderPendingWorklog(entry, currentSite, now, { menu, selected, notMove
     h('a', { href: `${baseUrl}/browse/${encodeURIComponent(entry.issueKey)}`, target: '_blank', rel: 'noopener noreferrer', class: 'issue-key-badge', title: `Open ${entry.issueKey} in Jira` },
       entry.issueKey),
     h('div', { class: 'pending-worklog-main' },
-      h('span', { class: 'pending-worklog-summary', title: entry.issueSummary || '' }, entry.issueSummary || 'No summary available'),
+      h('span', { class: 'pending-worklog-summary', title: entry.issueSummary || '' },
+        saved.highlighted && renderSavedIndicator(), entry.issueSummary || 'No summary available'),
       h('span', { class: 'pending-worklog-meta' },
         h('span', { class: 'pending-worklog-when' }, `${formatWorklogDate(started)}, ${startTime}${comment ? ` - ${comment}` : ''}`),
         short && h('span', { class: 'pending-flag is-warning', title: 'Jira needs at least 1 minute. Edit the duration before submitting it.' }, 'Under 1 minute'),
@@ -386,9 +392,11 @@ function renderSelectionBar(tabEntries, chosen, selection, groups) {
  * @param {Array<{ id: string, reason: string }>} [options.selection.notMoved] - The worklogs the last
  *   bulk change couldn't move, and why: each row is flagged
  * @param {string} [options.selection.notice] - What the last bulk change couldn't do, in the bar
+ * @param {{ id: string, elapsedMs: number } | null} [options.justSaved] - The pending worklog just saved,
+ *   by its ID, and how long its highlight has shown (src/ui/savedHighlight.js); highlighted in the list
  * @returns {DocumentFragment}
  */
-export function renderPendingWorklogs({ entries, site, now = Date.now(), onEdit, onDiscard, onSubmit, tab: requestedTab = DEFAULT_CLASSIFICATION, onSelectTab, onMenu, selection, groups = [], groupActions }) {
+export function renderPendingWorklogs({ entries, site, now = Date.now(), onEdit, onDiscard, onSubmit, tab: requestedTab = DEFAULT_CLASSIFICATION, onSelectTab, onMenu, selection, groups = [], groupActions, justSaved }) {
   const tab = resolveTab(requestedTab, groups);
   const selectedGroup = groups.find((group) => group.id === tab) ?? null;
   const summary = summarizeClassifications(entries, groups);
@@ -427,7 +435,7 @@ export function renderPendingWorklogs({ entries, site, now = Date.now(), onEdit,
   } else {
     const list = h('ul', { class: `pending-worklogs${selecting ? ' is-selecting' : ''}` }, [...tabEntries].reverse().map((entry) =>
       renderPendingWorklog(entry, site, now, {
-        menu: Boolean(onMenu), selected: selecting ? selectedIds.has(entry.id) : null, notMoved: notMoved.get(entry.id)
+        menu: Boolean(onMenu), selected: selecting ? selectedIds.has(entry.id) : null, notMoved: notMoved.get(entry.id), justSaved
       })));
     list.addEventListener('click', (event) => {
       const checkbox = selecting && event.target.closest('.pending-select-checkbox');

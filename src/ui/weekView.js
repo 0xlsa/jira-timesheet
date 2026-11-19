@@ -9,6 +9,7 @@ import { summarizeByIssue } from '../worklog/timeDistribution.js';
 import { formatDuration } from '../worklog/worklogUtils.js';
 import { elapsedSeconds, isSameIssue, isPaused } from '../timer/timeTrackingStore.js';
 import { formatPendingTotal, pendingTabTotals, renderPendingWorklogs, siteBaseUrl } from './pendingWorklogs.js';
+import { renderSavedIndicator, savedRowAttributes } from './savedHighlight.js';
 import { ALL_VIEW_ID, ALL_VIEW_NAME, dropPosition } from '../jira/customViews.js';
 import { tabAddButton, tabEditButton } from './tabBarButtons.js';
 
@@ -97,9 +98,10 @@ export function commentParagraphs(comment) {
  * @param {boolean} [options.editable=false] - Show the edit (pencil) button
  * @param {boolean} [options.canLogWork=false] - Show the log work (plus) button for the worklog's issue
  * @param {boolean} [options.deletable=false] - Show the delete (trash) button
+ * @param {boolean} [options.saved=false] - Just saved: a check before the summary (src/ui/savedHighlight.js)
  * @returns {DocumentFragment}
  */
-export function renderWorklogItem(wl, baseUrl, { editable = false, canLogWork = false, deletable = false } = {}) {
+export function renderWorklogItem(wl, baseUrl, { editable = false, canLogWork = false, deletable = false, saved = false } = {}) {
   const issueUrl = issueBrowseUrl(baseUrl, wl.issueKey);
   const issueKey = wl.issueKey || '';
   const worklogId = String(wl.id);
@@ -110,7 +112,7 @@ export function renderWorklogItem(wl, baseUrl, { editable = false, canLogWork = 
         wl.issueKey || 'ISSUE'),
       renderIssueStatusBadge(wl.issueStatus)),
     h('div', { class: 'worklog-body' },
-      h('span', { class: 'issue-summary', title: wl.issueSummary || '' }, wl.issueSummary),
+      h('span', { class: 'issue-summary', title: wl.issueSummary || '' }, saved && renderSavedIndicator(), wl.issueSummary),
       h('div', { class: 'worklog-meta-row' },
         h('span', { class: 'worklog-time' },
           metaIcon(
@@ -459,6 +461,8 @@ function uniqueIssues(issues) {
  * @param {(tab: string) => void} [options.pending.onSelectTab] - Called with a classification tab when it's chosen
  * @param {(id: string) => void} [options.pending.onMenu] - Called with a pending worklog's ID from its ⋯ button
  * @param {object} [options.pending.selection] - Selection mode (renderPendingWorklogs()'s `selection`)
+ * @param {{ id: string, elapsedMs: number } | null} [options.pending.justSaved] - The pending worklog just
+ *   saved (renderPendingWorklogs()'s `justSaved`)
  * @param {{ active?: boolean, pending?: boolean }} [options.groupsExpanded] - Whether each group is
  *   expanded; each is unless `false`
  * @param {(group: 'active' | 'pending', expanded: boolean) => void} [options.onGroupToggle] - Called
@@ -1152,7 +1156,7 @@ function renderWorkingIssuesGroups(pending, activeCount, activeContent, { groups
         entries: pending.entries, site: pending.site, now: pending.now,
         onEdit: pending.onEdit, onDiscard: pending.onDiscard, onSubmit: pending.onSubmit,
         tab: pending.tab, onSelectTab: pending.onSelectTab, onMenu: pending.onMenu, selection: pending.selection,
-        groups: pending.groups, groupActions: pending.groupActions
+        groups: pending.groups, groupActions: pending.groupActions, justSaved: pending.justSaved
       }));
     // Pointer-only: keyboard users move the group from its header button.
     const handle = movable ? h('span', { class: 'working-issues-group-handle', title: GROUP_HANDLE_TITLE, 'aria-hidden': 'true' }, gripIcon()) : null;
@@ -1579,6 +1583,8 @@ function renderWeeklySummary(week, baseUrl, actions) {
  * @param {(worklogId: string) => void} [options.onLogWork] - Called when a worklog's log work button is clicked; no log work buttons without it
  * @param {(worklogId: string) => void} [options.onDeleteWorklog] - Called when a worklog's delete button is clicked; no delete buttons without it
  * @param {string} [options.editingWorklogId] - Worklog currently open in the editor, highlighted in the list
+ * @param {{ id: string, elapsedMs: number } | null} [options.justSaved] - The worklog just saved, by its
+ *   ID, and how long its highlight has shown (src/ui/savedHighlight.js); highlighted in the list
  * @param {object} [options.workingIssues] - Options for renderWorkingIssues() (without `baseUrl`); no
  *   My Work section without it. The section has the ID `workingIssues`.
  * @param {Map<string, { icon: string, label: string }>} [options.holidays] - Public holiday shown
@@ -1601,7 +1607,7 @@ function renderWeeklySummary(week, baseUrl, actions) {
  * @param {object} [options.timer] - The timer, as renderWorkingIssues()'s `timer`: each Weekly
  *   Summary issue gets My Work's timer controls; none without it (updateWeekSummaryTimer() updates them)
  */
-export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, workingIssues, holidays, dayExpanded = false, onToggleDay, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer }) {
+export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, dayExpanded = false, onToggleDay, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer }) {
   container.replaceChildren();
 
   const weekDays = week.weekDays || [];
@@ -1699,11 +1705,14 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
 
     selectedDay.worklogs.forEach((wl) => {
       const itemEl = document.createElement('div');
-      itemEl.className = `worklog-item ${editingWorklogId && String(wl.id) === editingWorklogId ? 'is-editing' : ''}`;
+      const saved = savedRowAttributes(wl.id, justSaved);
+      itemEl.className = `worklog-item ${editingWorklogId && String(wl.id) === editingWorklogId ? 'is-editing' : ''}${saved.highlighted ? ' is-just-saved' : ''}`;
+      if (saved.style) itemEl.setAttribute('style', saved.style);
       itemEl.append(renderWorklogItem(wl, baseUrl, {
         editable: Boolean(onEditWorklog) && isEditableWorklog(wl),
         canLogWork: Boolean(onLogWork) && Boolean(wl.issueId || wl.issueKey),
-        deletable: Boolean(onDeleteWorklog) && isEditableWorklog(wl)
+        deletable: Boolean(onDeleteWorklog) && isEditableWorklog(wl),
+        saved: saved.highlighted
       }));
       listEl.appendChild(itemEl);
     });

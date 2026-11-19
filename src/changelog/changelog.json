@@ -8,6 +8,10 @@
           {
             "text": "Edit pending worklog has a Submit to Jira button beside Save. It sends the form's values, saved or not, and closes the panel once Jira has the worklog. If Jira refuses it, the panel stays open and says why.",
             "highlight": false
+          },
+          {
+            "text": "A worklog you've just saved is highlighted in its list for 3 seconds: a soft green band with a check, one gentle pulse, then it fades out. This covers logging work, editing a worklog, saving a pending worklog, and a pending worklog submitted to Jira, once it shows in the week.",
+            "highlight": false
           }
         ]
       }
