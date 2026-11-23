@@ -33,7 +33,7 @@ How to maintain this file (see "Changelog" under "Development and tests" in READ
 - Public Holidays can show the holidays of several countries at once. Add each country from the list in Settings, and remove one with its ✕ button. A country you selected before is kept.
   - The weekday cards show the flags of the countries with a holiday that day, after the weekday's name: up to two flags, then "+N" for the others (one flag and "+N" on a narrow card). Hover over them, or select the day, to see each holiday with its country and date.
 - The Next Public Holiday banner is now Upcoming Public Holidays: the next public holiday in each of your selected countries, however far away, in date order, each with its country's flag and name, its festive icon, and its date. Click a holiday to go to its week.
-  - Click the banner's header to expand or collapse it. Collapsed, it shows how many holidays are coming and the date of the next one. It stays as you left it.
+  - Click the banner's header to expand or collapse it. Its header always shows how many holidays are coming and the date of the next one. It stays as you left it.
   - Boxing Day, St. Stephen's Day, and the Day of Goodwill on December 26 have their own icon, a gift.
   - The Show Next Public Holiday setting is now Show Upcoming Public Holidays, and keeps its value.
 

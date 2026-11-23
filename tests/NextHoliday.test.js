@@ -278,10 +278,28 @@ describe('Upcoming public holidays - banner', () => {
     assert.equal(banner.querySelector('.upcoming-holidays-heading').textContent, 'Upcoming public holidays (2) · Next: Dec 25');
   });
 
+  it('centers the header as one group, and lists the holidays on the left with their flags lined up, wrapping', () => {
+    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+    const block = (selector) => css.match(new RegExp(`\\n${selector.replace(/\./g, '\\.')} \\{([^}]*)\\}`))?.[1] ?? '';
+    assert.match(block('.upcoming-holidays-toggle'), /display: flex;[^}]*justify-content: center;[^}]*width: 100%;/);
+    // One column, as wide as the widest entry (never wider than the banner), on the left; each entry
+    // fills it from its left edge, so the flags form a column.
+    assert.match(block('.upcoming-holidays-list'), /display: grid;\s*grid-template-columns: minmax\(0, max-content\);\s*justify-content: start;/);
+    assert.match(block('.upcoming-holidays-item'), /max-width: 100%;/);
+    assert.match(block('.upcoming-holiday'), /width: 100%;/);
+    assert.match(block('.upcoming-holiday'), /text-align: left;/);
+    // Never cut off: it wraps instead.
+    assert.doesNotMatch(block('.upcoming-holiday-text'), /nowrap|ellipsis/);
+    // The week navigation bar isn't part of the banner.
+    assert.doesNotMatch(css, /\.upcoming-holidays[^{]*\.week-nav/);
+  });
+
   it('keeps the expand and collapse styles: chevron direction, the sliding list, and reduced motion', () => {
     const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
     assert.match(css, /\.upcoming-holidays\.is-expanded \.upcoming-holidays-chevron \{\s*transform: rotate\(180deg\);/);
-    assert.match(css, /\.upcoming-holidays\.is-expanded \.upcoming-holidays-next \{\s*display: none;/);
+    // "· Next: …" shows expanded too: the header reads the same either way.
+    assert.doesNotMatch(css, /\.upcoming-holidays-next \{[^}]*display: none/);
+    assert.doesNotMatch(css, /\.is-expanded \.upcoming-holidays-next/);
     assert.match(css, /\.upcoming-holidays-body \{\s*display: grid;\s*grid-template-rows: 0fr;/);
     assert.match(css, /\.upcoming-holidays\.is-expanded \.upcoming-holidays-body \{\s*grid-template-rows: 1fr;/);
     assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.upcoming-holidays-body,\s*\.upcoming-holidays\.is-expanded \.upcoming-holidays-body \{\s*transition: none;/);

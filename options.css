@@ -451,9 +451,10 @@ body {
 
 /* Upcoming Public Holidays: the top section of the calendar context card, above the week
   navigation bar, with a divider under it (hidden with it). Its header (about 42px tall, the whole
-  banner while collapsed) expands and collapses it: the chevron, the icon, and the heading, from
-  the left. The holidays slide open below, their flags under the chevron (14px in, like it) and
-  their text under the heading's icon. */
+  banner while collapsed) expands and collapses it: the chevron, the icon, and the heading, together
+  in the middle. The holidays slide open below, as one block on the left, left-aligned within it
+  so the flags line up (flag, country, holiday, icon, and date in one compact line each, wrapping
+  when the banner is too narrow). The week navigation bar below keeps its own layout. */
 .upcoming-holidays {
   width: 100%;
   border-bottom: 1px solid var(--border-color);
@@ -464,6 +465,7 @@ body {
 .upcoming-holidays-toggle {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   width: 100%;
   min-height: 42px;
@@ -474,7 +476,7 @@ body {
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: center;
   cursor: pointer;
   transition: background-color var(--transition);
 }
@@ -505,16 +507,12 @@ body {
   white-space: nowrap;
 }
 
-/* The title shares My Work's (.working-issues-title); the count and the next date are secondary. */
+/* The title shares My Work's (.working-issues-title); the count and the next date are secondary.
+   The header reads the same expanded or collapsed: "Upcoming public holidays (3) · Next: Dec 8". */
 .upcoming-holidays-count,
 .upcoming-holidays-next {
   font-size: 14px;
   color: var(--text-subtle);
-}
-
-/* "· Next: Dec 16" only while collapsed: expanded, the list shows it. */
-.upcoming-holidays.is-expanded .upcoming-holidays-next {
-  display: none;
 }
 
 /* Down while collapsed, up while expanded (sized like My Work's chevron, .working-issues-chevron). */
@@ -537,7 +535,12 @@ body {
   transition: grid-template-rows 0.2s ease-in-out, visibility 0s;
 }
 
+/* The entries in one column, as wide as the widest of them (never wider than the banner), on the
+   left: each starts at the column's left edge, so the flags line up. */
 .upcoming-holidays-list {
+  display: grid;
+  grid-template-columns: minmax(0, max-content);
+  justify-content: start;
   min-height: 0;
   overflow: hidden;
   margin: 0;
@@ -545,11 +548,17 @@ body {
   list-style: none;
 }
 
+.upcoming-holidays-item {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .upcoming-holidays-list > :last-child {
   margin-bottom: 8px;
 }
 
-/* One holiday: the flag, then "Country · Holiday 🎄 · Dec 25", lined up under the header's text. */
+/* One holiday: the flag, then "Country · Holiday 🎄 · Dec 25", across the column (so the
+   highlights are all as wide). */
 .upcoming-holiday {
   display: flex;
   align-items: center;
@@ -581,11 +590,10 @@ body {
   text-align: center;
 }
 
+/* One line, or more where the banner is too narrow for it: never cut off. */
 .upcoming-holiday-text {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .upcoming-holiday-name {
