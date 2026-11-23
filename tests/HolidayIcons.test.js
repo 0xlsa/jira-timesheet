@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyHoliday, buildHolidayIndicators, westernEaster, orthodoxEaster, HOLIDAY_ICONS } from '../src/holidays/holidayIcons.js';
+import { classifyHoliday, buildHolidayIndicators, indicatorCountries, countryFlag, westernEaster, orthodoxEaster, HOLIDAY_ICONS } from '../src/holidays/holidayIcons.js';
 
 const isoDate = (time) => new Date(time).toISOString().slice(0, 10);
 
@@ -47,8 +47,31 @@ describe('Holiday icons', () => {
       { date: '2026-06-02', name: 'Republic Day' }
     ]);
     assert.equal(indicators.size, 2);
-    assert.deepEqual(indicators.get('2026-12-25'), { icon: HOLIDAY_ICONS.christmas, label: 'Quaid-e-Azam Day / Christmas Day' });
-    assert.deepEqual(indicators.get('2026-06-02'), { icon: '🎉', label: 'Republic Day' });
+    assert.deepEqual(indicators.get('2026-12-25'), {
+      icon: HOLIDAY_ICONS.christmas, label: 'Quaid-e-Azam Day / Christmas Day',
+      holidays: [{ name: 'Quaid-e-Azam Day', countryCodes: [] }, { name: 'Christmas Day', countryCodes: [] }]
+    });
+    assert.deepEqual(indicators.get('2026-06-02'), { icon: '🎉', label: 'Republic Day', holidays: [{ name: 'Republic Day', countryCodes: [] }] });
+  });
+
+  it("keeps each holiday's countries, the same name once per date", () => {
+    const indicators = buildHolidayIndicators([
+      { date: '2026-12-25', name: 'Christmas Day', countryCode: 'IT' },
+      { date: '2026-12-25', name: 'Christmas Day', countryCode: 'ZA' },
+      { date: '2026-12-25', name: 'Christmas Day', countryCode: 'ZA' },
+      { date: '2026-12-25', name: 'Quaid-e-Azam Day', countryCode: 'PK' }
+    ]);
+    const christmas = indicators.get('2026-12-25');
+    assert.deepEqual(christmas.holidays, [{ name: 'Christmas Day', countryCodes: ['IT', 'ZA'] }, { name: 'Quaid-e-Azam Day', countryCodes: ['PK'] }]);
+    assert.deepEqual(indicatorCountries(christmas), ['IT', 'ZA', 'PK']);
+    assert.deepEqual(indicatorCountries(undefined), []);
+  });
+
+  it("turns a country code into its flag, and anything else into nothing", () => {
+    assert.equal(countryFlag('IT'), '🇮🇹');
+    assert.equal(countryFlag('ZA'), '🇿🇦');
+    assert.equal(countryFlag('GB'), '🇬🇧');
+    for (const value of ['it', 'ITA', '', 'I1', null, undefined]) assert.equal(countryFlag(value), '', String(value));
   });
 
   it('maps each kind to its icon', () => {

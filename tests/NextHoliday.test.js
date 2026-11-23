@@ -25,7 +25,10 @@ const DATA = {
   'IT:2027': [{ date: '2027-01-01', name: "New Year's Day" }, { date: '2027-01-06', name: 'Epiphany' }],
   'FR:2026': [{ date: '2026-11-11', name: 'Armistice Day' }, { date: '2026-12-25', name: 'Christmas Day' }],
   // Two holidays on one date, as Nager.Date lists them for some countries.
-  'CH:2026': [{ date: '2026-12-25', name: 'Christmas Day' }, { date: '2026-12-25', name: 'Weihnachten' }]
+  'CH:2026': [{ date: '2026-12-25', name: 'Christmas Day' }, { date: '2026-12-25', name: 'Weihnachten' }],
+  'ZA:2026': [{ date: '2026-12-16', name: 'Day of Reconciliation' }, { date: '2026-12-25', name: 'Christmas Day' }, { date: '2026-12-26', name: 'Day of Goodwill' }],
+  'ZA:2027': [{ date: '2027-01-01', name: "New Year's Day" }],
+  'DE:2026': [{ date: '2026-12-25', name: 'Christmas Day' }, { date: '2026-12-26', name: "St. Stephen's Day" }]
 };
 
 /** A cache that records each request; `fail` makes every download fail. */
@@ -57,8 +60,8 @@ async function loaded(settings, options) {
 
 describe('Next public holiday - choosing it', () => {
   it('is the first holiday from today, whatever week is displayed', async () => {
-    const { holidays } = await loaded({ enabled: true, countryCode: 'IT' });
-    assert.deepEqual(holidays.nextHoliday('2026-10-30'), { dateKey: '2026-11-01', icon: HOLIDAY_ICONS.other, label: 'All Saints Day' });
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT'] });
+    assert.deepEqual(holidays.nextHoliday('2026-10-30'), { dateKey: '2026-11-01', icon: HOLIDAY_ICONS.other, label: 'All Saints Day', holidays: [{ name: 'All Saints Day', countryCodes: ['IT'] }] });
     assert.equal(holidays.nextHoliday('2026-11-02').dateKey, '2026-12-08');
     // Showing other weeks loads their years but doesn't change the next holiday.
     holidays.indicatorsFor(['2025-03-03']);
@@ -67,46 +70,47 @@ describe('Next public holiday - choosing it', () => {
   });
 
   it('includes a holiday today', async () => {
-    const { holidays } = await loaded({ enabled: true, countryCode: 'IT' });
-    assert.deepEqual(holidays.nextHoliday('2026-12-25'), { dateKey: '2026-12-25', icon: HOLIDAY_ICONS.christmas, label: 'Christmas Day' });
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT'] });
+    assert.deepEqual(holidays.nextHoliday('2026-12-25'), { dateKey: '2026-12-25', icon: HOLIDAY_ICONS.christmas, label: 'Christmas Day', holidays: [{ name: 'Christmas Day', countryCodes: ['IT'] }] });
   });
 
   it('crosses into next year once this year has no holiday left, loading it then', async () => {
-    const { holidays, cache } = await loaded({ enabled: true, countryCode: 'IT' });
+    const { holidays, cache } = await loaded({ enabled: true, countryCodes: ['IT'] });
     assert.equal(holidays.nextHoliday('2026-12-20').dateKey, '2026-12-25');
     assert.deepEqual(cache.calls, ['IT:2026'], 'next year isn\'t needed yet');
     assert.equal(holidays.nextHoliday('2026-12-27'), null, 'loading next year');
     await flush();
-    assert.deepEqual(holidays.nextHoliday('2026-12-27'), { dateKey: '2027-01-01', icon: HOLIDAY_ICONS.newYear, label: "New Year's Day" });
+    assert.deepEqual(holidays.nextHoliday('2026-12-27'), { dateKey: '2027-01-01', icon: HOLIDAY_ICONS.newYear, label: "New Year's Day", holidays: [{ name: "New Year's Day", countryCodes: ['IT'] }] });
     assert.deepEqual(cache.calls, ['IT:2026', 'IT:2027']);
   });
 
   it('shows one holiday per date, with the weekday card\'s icon and names', async () => {
-    const { holidays } = await loaded({ enabled: true, countryCode: 'CH' });
-    assert.deepEqual(holidays.nextHoliday('2026-12-01'), { dateKey: '2026-12-25', icon: HOLIDAY_ICONS.christmas, label: 'Christmas Day / Weihnachten' });
-    assert.deepEqual(holidays.indicatorsFor(['2026-12-25']).get('2026-12-25'), { icon: HOLIDAY_ICONS.christmas, label: 'Christmas Day / Weihnachten' });
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['CH'] });
+    const holidaysThen = [{ name: 'Christmas Day', countryCodes: ['CH'] }, { name: 'Weihnachten', countryCodes: ['CH'] }];
+    assert.deepEqual(holidays.nextHoliday('2026-12-01'), { dateKey: '2026-12-25', icon: HOLIDAY_ICONS.christmas, label: 'Christmas Day / Weihnachten', holidays: holidaysThen });
+    assert.deepEqual(holidays.indicatorsFor(['2026-12-25']).get('2026-12-25'), { icon: HOLIDAY_ICONS.christmas, label: 'Christmas Day / Weihnachten', holidays: holidaysThen });
   });
 
   it('follows a change of country', async () => {
-    const { holidays } = await loaded({ enabled: true, countryCode: 'IT' });
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT'] });
     assert.equal(holidays.nextHoliday('2026-11-05').label, 'Immaculate Conception');
-    holidays.configure({ enabled: true, countryCode: 'FR' });
+    holidays.configure({ enabled: true, countryCodes: ['FR'] });
     assert.equal(holidays.nextHoliday('2026-11-05'), null, 'never the previous country\'s holiday');
     await flush();
     assert.equal(holidays.nextHoliday('2026-11-05').label, 'Armistice Day');
   });
 
   it('is none while the feature is off or without a country, and downloads nothing', async () => {
-    const off = await loaded({ enabled: false, countryCode: 'IT' });
+    const off = await loaded({ enabled: false, countryCodes: ['IT'] });
     assert.equal(off.holidays.nextHoliday('2026-10-30'), null);
-    const noCountry = await loaded({ enabled: true, countryCode: '' });
+    const noCountry = await loaded({ enabled: true, countryCodes: [] });
     assert.equal(noCountry.holidays.nextHoliday('2026-10-30'), null);
     await flush();
     assert.deepEqual([...off.cache.calls, ...noCountry.cache.calls], []);
   });
 
   it('is none when there is no holiday left in the data', async () => {
-    const { holidays, cache } = await loaded({ enabled: true, countryCode: 'FR' });
+    const { holidays, cache } = await loaded({ enabled: true, countryCodes: ['FR'] });
     assert.equal(holidays.nextHoliday('2026-12-28'), null);
     await flush();
     assert.equal(holidays.nextHoliday('2026-12-28'), null, 'FR 2027 has no data here');
@@ -115,7 +119,7 @@ describe('Next public holiday - choosing it', () => {
 
   it('is none while the data is unavailable, and retries only after the usual wait', async (t) => {
     t.mock.method(console, 'warn', () => {});
-    const { holidays, cache, advance } = await loaded({ enabled: true, countryCode: 'IT' }, { cache: fakeCache({ fail: true }) });
+    const { holidays, cache, advance } = await loaded({ enabled: true, countryCodes: ['IT'] }, { cache: fakeCache({ fail: true }) });
     for (let i = 0; i < 5; i++) assert.equal(holidays.nextHoliday('2026-10-30'), null);
     await flush();
     assert.deepEqual(cache.calls, ['IT:2026'], 'one request, not one per render');
@@ -124,6 +128,60 @@ describe('Next public holiday - choosing it', () => {
     advance(RETRY_AFTER_MS);
     holidays.nextHoliday('2026-10-30');
     assert.deepEqual(cache.calls, ['IT:2026', 'IT:2026']);
+  });
+});
+
+describe('Next public holiday - several countries', () => {
+  it('is the earliest holiday across the selected countries, with its country', async () => {
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT', 'ZA'] });
+    assert.deepEqual(holidays.nextHoliday('2026-12-01'), { dateKey: '2026-12-08', icon: HOLIDAY_ICONS.other, label: 'Immaculate Conception', holidays: [{ name: 'Immaculate Conception', countryCodes: ['IT'] }] });
+    assert.deepEqual(holidays.nextHoliday('2026-12-09'), { dateKey: '2026-12-16', icon: HOLIDAY_ICONS.other, label: 'Day of Reconciliation', holidays: [{ name: 'Day of Reconciliation', countryCodes: ['ZA'] }] });
+  });
+
+  it('lists every country with a holiday that day, the same holiday once', async () => {
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT', 'ZA', 'DE'] });
+    assert.deepEqual(holidays.nextHoliday('2026-12-17'), {
+      dateKey: '2026-12-25', icon: HOLIDAY_ICONS.christmas, label: 'Christmas Day', holidays: [{ name: 'Christmas Day', countryCodes: ['IT', 'ZA', 'DE'] }]
+    });
+    assert.deepEqual(holidays.nextHoliday('2026-12-26').holidays, [
+      { name: "St. Stephen's Day", countryCodes: ['IT', 'DE'] },
+      { name: 'Day of Goodwill', countryCodes: ['ZA'] }
+    ]);
+  });
+
+  it('crosses into next year for each country only once its year has no holiday left', async () => {
+    const { holidays, cache } = await loaded({ enabled: true, countryCodes: ['IT', 'ZA'] });
+    assert.deepEqual(cache.calls, ['IT:2026', 'ZA:2026']);
+    assert.equal(holidays.nextHoliday('2026-12-27'), null, 'loading next year');
+    await flush();
+    assert.deepEqual(holidays.nextHoliday('2026-12-27').holidays, [{ name: "New Year's Day", countryCodes: ['IT', 'ZA'] }]);
+    assert.deepEqual(cache.calls, ['IT:2026', 'ZA:2026', 'IT:2027', 'ZA:2027']);
+  });
+
+  it('waits for every selected country before choosing, so a later one never replaces it', async () => {
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT'] });
+    holidays.configure({ enabled: true, countryCodes: ['IT', 'ZA'] });
+    assert.equal(holidays.nextHoliday('2026-12-09'), null, 'South Africa is loading');
+    await flush();
+    assert.equal(holidays.nextHoliday('2026-12-09').dateKey, '2026-12-16');
+  });
+
+  it('leaves out a country whose data is unavailable', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    const cache = fakeCache();
+    const getHolidays = cache.getHolidays;
+    cache.getHolidays = async (code, year) => { if (code === 'ZA') throw new Error('offline'); return getHolidays(code, year); };
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT', 'ZA'] }, { cache });
+    assert.equal(holidays.nextHoliday('2026-12-09').dateKey, '2026-12-25');
+  });
+
+  it('follows a country removed', async () => {
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT', 'ZA'] });
+    assert.equal(holidays.nextHoliday('2026-12-09').dateKey, '2026-12-16');
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
+    assert.equal(holidays.nextHoliday('2026-12-09').dateKey, '2026-12-25');
+    holidays.configure({ enabled: true, countryCodes: [] });
+    assert.equal(holidays.nextHoliday('2026-12-09'), null);
   });
 });
 
@@ -159,6 +217,32 @@ describe('Next public holiday - banner', () => {
     assert.equal(banner.dataset.date, '2026-12-25');
   });
 
+  it("shows the holiday's country, with its flag, before the name", () => {
+    const banner = h('button', { type: 'button', class: 'next-holiday-banner hidden' });
+    const names = { IT: 'Italy', ZA: 'South Africa' };
+    renderNextHolidayBanner(banner, { dateKey: '2026-12-08', icon: '🎉', label: 'Immaculate Conception', holidays: [{ name: 'Immaculate Conception', countryCodes: ['IT'] }] },
+      '2026-10-30', { countryName: (code) => names[code] });
+    assert.equal(banner.querySelector('.next-holiday-text').textContent, 'Next public holiday: 🇮🇹 Italy · Immaculate Conception · Tue, Dec 8');
+    assert.equal(banner.querySelector('.next-holiday-flag').textContent, '🇮🇹');
+    assert.equal(banner.querySelector('.next-holiday-name').textContent, 'Immaculate Conception');
+    assert.equal(banner.getAttribute('aria-label'), 'Next public holiday: Italy, Immaculate Conception, Tue, Dec 8. Show its week');
+    assert.equal(banner.getAttribute('title'), 'Next public holiday: 🇮🇹 Italy · Immaculate Conception · Tue, Dec 8');
+  });
+
+  it('shows every country with a holiday that day', () => {
+    const banner = h('button', { type: 'button', class: 'next-holiday-banner hidden' });
+    const names = { IT: 'Italy', ZA: 'South Africa', DE: 'Germany' };
+    renderNextHolidayBanner(banner, {
+      dateKey: '2026-12-26', icon: '🎉', label: "St. Stephen's Day / Day of Goodwill",
+      holidays: [{ name: "St. Stephen's Day", countryCodes: ['IT', 'DE'] }, { name: 'Day of Goodwill', countryCodes: ['ZA'] }]
+    }, '2026-10-30', { countryName: (code) => names[code] });
+    assert.equal(banner.querySelector('.next-holiday-text').textContent,
+      "Next public holiday: 🇮🇹 Italy, 🇩🇪 Germany · St. Stephen's Day / 🇿🇦 South Africa · Day of Goodwill · Sat, Dec 26");
+    assert.deepEqual(banner.querySelectorAll('.next-holiday-country').map((el) => el.dataset.countryCode), ['IT', 'DE', 'ZA']);
+    assert.equal(banner.getAttribute('aria-label'),
+      "Next public holiday: Italy, Germany, St. Stephen's Day; South Africa, Day of Goodwill, Sat, Dec 26. Show its week");
+  });
+
   it('hides, empty and taking no space, when there\'s no holiday to show', () => {
     const banner = h('button', { type: 'button', class: 'next-holiday-banner' });
     renderNextHolidayBanner(banner, { dateKey: '2026-12-25', icon: '🎄', label: 'Christmas Day' }, '2026-12-25');
@@ -168,6 +252,7 @@ describe('Next public holiday - banner', () => {
     assert.equal(banner.textContent, '');
     assert.equal(banner.hasAttribute('data-date'), false);
     assert.equal(banner.hasAttribute('aria-label'), false);
+    assert.equal(banner.hasAttribute('title'), false);
   });
 
   it('goes to the holiday\'s week, starting on Monday', () => {
@@ -184,50 +269,50 @@ describe('Next public holiday - settings', () => {
 
   it('is on for existing users who never set it, keeping their other choices', () => {
     assert.deepEqual(normalizeSettings({ publicHolidaysEnabled: true, publicHolidaysCountry: 'IT' }).publicHolidays,
-      { enabled: true, countryCode: 'IT', showNext: true });
+      { enabled: true, countryCodes: ['IT'], showNext: true });
     assert.equal(normalizeSettings({}).publicHolidays.showNext, true);
   });
 
   it('is saved and restored, and kept while the feature is off and when it\'s turned on again', async () => {
     const store = createSettingsStore(createMemoryStorageArea());
-    await store.save({ ...jira, publicHolidays: { enabled: true, countryCode: 'IT', showNext: false } });
-    assert.deepEqual((await store.load()).publicHolidays, { enabled: true, countryCode: 'IT', showNext: false });
-    await store.save({ ...jira, publicHolidays: { enabled: false, countryCode: 'IT', showNext: false } });
-    assert.deepEqual((await store.load()).publicHolidays, { enabled: false, countryCode: 'IT', showNext: false });
-    await store.save({ ...jira, publicHolidays: { enabled: true, countryCode: 'IT', showNext: false } });
+    await store.save({ ...jira, publicHolidays: { enabled: true, countryCodes: ['IT'], showNext: false } });
+    assert.deepEqual((await store.load()).publicHolidays, { enabled: true, countryCodes: ['IT'], showNext: false });
+    await store.save({ ...jira, publicHolidays: { enabled: false, countryCodes: ['IT'], showNext: false } });
+    assert.deepEqual((await store.load()).publicHolidays, { enabled: false, countryCodes: ['IT'], showNext: false });
+    await store.save({ ...jira, publicHolidays: { enabled: true, countryCodes: ['IT'], showNext: false } });
     assert.equal((await store.load()).publicHolidays.showNext, false, 'still off');
     // Saved without it (or without the section), it stays as it was.
-    await store.save({ ...jira, publicHolidays: { enabled: true, countryCode: 'IT' } });
+    await store.save({ ...jira, publicHolidays: { enabled: true, countryCodes: ['IT'] } });
     await store.save(jira);
     assert.equal((await store.load()).publicHolidays.showNext, false);
   });
 
   it('saves the Public Holidays settings on their own, keeping everything else', async () => {
     const store = createSettingsStore(createMemoryStorageArea());
-    await store.save({ ...jira, publicHolidays: { enabled: true, countryCode: 'IT', showNext: true } });
+    await store.save({ ...jira, publicHolidays: { enabled: true, countryCodes: ['IT'], showNext: true } });
     const before = await store.load();
-    await store.savePublicHolidays({ enabled: false, countryCode: 'IT', showNext: true });
+    await store.savePublicHolidays({ enabled: false, countryCodes: ['IT'], showNext: true });
     const after = await store.load();
-    assert.deepEqual(after.publicHolidays, { enabled: false, countryCode: 'IT', showNext: true });
+    assert.deepEqual(after.publicHolidays, { enabled: false, countryCodes: ['IT'], showNext: true });
     assert.deepEqual({ ...after, publicHolidays: null }, { ...before, publicHolidays: null });
-    await store.savePublicHolidays({ enabled: true, countryCode: 'FR', showNext: false });
-    assert.deepEqual((await store.load()).publicHolidays, { enabled: true, countryCode: 'FR', showNext: false });
+    await store.savePublicHolidays({ enabled: true, countryCodes: ['FR'], showNext: false });
+    assert.deepEqual((await store.load()).publicHolidays, { enabled: true, countryCodes: ['FR'], showNext: false });
   });
 
   it('can be saved on its own, keeping everything else', async () => {
     const store = createSettingsStore(createMemoryStorageArea());
-    await store.save({ ...jira, publicHolidays: { enabled: true, countryCode: 'IT', showNext: true } });
+    await store.save({ ...jira, publicHolidays: { enabled: true, countryCodes: ['IT'], showNext: true } });
     const before = await store.load();
     await store.saveShowNextHoliday(false);
     const after = await store.load();
-    assert.deepEqual(after.publicHolidays, { enabled: true, countryCode: 'IT', showNext: false });
+    assert.deepEqual(after.publicHolidays, { enabled: true, countryCodes: ['IT'], showNext: false });
     assert.deepEqual({ ...after, publicHolidays: null }, { ...before, publicHolidays: null });
     await store.saveShowNextHoliday(true);
     assert.equal((await store.load()).publicHolidays.showNext, true);
   });
 
   it('is independent of the weekday card indicators', async () => {
-    const { holidays } = await loaded({ enabled: true, countryCode: 'IT' });
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT'] });
     const settings = normalizeSettings({ publicHolidaysEnabled: true, publicHolidaysCountry: 'IT', publicHolidaysShowNext: false });
     assert.equal(settings.publicHolidays.enabled, true, 'indicators still on');
     assert.equal(holidays.indicatorsFor(['2026-12-25']).size, 1);
@@ -236,7 +321,7 @@ describe('Next public holiday - settings', () => {
 
   it('means no banner without a country', () => {
     const settings = normalizeSettings({ publicHolidaysEnabled: true, publicHolidaysShowNext: true });
-    assert.deepEqual(settings.publicHolidays, { enabled: false, countryCode: '', showNext: true });
+    assert.deepEqual(settings.publicHolidays, { enabled: false, countryCodes: [], showNext: true });
   });
 
   describe('switch', () => {
@@ -250,6 +335,7 @@ describe('Next public holiday - settings', () => {
       const elements = {
         toggle: h('input', { type: 'checkbox', role: 'switch' }),
         select: h('select'),
+        list: h('ul', { class: 'hidden' }),
         status: h('div', { class: 'field-hint hidden' }),
         error: h('div', { class: 'field-error' }),
         showNext: h('input', { type: 'checkbox', role: 'switch' })
@@ -276,52 +362,52 @@ describe('Next public holiday - settings', () => {
 
     it('applies turning the feature off and on at once, without Save Settings', async () => {
       const page = setupSection();
-      await page.section.fill({ enabled: true, countryCode: 'IT', showNext: false });
+      await page.section.fill({ enabled: true, countryCodes: ['IT'], showNext: false });
       page.turn(false);
-      assert.deepEqual(page.applied, [{ enabled: false, countryCode: 'IT', showNext: false }]);
+      assert.deepEqual(page.applied, [{ enabled: false, countryCodes: ['IT'], showNext: false }]);
       page.turn(true);
-      assert.deepEqual(page.applied[1], { enabled: true, countryCode: 'IT', showNext: false }, 'with the saved country');
+      assert.deepEqual(page.applied[1], { enabled: true, countryCodes: ['IT'], showNext: false }, 'with the saved country');
       assert.equal(page.error.textContent, '');
     });
 
     it('waits for a country before applying the feature turned on, without showing an error', async () => {
       const page = setupSection();
-      await page.section.fill({ enabled: false, countryCode: '', showNext: true });
+      await page.section.fill({ enabled: false, countryCodes: [], showNext: true });
       page.turn(true);
       await flush();
       assert.deepEqual(page.applied, [], 'nothing saved without a country');
       assert.equal(page.error.textContent, '', 'the error waits for Save Settings');
       page.choose('IT');
-      assert.deepEqual(page.applied, [{ enabled: true, countryCode: 'IT', showNext: true }]);
+      assert.deepEqual(page.applied, [{ enabled: true, countryCodes: ['IT'], showNext: true }]);
       // Save Settings still checks the section, and saves the same.
-      assert.deepEqual(page.section.validate(), { isValid: true, value: { enabled: true, countryCode: 'IT', showNext: true } });
+      assert.deepEqual(page.section.validate(), { isValid: true, value: { enabled: true, countryCodes: ['IT'], showNext: true } });
     });
 
     it('applies a change of country at once', async () => {
       const page = setupSection();
-      await page.section.fill({ enabled: true, countryCode: '', showNext: true });
+      await page.section.fill({ enabled: true, countryCodes: [], showNext: true });
       await flush();
       page.choose('IT');
       page.choose('');
-      assert.deepEqual(page.applied, [{ enabled: true, countryCode: 'IT', showNext: true }], 'no country while on isn\'t applied');
+      assert.deepEqual(page.applied, [{ enabled: true, countryCodes: ['IT'], showNext: true }], 'no country while on isn\'t applied');
     });
 
     it('applies as soon as it changes, without Save Settings', async () => {
       const page = setupSection();
-      await page.section.fill({ enabled: true, countryCode: 'IT', showNext: true });
+      await page.section.fill({ enabled: true, countryCodes: ['IT'], showNext: true });
       page.flip(false);
       page.flip(true);
       page.flip(false);
       assert.deepEqual(page.changes, [false, true, false]);
       // Filling the form (opening Settings) or turning the feature off doesn't count as a change.
-      await page.section.fill({ enabled: true, countryCode: 'IT', showNext: true });
+      await page.section.fill({ enabled: true, countryCodes: ['IT'], showNext: true });
       page.turn(false);
       assert.deepEqual(page.changes, [false, true, false]);
     });
 
     it('shows the saved value, and can only be changed while the feature is on', async () => {
       const page = setupSection();
-      await page.section.fill({ enabled: false, countryCode: 'IT', showNext: false });
+      await page.section.fill({ enabled: false, countryCodes: ['IT'], showNext: false });
       assert.equal(page.showNext.checked, false);
       assert.equal(page.showNext.disabled, true);
       page.turn(true);
@@ -335,12 +421,12 @@ describe('Next public holiday - settings', () => {
 
     it('saves its value with the section, apart from the feature switch', async () => {
       const page = setupSection();
-      await page.section.fill({ enabled: true, countryCode: 'IT', showNext: true });
+      await page.section.fill({ enabled: true, countryCodes: ['IT'], showNext: true });
       page.showNext.checked = false;
       page.select.value = 'IT';
-      assert.deepEqual(page.section.validate(), { isValid: true, value: { enabled: true, countryCode: 'IT', showNext: false } });
+      assert.deepEqual(page.section.validate(), { isValid: true, value: { enabled: true, countryCodes: ['IT'], showNext: false } });
       page.turn(false);
-      assert.deepEqual(page.section.validate(), { isValid: true, value: { enabled: false, countryCode: 'IT', showNext: false } });
+      assert.deepEqual(page.section.validate(), { isValid: true, value: { enabled: false, countryCodes: ['IT'], showNext: false } });
     });
 
     it('defaults to on when nothing is saved', async () => {

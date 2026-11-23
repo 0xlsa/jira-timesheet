@@ -12,6 +12,7 @@ import { formatPendingTotal, pendingTabTotals, renderPendingWorklogs, siteBaseUr
 import { renderSavedIndicator, savedRowAttributes } from './savedHighlight.js';
 import { ALL_VIEW_ID, ALL_VIEW_NAME, dropPosition } from '../jira/customViews.js';
 import { tabAddButton, tabEditButton } from './tabBarButtons.js';
+import { countryFlag, indicatorCountries } from '../holidays/holidayIcons.js';
 
 // Daily duration that fills a weekday card's indicator bar (visual only).
 const DAY_INDICATOR_FULL_SECONDS = 8 * 60 * 60;
@@ -1270,18 +1271,41 @@ function setWorkingIssuesExpanded(section, expanded) {
 }
 
 /**
- * Shows a weekday card's public holiday (or none): one icon on the right of the card's top row,
- * with the holiday's name as its tooltip and in the card's tooltip. (The Today badge is on the
- * day number's row, so the two never meet.)
+ * A day's public holidays as text: each name after the flags of the countries it's a holiday in,
+ * "🇮🇹 Immaculate Conception", joined with " / ".
+ *
+ * @param {{ label: string, holidays?: Array<{ name: string, countryCodes: string[] }> }} holiday
+ * @returns {string}
+ */
+export function holidayText(holiday) {
+  if (!holiday.holidays?.length) return holiday.label;
+  return holiday.holidays
+    .map(({ name, countryCodes }) => [...countryCodes.map(countryFlag), name].filter(Boolean).join(' '))
+    .join(' / ');
+}
+
+/**
+ * Shows a weekday card's public holidays (or none) on the right of the card's top row, which has
+ * room for two symbols beside the weekday name: with one country's holiday that day, its flag and
+ * the holiday's icon; with two countries', both flags; with more, the first flag and "+N" for the
+ * others. Each holiday's name, after its countries' flags, is their tooltip and in the card's
+ * tooltip. (The Today badge is on the day number's row, so the two never meet.)
  *
  * @param {HTMLElement} dayCard
  * @param {{ dayName: string, formattedDate: string, isToday: boolean }} day
- * @param {{ icon: string, label: string } | undefined} holiday
+ * @param {{ icon: string, label: string, holidays?: Array<{ name: string, countryCodes: string[] }> } | undefined} holiday
  */
 function showHoliday(dayCard, day, holiday) {
-  dayCard.title = holiday ? `${day.dayName}, ${day.formattedDate} · ${holiday.label}` : `${day.dayName}, ${day.formattedDate}`;
+  const text = holiday && holidayText(holiday);
+  dayCard.title = holiday ? `${day.dayName}, ${day.formattedDate} · ${text}` : `${day.dayName}, ${day.formattedDate}`;
+  const countries = holiday ? indicatorCountries(holiday) : [];
+  const flags = countries.length > 2 ? countries.slice(0, 1) : countries;
+  const more = countries.length - flags.length;
   dayCard.querySelector('.day-card-end')?.replaceChildren(...[
-    holiday && h('span', { class: 'day-holiday', role: 'img', 'aria-label': `Public holiday: ${holiday.label}`, title: holiday.label }, holiday.icon)
+    holiday && h('span', { class: 'day-holiday', role: 'img', 'aria-label': `Public holiday: ${text}`, title: text },
+      ...flags.map((code) => h('span', { class: 'day-holiday-flag', 'data-country-code': code }, countryFlag(code))),
+      more > 0 && h('span', { class: 'day-holiday-more' }, `+${more}`),
+      countries.length <= 1 && h('span', { class: 'day-holiday-icon' }, holiday.icon))
   ].filter(Boolean));
 }
 
@@ -1291,7 +1315,7 @@ function showHoliday(dayCard, day, holiday) {
  *
  * @param {HTMLElement} container - As passed to renderWeek()
  * @param {{ weekDays: Array<object> }} week
- * @param {Map<string, { icon: string, label: string }>} holidays
+ * @param {Map<string, { icon: string, label: string, holidays?: Array<{ name: string, countryCodes: string[] }> }>} holidays
  */
 export function updateHolidays(container, week, holidays) {
   for (const day of week.weekDays || []) {

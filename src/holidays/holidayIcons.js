@@ -5,7 +5,10 @@
  * calendar, 7 January; Easter computed for the year; and so on) and only when its English name
  * agrees, so another holiday that happens to fall on the same date isn't mislabeled. Anything
  * else, including holidays these rules don't cover, gets the generic icon. Only holidays the API
- * returned for the selected country are ever classified: nothing here adds a holiday.
+ * returned for the selected countries are ever classified: nothing here adds a holiday.
+ *
+ * Also the flag that marks which country a holiday belongs to. Flags are only ever shown next to a
+ * holiday (the banner and the weekday cards), never in the country list in Settings.
  */
 
 export const HOLIDAY_ICONS = {
@@ -109,24 +112,53 @@ export function classifyHoliday({ date, name }) {
 }
 
 /**
- * One indicator per date: the icon of the first classified holiday that day (else the generic
- * one), and every distinct name, for the tooltip.
+ * A country's flag emoji: its ISO 3166-1 alpha-2 code as two regional indicator symbols. Where the
+ * system has no flag glyphs (Windows), they show as the code's two letters, which still name the
+ * country.
  *
- * @param {Array<{ date: string, name: string }>} holidays
- * @returns {Map<string, { icon: string, label: string }>} By YYYY-MM-DD date
+ * @param {string} countryCode - Uppercase ISO 3166-1 alpha-2
+ * @returns {string} '' when `countryCode` isn't such a code
+ */
+export function countryFlag(countryCode) {
+  if (typeof countryCode !== 'string' || !/^[A-Z]{2}$/.test(countryCode)) return '';
+  return String.fromCodePoint(...[...countryCode].map((letter) => 0x1F1E6 + letter.charCodeAt(0) - 65));
+}
+
+/**
+ * One indicator per date: the icon of the first classified holiday that day (else the generic
+ * one), every distinct name, for the tooltip, and each distinct name with the countries it's a
+ * holiday in (in the order given), so the same holiday in two countries shows once, with both flags.
+ *
+ * @param {Array<{ date: string, name: string, countryCode?: string }>} holidays
+ * @returns {Map<string, { icon: string, label: string, holidays: Array<{ name: string, countryCodes: string[] }> }>} By YYYY-MM-DD date
  */
 export function buildHolidayIndicators(holidays) {
   const byDate = new Map();
   for (const holiday of holidays) {
-    const entry = byDate.get(holiday.date) ?? { kinds: [], names: [] };
+    const entry = byDate.get(holiday.date) ?? { kinds: [], byName: new Map() };
     entry.kinds.push(classifyHoliday(holiday));
-    if (!entry.names.includes(holiday.name)) entry.names.push(holiday.name);
+    const countryCodes = entry.byName.get(holiday.name) ?? [];
+    if (holiday.countryCode && !countryCodes.includes(holiday.countryCode)) countryCodes.push(holiday.countryCode);
+    entry.byName.set(holiday.name, countryCodes);
     byDate.set(holiday.date, entry);
   }
   const indicators = new Map();
-  for (const [date, { kinds, names }] of byDate) {
+  for (const [date, { kinds, byName }] of byDate) {
     const kind = kinds.find((k) => k !== 'other') ?? 'other';
-    indicators.set(date, { icon: HOLIDAY_ICONS[kind], label: names.join(' / ') });
+    indicators.set(date, {
+      icon: HOLIDAY_ICONS[kind],
+      label: [...byName.keys()].join(' / '),
+      holidays: [...byName].map(([name, countryCodes]) => ({ name, countryCodes }))
+    });
   }
   return indicators;
+}
+
+/**
+ * The countries with a holiday in an indicator, once each, in order.
+ * @param {{ holidays?: Array<{ countryCodes: string[] }> }} indicator
+ * @returns {string[]}
+ */
+export function indicatorCountries(indicator) {
+  return [...new Set((indicator?.holidays ?? []).flatMap((holiday) => holiday.countryCodes))];
 }

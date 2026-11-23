@@ -13,9 +13,12 @@
  * - cloudBaseUrl, serverBaseUrl, cloudToken, serverToken: per-edition values kept
  *   by the settings form, so switching edition never overwrites the other one
  * - lastTestResult: last successful connection test
- * - publicHolidaysEnabled, publicHolidaysCountry: the Public Holidays switch, and the country the
- *   user selected (an ISO 3166-1 alpha-2 code, or ''). The country is only ever what the user
- *   chose; it's kept when the feature is turned off.
+ * - publicHolidaysEnabled, publicHolidaysCountries: the Public Holidays switch, and the countries
+ *   the user selected (ISO 3166-1 alpha-2 codes, in the order they were added; none by default).
+ *   The countries are only ever what the user chose; they're kept when the feature is turned off.
+ * - publicHolidaysCountry: the single country saved before several could be selected. Read only
+ *   while publicHolidaysCountries is missing (it then becomes the one selected country), and still
+ *   written, as the first selected country or '', so an earlier version keeps working.
  * - publicHolidaysShowNext: the Show Next Public Holiday switch (the dashboard banner). Missing
  *   (saved before the switch existed) reads as on; it's kept when the feature is turned off.
  * - showRecentlyLoggedIssues: the Show Recently Logged Issues switch (My Work). Off unless
@@ -62,6 +65,7 @@ const STORAGE_KEYS = [
   'serverToken',
   'lastTestResult',
   'publicHolidaysEnabled',
+  'publicHolidaysCountries',
   'publicHolidaysCountry',
   'publicHolidaysShowNext',
   'showRecentlyLoggedIssues',
@@ -115,7 +119,7 @@ function normalizeWorkingIssuesGroupOrderBySite(raw) {
  *   baseUrlsByType: { cloud: string, server: string },
  *   tokensByType: { cloud: string, server: string },
  *   lastTestResult: object | null,
- *   publicHolidays: { enabled: boolean, countryCode: string, showNext: boolean },
+ *   publicHolidays: { enabled: boolean, countryCodes: string[], showNext: boolean },
  *   showRecentlyLoggedIssues: boolean,
  *   assignmentFieldsBySite: Record<string, Array<{ id: string, name: string }>>,
  *   customViewsBySite: Record<string, { version: number, views: Array<object>, unsupported?: true }>,
@@ -204,16 +208,38 @@ export function assignmentFieldsForSite(settings, site) {
 }
 
 /**
- * The feature is only on with a country: a stored "on" without one reads as off. The banner
- * switch is on unless it was turned off.
+ * The selected countries, checked: valid codes only, each once, in their order.
+ * @param {unknown} codes
+ * @returns {string[]}
+ */
+export function normalizeCountryCodes(codes) {
+  if (!Array.isArray(codes)) return [];
+  return [...new Set(codes.map(normalizeCountryCode).filter(Boolean))];
+}
+
+/**
+ * The feature is only on with a country: a stored "on" without one reads as off. Settings saved
+ * before several countries could be selected have only `publicHolidaysCountry`, which becomes the
+ * one selected country. The banner switch is on unless it was turned off.
  */
 function normalizePublicHolidays(raw) {
-  const countryCode = normalizeCountryCode(raw.publicHolidaysCountry);
+  const countryCodes = Array.isArray(raw.publicHolidaysCountries)
+    ? normalizeCountryCodes(raw.publicHolidaysCountries)
+    : normalizeCountryCodes([raw.publicHolidaysCountry]);
   return {
-    enabled: raw.publicHolidaysEnabled === true && Boolean(countryCode),
-    countryCode,
+    enabled: raw.publicHolidaysEnabled === true && countryCodes.length > 0,
+    countryCodes,
     showNext: raw.publicHolidaysShowNext !== false
   };
+}
+
+/**
+ * The stored keys of the selected countries: the list, and the first of them for earlier versions.
+ * @param {string[]} countryCodes
+ */
+function storedCountries(countryCodes) {
+  const codes = normalizeCountryCodes(countryCodes);
+  return { publicHolidaysCountries: codes, publicHolidaysCountry: codes[0] ?? '' };
 }
 
 /**
@@ -244,7 +270,7 @@ export function createSettingsStore(storageArea) {
      *   email: string,
      *   baseUrlsByType: { cloud: string, server: string },
      *   tokensByType: { cloud: string, server: string },
-     *   publicHolidays?: { enabled: boolean, countryCode: string, showNext?: boolean }
+     *   publicHolidays?: { enabled: boolean, countryCodes: string[], showNext?: boolean }
      * }} settings - Without `publicHolidays`, the saved Public Holidays settings are kept (and
      *   without `showNext`, the saved banner switch)
      */
@@ -252,7 +278,7 @@ export function createSettingsStore(storageArea) {
       await storageArea.set({
         ...(publicHolidays && {
           publicHolidaysEnabled: publicHolidays.enabled,
-          publicHolidaysCountry: publicHolidays.countryCode,
+          ...storedCountries(publicHolidays.countryCodes),
           ...(typeof publicHolidays.showNext === 'boolean' && { publicHolidaysShowNext: publicHolidays.showNext })
         }),
         jiraBaseUrl: baseUrlsByType[deploymentType],
@@ -280,12 +306,12 @@ export function createSettingsStore(storageArea) {
 
     /**
      * Saves the Public Holidays settings on their own, as they change; the other settings are kept.
-     * @param {{ enabled: boolean, countryCode: string, showNext: boolean }} publicHolidays
+     * @param {{ enabled: boolean, countryCodes: string[], showNext: boolean }} publicHolidays
      */
-    async savePublicHolidays({ enabled, countryCode, showNext }) {
+    async savePublicHolidays({ enabled, countryCodes, showNext }) {
       await storageArea.set({
         publicHolidaysEnabled: Boolean(enabled),
-        publicHolidaysCountry: countryCode,
+        ...storedCountries(countryCodes),
         publicHolidaysShowNext: Boolean(showNext)
       });
     },

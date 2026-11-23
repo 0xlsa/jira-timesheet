@@ -188,6 +188,7 @@ const connectionSetupHint = document.getElementById('connectionSetupHint');
 // Public Holidays section of the Connection Settings form
 const publicHolidaysToggle = document.getElementById('publicHolidaysEnabled');
 const publicHolidaysCountry = document.getElementById('publicHolidaysCountry');
+const publicHolidaysCountries = document.getElementById('publicHolidaysCountries');
 const publicHolidaysStatus = document.getElementById('publicHolidaysStatus');
 const publicHolidaysError = document.getElementById('publicHolidaysError');
 const publicHolidaysShowNext = document.getElementById('publicHolidaysShowNext');
@@ -336,6 +337,7 @@ const publicHolidays = createPublicHolidays({
 const publicHolidaysSettings = createPublicHolidaysSettings({
   toggle: publicHolidaysToggle,
   select: publicHolidaysCountry,
+  list: publicHolidaysCountries,
   status: publicHolidaysStatus,
   error: publicHolidaysError,
   showNext: publicHolidaysShowNext
@@ -371,7 +373,7 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
 function showNextHoliday() {
   const todayKey = getLocalDateKey(new Date());
   const holiday = savedSettings?.publicHolidays.showNext ? publicHolidays.nextHoliday(todayKey) : null;
-  renderNextHolidayBanner(nextHolidayBanner, holiday, todayKey);
+  renderNextHolidayBanner(nextHolidayBanner, holiday, todayKey, { countryName: (code) => publicHolidays.countryName(code) });
 }
 
 // Additional Assignment Fields (src/jira/assignmentFields.js): Jira user fields that also count as

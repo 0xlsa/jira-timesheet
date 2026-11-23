@@ -463,7 +463,9 @@
                 <span class="switch" aria-hidden="true"></span>
                 <span>Show public holidays on the timesheet</span>
               </label>
-              <label for="publicHolidaysCountry" class="holidays-country-label">Country</label>
+              <label for="publicHolidaysCountry" id="publicHolidaysCountryLabel" class="holidays-country-label">Countries</label>
+              <!-- The selected countries, each with a remove button; names only, no flags -->
+              <ul id="publicHolidaysCountries" class="holidays-country-list hidden" aria-labelledby="publicHolidaysCountryLabel"></ul>
               <select id="publicHolidaysCountry" aria-describedby="publicHolidaysError publicHolidaysHint" disabled>
                 <option value="">Select a country…</option>
               </select>

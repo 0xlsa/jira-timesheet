@@ -23,6 +23,9 @@ How to maintain this file (see "Changelog" under "Development and tests" in READ
 
 - Edit pending worklog has a Submit to Jira button beside Save. It sends the form's values, saved or not, and closes the panel once Jira has the worklog. If Jira refuses it, the panel stays open and says why.
 - A worklog you've just saved is highlighted in its list for 3 seconds: a soft green band with a check, which brightens once and then fades away. This covers logging work, editing a worklog, saving a pending worklog, and a pending worklog submitted to Jira, once it shows in the week.
+- Public Holidays can show the holidays of several countries at once. Add each country from the list in Settings, and remove one with its ✕ button. A country you selected before is kept.
+  - The weekday cards show the flag of each country with a holiday that day, and the tooltip names each holiday after its countries' flags.
+  - The Next Public Holiday banner shows the earliest holiday in any selected country, with the country's flag and name, and every selected country with a holiday that day.
 
 ## [1.2.2] - 2026-11-16
 

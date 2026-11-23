@@ -17,6 +17,15 @@ const UK = buildHolidayIndicators([
   { date: '2026-12-26', name: "St. Stephen's Day" }
 ]);
 const ITALY = buildHolidayIndicators([{ date: '2026-12-26', name: 'Santo Stefano' }]);
+// Italy, South Africa, and Germany selected: Christmas in all three, the 26th in two, under two names.
+const THREE = buildHolidayIndicators([
+  { date: '2026-12-25', name: 'Christmas Day', countryCode: 'IT' },
+  { date: '2026-12-25', name: 'Christmas Day', countryCode: 'ZA' },
+  { date: '2026-12-25', name: 'Christmas Day', countryCode: 'DE' },
+  { date: '2026-12-26', name: "St. Stephen's Day", countryCode: 'IT' },
+  { date: '2026-12-26', name: 'Day of Goodwill', countryCode: 'ZA' },
+  { date: '2026-12-26', name: "St. Stephen's Day", countryCode: 'DE' }
+]);
 
 describe('WeekView - public holidays', () => {
   let restoreDocument;
@@ -121,8 +130,39 @@ describe('WeekView - public holidays', () => {
   it('leaves worklog totals and the day cards otherwise as they were', () => {
     const plain = render(undefined).container;
     const withHolidays = render(UK).container;
-    const strip = (html) => html.replace(/<span class="day-holiday"[^>]*>[^<]*<\/span>/g, '').replace(/ title="[^"]*"/g, '');
+    const withCountries = render(THREE).container;
+    const strip = (html) => html.replace(/<span class="day-holiday"[^>]*>(?:<span[^>]*>[^<]*<\/span>)*<\/span>/g, '').replace(/ title="[^"]*"/g, '');
     assert.equal(strip(toHtml(withHolidays)), strip(toHtml(plain)));
+    assert.equal(strip(toHtml(withCountries)), strip(toHtml(plain)));
+  });
+
+  it("shows each country's flag before the icon, with each holiday's name after its flags", () => {
+    const single = render(buildHolidayIndicators([{ date: '2026-12-08', name: 'Immaculate Conception', countryCode: 'IT' }, { date: '2026-12-25', name: 'Christmas Day', countryCode: 'IT' }])).container;
+    const christmas = card(single, '2026-12-25').querySelector('.day-holiday');
+    assert.deepEqual(christmas.children.map((el) => [el.className, el.textContent]), [['day-holiday-flag', '🇮🇹'], ['day-holiday-icon', '🎄']]);
+    assert.equal(christmas.getAttribute('title'), '🇮🇹 Christmas Day');
+    assert.equal(christmas.getAttribute('aria-label'), 'Public holiday: 🇮🇹 Christmas Day');
+    assert.match(card(single, '2026-12-25').title, /· 🇮🇹 Christmas Day$/);
+
+    // Two countries: both flags, in the room the flag and icon take.
+    const two = render(buildHolidayIndicators([
+      { date: '2026-12-25', name: 'Christmas Day', countryCode: 'IT' },
+      { date: '2026-12-25', name: 'Christmas Day', countryCode: 'ZA' }
+    ])).container;
+    const parts = (container, dateKey) => card(container, dateKey).querySelector('.day-holiday').children.map((el) => [el.className, el.textContent]);
+    assert.deepEqual(parts(two, '2026-12-25'), [['day-holiday-flag', '🇮🇹'], ['day-holiday-flag', '🇿🇦']]);
+    assert.equal(card(two, '2026-12-25').querySelector('.day-holiday').getAttribute('title'), '🇮🇹 🇿🇦 Christmas Day');
+
+    // More: the first flag and how many others; the tooltip has them all.
+    const { container } = render(THREE);
+    assert.deepEqual(parts(container, '2026-12-25'), [['day-holiday-flag', '🇮🇹'], ['day-holiday-more', '+2']]);
+    assert.equal(card(container, '2026-12-25').querySelector('.day-holiday').getAttribute('title'), '🇮🇹 🇿🇦 🇩🇪 Christmas Day');
+    assert.equal(card(container, '2026-12-25').querySelector('.day-holiday').getAttribute('aria-label'), 'Public holiday: 🇮🇹 🇿🇦 🇩🇪 Christmas Day');
+    // Two holidays on one date: each name after its own countries' flags.
+    assert.deepEqual(parts(container, '2026-12-26'), [['day-holiday-flag', '🇮🇹'], ['day-holiday-more', '+2']]);
+    assert.equal(card(container, '2026-12-26').querySelector('.day-holiday').getAttribute('title'), "🇮🇹 🇩🇪 St. Stephen's Day / 🇿🇦 Day of Goodwill");
+    assert.match(card(container, '2026-12-26').title, /· 🇮🇹 🇩🇪 St\. Stephen's Day \/ 🇿🇦 Day of Goodwill$/);
+    assert.equal(card(container, '2026-12-24').querySelector('.day-holiday'), null);
   });
 
   it('keeps holidays display-only: no worklog, timer, or Jira code depends on them', () => {

@@ -876,19 +876,38 @@ body {
   color: var(--text-subtle);
 }
 
-/* Right of the weekday name: the public holiday icon (its name is the tooltip). */
+/* Right of the weekday name: the public holiday's flag and icon, two flags, or a flag and "+N"
+   (src/ui/weekView.js showHoliday(); the names, after their flags, are the tooltip). */
 .day-card-end {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
 }
 
 .day-holiday {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   font-size: 16px;
   line-height: 1;
   /* Taller than the weekday name's line: overlaps it slightly instead of making the row taller, so
      every card's date stays level. */
   margin: -2px 0;
+}
+
+.day-holiday-flag {
+  font-size: 14px;
+}
+
+/* "+2": the other countries with a holiday that day, when there are more than two. */
+.day-holiday-more {
+  padding: 2px 4px;
+  border-radius: 99px;
+  background-color: var(--bg-hover);
+  color: var(--text-subtle);
+  font-size: 10px;
+  font-weight: 600;
 }
 
 /* The day number on the left, the Today badge (today only) on the right of its row. */
@@ -4862,6 +4881,13 @@ select.is-invalid:focus {
   color: var(--text-subtle);
 }
 
+/* The selected countries, above the country list, are drawn like the Additional Assignment Fields
+   (below); their remove buttons are disabled, like the list, while the feature is off. */
+.holidays-country-remove:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 select:disabled {
   opacity: 0.6;
   cursor: not-allowed;
@@ -4873,7 +4899,8 @@ select:disabled {
   margin: 0 0 10px;
 }
 
-.assignment-fields-list {
+.assignment-fields-list,
+.holidays-country-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -4882,7 +4909,8 @@ select:disabled {
   list-style: none;
 }
 
-.assignment-field {
+.assignment-field,
+.holidays-country {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -4894,7 +4922,8 @@ select:disabled {
   color: var(--text-main);
 }
 
-.assignment-field-name {
+.assignment-field-name,
+.holidays-country-name {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -4905,7 +4934,8 @@ select:disabled {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-.assignment-field-remove {
+.assignment-field-remove,
+.holidays-country-remove {
   flex-shrink: 0;
   margin-left: auto;
   width: 24px;
@@ -4920,12 +4950,14 @@ select:disabled {
   cursor: pointer;
 }
 
-.assignment-field-remove:hover {
+.assignment-field-remove:hover:not(:disabled),
+.holidays-country-remove:hover:not(:disabled) {
   color: var(--danger);
   background-color: var(--bg-hover);
 }
 
 .assignment-field-remove:focus-visible,
+.holidays-country-remove:focus-visible,
 .assignment-fields-option:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 1px;
