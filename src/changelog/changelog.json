@@ -21,7 +21,7 @@
             ]
           },
           {
-            "text": "The Next Public Holiday banner is now Upcoming Public Holidays: every holiday in your selected countries over the next 30 days, each with its country's flag and name, its festive icon, and its date. Click a holiday to go to its week.",
+            "text": "The Next Public Holiday banner is now Upcoming Public Holidays: the next public holiday in each of your selected countries, however far away, in date order, each with its country's flag and name, its festive icon, and its date. Click a holiday to go to its week.",
             "highlight": false,
             "subitems": [
               "Click the banner's header to expand or collapse it. Collapsed, it shows how many holidays are coming and the date of the next one. It stays as you left it.",

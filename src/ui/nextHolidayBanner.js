@@ -1,7 +1,7 @@
 /**
- * The Upcoming Public Holidays banner, between the week navigation bar and the weekday cards: every
- * selected country's public holidays from today through the next 30 days (whatever week is
- * displayed), in date order, one entry per country and holiday:
+ * The Upcoming Public Holidays banner, the top of the calendar context card, above the week
+ * navigation bar: each selected country's next public holiday from today, however far away
+ * (whatever week is displayed), in date order, one entry per country:
  * "🇿🇦 South Africa · Day of Reconciliation 🎉 · Dec 16". Each entry has its country's flag and
  * name, the holiday's name and festive icon, and its date, and is a button that goes to the
  * holiday's week.

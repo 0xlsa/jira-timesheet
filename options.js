@@ -370,8 +370,8 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
 });
 
 /**
- * Shows the public holidays from today through the next 30 days in the banner under the week
- * navigation, when the feature is on with its banner switch; otherwise hides it. Doesn't depend on
+ * Shows each selected country's next public holiday in the banner above the week navigation,
+ * when the feature is on with its banner switch; otherwise hides it. Doesn't depend on
  * the week displayed, and keeps the banner expanded or collapsed as the user left it.
  */
 function showUpcomingHolidays() {

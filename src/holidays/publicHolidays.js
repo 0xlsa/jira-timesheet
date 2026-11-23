@@ -13,9 +13,9 @@
  * country was removed or the feature was turned off never shows. It still fills the cache.
  *
  * The upcoming holidays (for the dashboard banner) come from the same data, counted from today, not
- * the week displayed: every selected country's holidays from today through UPCOMING_DAYS days
- * later, one entry per country and holiday, in date order. Today's year is loaded anyway, and the
- * next year only when that period reaches into it.
+ * the week displayed: each selected country's next public holiday, however far away it is, one
+ * per country, in date order. Today's year is loaded anyway, and the next year only for a country
+ * with no holiday left in this one.
  *
  * A dataset that couldn't be loaded (or only as an expired copy) is tried again at the next
  * display after RETRY_AFTER_MS, or when the settings are next applied; never in a loop.
@@ -25,20 +25,6 @@
 import { buildHolidayIndicators, classifyHoliday, HOLIDAY_ICONS } from './holidayIcons.js';
 
 export const RETRY_AFTER_MS = 5 * 60 * 1000;
-
-/** How far ahead the Upcoming Public Holidays banner looks: today and the next 30 days. */
-export const UPCOMING_DAYS = 30;
-
-/**
- * The date `days` days after a YYYY-MM-DD date (calendar days, whatever the time zone).
- * @param {string} dateKey
- * @param {number} days
- * @returns {string} YYYY-MM-DD
- */
-export function addDaysToKey(dateKey, days) {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
-}
 
 // Country names for the banner when the cached country list doesn't have one: built into the browser.
 const REGION_NAMES = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'region', fallback: 'code' }) : null;
@@ -160,43 +146,42 @@ export function createPublicHolidays({ cache, now = Date.now, currentYear = () =
     },
 
     /**
-     * Every selected country's holidays from `todayKey` through `days` days later, from what's
-     * loaded now: one entry per country and holiday (the same holiday in two countries is two
-     * entries; one listed twice for a country is one), by date, then in the order the countries
-     * were selected. Each has the holiday's festive icon. Null while the feature is off, or while
-     * any selected country's data it needs is loading; a country whose data is unavailable is left
-     * out. Loads today's year when needed, and the next year only when the period reaches into it.
+     * Each selected country's next public holiday from `todayKey` (today included), from what's
+     * loaded now, however far away it is: at most one per country (the first listed, when a
+     * country has two on that date), by date, then in the order the countries were selected. Each
+     * has the holiday's festive icon. Looks in today's year first, and loads and looks in the next
+     * year only for a country with no holiday left in this one. Null while the feature is off, or
+     * while any selected country's data it needs is loading; a country whose data is unavailable,
+     * or that has no holiday left this year or next, is left out.
      *
      * @param {string} todayKey - YYYY-MM-DD, today's local date
-     * @param {number} [days=UPCOMING_DAYS]
      * @returns {Array<{ dateKey: string, countryCode: string, name: string, icon: string }> | null}
      */
-    upcomingHolidays(todayKey, days = UPCOMING_DAYS) {
+    upcomingHolidays(todayKey) {
       if (!isActive()) return null;
-      const lastKey = addDaysToKey(todayKey, days);
-      const years = [...new Set([Number(todayKey.slice(0, 4)), Number(lastKey.slice(0, 4))])];
+      const thisYear = Number(todayKey.slice(0, 4));
       const upcoming = [];
-      const seen = new Set();
       // Every country's data is requested at once, even while another's is loading.
       let loading = false;
       for (const countryCode of config.countryCodes) {
-        for (const year of years) {
+        for (const year of [thisYear, thisYear + 1]) {
           request(countryCode, year);
           const entry = datasets.get(`${countryCode}:${year}`);
           if (!entry?.holidays) {
             if (entry?.loading) loading = true;
-            continue;
+            break;
           }
-          for (const holiday of entry.holidays) {
-            const key = `${holiday.date}|${countryCode}|${holiday.name}`;
-            if (holiday.date < todayKey || holiday.date > lastKey || seen.has(key)) continue;
-            seen.add(key);
-            upcoming.push({ dateKey: holiday.date, countryCode, name: holiday.name, icon: HOLIDAY_ICONS[classifyHoliday(holiday)] });
+          // The earliest one not passed yet, whatever order the data lists them in.
+          const next = entry.holidays.reduce((first, holiday) =>
+            holiday.date >= todayKey && (!first || holiday.date < first.date) ? holiday : first, null);
+          if (next) {
+            upcoming.push({ dateKey: next.date, countryCode, name: next.name, icon: HOLIDAY_ICONS[classifyHoliday(next)] });
+            break;
           }
         }
       }
       if (loading) return null;
-      // Stable: within a date, the countries' order, then each country's own order.
+      // Stable: within a date, the countries' order.
       return upcoming.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
     }
   };

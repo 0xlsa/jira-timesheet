@@ -206,7 +206,7 @@ describe('Public Holidays settings', () => {
     page.choose('ZA');
     page.choose('DE');
     page.choose('AT');
-    assert.deepEqual(page.selected().map(([code]) => code), ['IT', 'ZA', 'DE', 'AT']);
+    assert.deepEqual(page.selected().map(([code]) => code), ['AT', 'DE', 'IT', 'ZA'], 'listed by name');
     assert.deepEqual(page.options(), [['', ADD_COUNTRY_LABEL]]);
     assert.ok(!page.list.classList.contains('hidden'));
     assert.deepEqual(page.applied.map((value) => value.countryCodes), [['IT'], ['IT', 'ZA'], ['IT', 'ZA', 'DE'], ['IT', 'ZA', 'DE', 'AT']]);
@@ -222,11 +222,39 @@ describe('Public Holidays settings', () => {
     assert.equal(remove.getAttribute('aria-label'), 'Remove South Africa');
     assert.equal(remove.disabled, false);
 
+    // Listed Germany, Italy, South Africa: removing Italy moves the focus to South Africa.
+    page.remove('IT');
+    assert.deepEqual(page.selected().map(([code]) => code), ['DE', 'ZA']);
+    assert.deepEqual(page.applied.at(-1), { enabled: true, countryCodes: ['ZA', 'DE'], showNext: true });
+    assert.deepEqual(page.options(), [['', ADD_COUNTRY_LABEL], ['AT', 'Austria'], ['IT', 'Italy']]);
+    assert.ok(document.activeElement === page.list.querySelector('[data-action="remove-country"][data-country-code="ZA"]'), 'focus moves to the next country listed');
+    // The last one listed: focus moves to the one before it.
     page.remove('ZA');
-    assert.deepEqual(page.selected().map(([code]) => code), ['IT', 'DE']);
-    assert.deepEqual(page.applied.at(-1), { enabled: true, countryCodes: ['IT', 'DE'], showNext: true });
-    assert.deepEqual(page.options(), [['', ADD_COUNTRY_LABEL], ['AT', 'Austria'], ['ZA', 'South Africa']]);
-    assert.ok(document.activeElement === page.list.querySelector('[data-action="remove-country"][data-country-code="DE"]'), 'focus moves to the next country');
+    assert.ok(document.activeElement === page.list.querySelector('[data-action="remove-country"][data-country-code="DE"]'), 'focus moves to the previous country listed');
+  });
+
+  it('lists the selected countries and the countries to add alphabetically by name, whatever order they came in', async () => {
+    // As a country list might come: not in name order, with an accented name.
+    const countries = [
+      { countryCode: 'GB', name: 'United Kingdom' }, { countryCode: 'ZA', name: 'South Africa' }, { countryCode: 'IT', name: 'Italy' },
+      { countryCode: 'AT', name: 'Austria' }, { countryCode: 'BR', name: 'Brazil' }, { countryCode: 'AX', name: 'Åland Islands' }
+    ];
+    const page = setup(fakeCache({ cached: countries, countries }));
+    await page.section.fill({ enabled: true, countryCodes: ['GB', 'IT', 'ZA'] });
+    await flush();
+    assert.deepEqual(page.selected(), [['IT', 'Italy'], ['ZA', 'South Africa'], ['GB', 'United Kingdom']]);
+    assert.deepEqual(page.options(), [['', ADD_COUNTRY_LABEL], ['AX', 'Åland Islands'], ['AT', 'Austria'], ['BR', 'Brazil']]);
+
+    page.choose('BR');
+    assert.deepEqual(page.selected(), [['BR', 'Brazil'], ['IT', 'Italy'], ['ZA', 'South Africa'], ['GB', 'United Kingdom']]);
+    assert.deepEqual(page.options(), [['', ADD_COUNTRY_LABEL], ['AX', 'Åland Islands'], ['AT', 'Austria']]);
+    // Saved as before: in the order they were added.
+    assert.deepEqual(page.applied.at(-1).countryCodes, ['GB', 'IT', 'ZA', 'BR']);
+
+    page.remove('IT');
+    assert.deepEqual(page.selected().map(([code]) => code), ['BR', 'ZA', 'GB']);
+    assert.deepEqual(page.options(), [['', ADD_COUNTRY_LABEL], ['AX', 'Åland Islands'], ['AT', 'Austria'], ['IT', 'Italy']]);
+    assert.deepEqual(page.applied.at(-1).countryCodes, ['GB', 'ZA', 'BR']);
   });
 
   it('applies removing the last country, so its holidays stop showing, and asks for one at Save Settings', async () => {

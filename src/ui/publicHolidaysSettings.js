@@ -4,9 +4,11 @@
  * dashboard banner). The countries and the banner switch can only be changed while the feature is on, and
  * keep their values while it's off.
  *
- * Any number of countries can be selected. Each is listed, in the order it was added, with a
- * remove (✕) button; choosing a country in the list adds it, and it then leaves the list. Countries
- * are shown by name only: no flags here (flags mark holidays, on the timesheet and the banner).
+ * Any number of countries can be selected. Each is listed with a remove (✕) button; choosing a
+ * country in the list adds it, and it then leaves the list. Both are in alphabetical order by
+ * country name, whatever order the countries were added in (that order is only how they're
+ * displayed: they're saved in the order they were added, as before). Countries are shown by name
+ * only: no flags here (flags mark holidays, on the timesheet and the banner).
  *
  * Everything applies as soon as it changes, without Save Settings (which saves it too): the
  * feature switch and the countries through `onChange`, once they're valid, and the banner switch
@@ -29,6 +31,9 @@ export const ADD_COUNTRY_LABEL = 'Add another country…';
 export const COUNTRY_REQUIRED_MESSAGE = 'Select a country before turning on Public Holidays. Your settings were not saved.';
 export const UNKNOWN_COUNTRY_MESSAGE = 'Select a country from the list.';
 export const COUNTRIES_UNAVAILABLE_MESSAGE = "Couldn't load the list of countries from Nager.Date. Check your connection and try again.";
+
+// Alphabetical order by country name (as Settings shows them: in English), accents and case aside.
+const COLLATOR = new Intl.Collator('en', { sensitivity: 'base' });
 
 /**
  * Checks the section's values before saving.
@@ -79,17 +84,20 @@ export function createPublicHolidaysSettings({ toggle, select, list, status, err
 
   const known = () => countries ?? cachedCountries;
   const nameOf = (code) => known()?.find((country) => country.countryCode === code)?.name ?? code;
+  const byName = (a, b) => COLLATOR.compare(a.name, b.name);
+  /** The selected countries' codes, as listed: alphabetically by name. */
+  const listedCodes = () => selected.map((code) => ({ code, name: nameOf(code) })).sort(byName).map(({ code }) => code);
 
   function render() {
     // Selected countries leave the list; a saved country stays listed while the list is unavailable.
-    const options = (known() ?? []).filter((country) => !selected.includes(country.countryCode));
+    const options = (known() ?? []).filter((country) => !selected.includes(country.countryCode)).sort(byName);
     select.replaceChildren(
       h('option', { value: '' }, selected.length ? ADD_COUNTRY_LABEL : SELECT_COUNTRY_LABEL),
       ...options.map(({ countryCode, name }) => h('option', { value: countryCode }, name))
     );
     select.value = '';
 
-    list.replaceChildren(...selected.map((code) => {
+    list.replaceChildren(...listedCodes().map((code) => {
       const name = nameOf(code);
       return h('li', { class: 'holidays-country', 'data-country-code': code },
         h('span', { class: 'holidays-country-name' }, name),
@@ -173,14 +181,17 @@ export function createPublicHolidaysSettings({ toggle, select, list, status, err
   list.addEventListener('click', (event) => {
     const button = event.target?.closest?.('[data-action="remove-country"]');
     if (!button || button.disabled) return;
-    const index = selected.indexOf(button.dataset.countryCode);
-    if (index < 0) return;
-    selected = selected.filter((_, i) => i !== index);
+    const code = button.dataset.countryCode;
+    if (!selected.includes(code)) return;
+    // Its place in the list as displayed, for the focus afterwards.
+    const index = listedCodes().indexOf(code);
+    selected = selected.filter((selectedCode) => selectedCode !== code);
     clearError();
     render();
     updateEnabled();
     // Focus moves to the next country's remove button, or the previous one, or the country list.
-    const nextCode = selected[index] ?? selected[index - 1];
+    const listed = listedCodes();
+    const nextCode = listed[index] ?? listed[index - 1];
     (nextCode ? list.querySelector(`[data-action="remove-country"][data-country-code="${nextCode}"]`) : select)?.focus();
     applyChange();
   });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { installFakeDocument } from './support/fakeDom.js';
 import { h } from '../src/ui/dom.js';
-import { createPublicHolidays, addDaysToKey, RETRY_AFTER_MS, UPCOMING_DAYS } from '../src/holidays/publicHolidays.js';
+import { createPublicHolidays, RETRY_AFTER_MS } from '../src/holidays/publicHolidays.js';
 import { HOLIDAY_ICONS } from '../src/holidays/holidayIcons.js';
 import { dateFromKey, formatHolidayDate, renderUpcomingHolidaysBanner, setUpcomingHolidaysExpanded } from '../src/ui/nextHolidayBanner.js';
 import { createPublicHolidaysSettings } from '../src/ui/publicHolidaysSettings.js';
@@ -27,7 +27,12 @@ const DATA = {
   // Two holidays on one date, as Nager.Date lists them for some countries.
   'CH:2026': [{ date: '2026-12-25', name: 'Christmas Day' }, { date: '2026-12-25', name: 'Weihnachten' }],
   'ZA:2026': [{ date: '2026-12-16', name: 'Day of Reconciliation' }, { date: '2026-12-25', name: 'Christmas Day' }, { date: '2026-12-26', name: 'Day of Goodwill' }],
-  'ZA:2027': [{ date: '2027-01-01', name: "New Year's Day" }],
+  'ZA:2027': [{ date: '2027-01-01', name: "New Year's Day" }, { date: '2027-03-21', name: 'Human Rights Day' }],
+  'FR:2027': [{ date: '2027-01-01', name: "New Year's Day" }],
+  'GB:2026': [{ date: '2026-12-25', name: 'Christmas Day' }, { date: '2026-12-26', name: 'Boxing Day' }],
+  'GB:2027': [{ date: '2027-01-01', name: "New Year's Day" }],
+  // Listed out of date order.
+  'US:2026': [{ date: '2026-12-25', name: 'Christmas Day' }, { date: '2026-11-26', name: 'Thanksgiving Day' }],
   'DE:2026': [{ date: '2026-12-25', name: 'Christmas Day' }, { date: '2026-12-26', name: "St. Stephen's Day" }],
   // A holiday listed twice for one country.
   'AT:2026': [{ date: '2026-12-08', name: 'Immaculate Conception' }, { date: '2026-12-08', name: 'Immaculate Conception' }]
@@ -70,67 +75,91 @@ async function upcoming(holidays, todayKey) {
 }
 
 describe('Upcoming public holidays - choosing them', () => {
-  it('lists every holiday from today through the next 30 days, in date order, whatever week is displayed', async () => {
-    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT'] });
-    assert.equal(UPCOMING_DAYS, 30);
-    assert.deepEqual(holidays.upcomingHolidays('2026-10-30'), [entry('2026-11-01', 'IT', 'All Saints Day')]);
-    assert.deepEqual(holidays.upcomingHolidays('2026-11-30'), [
-      entry('2026-12-08', 'IT', 'Immaculate Conception'),
-      entry('2026-12-25', 'IT', 'Christmas Day', HOLIDAY_ICONS.christmas),
-      entry('2026-12-26', 'IT', "St. Stephen's Day", HOLIDAY_ICONS.boxingDay)
+  it("lists each country's next holiday, however far away, whatever week is displayed", async () => {
+    const { holidays, cache } = await loaded({ enabled: true, countryCodes: ['IT', 'ZA'] });
+    // Apr 7: Italy's next is 7 months away, South Africa's 8.
+    assert.deepEqual(holidays.upcomingHolidays('2026-04-07'), [
+      entry('2026-11-01', 'IT', 'All Saints Day'),
+      entry('2026-12-16', 'ZA', 'Day of Reconciliation')
     ]);
+    assert.deepEqual(cache.calls, ['IT:2026', 'ZA:2026'], 'this year has them: next year isn\'t loaded');
     // Showing other weeks loads their years but doesn't change the list.
     holidays.indicatorsFor(['2025-03-03']);
     await flush();
-    assert.equal(holidays.upcomingHolidays('2026-11-30').length, 3);
+    assert.equal(holidays.upcomingHolidays('2026-04-07').length, 2);
   });
 
-  it('includes today and the 30th day after it, and nothing before or after', async () => {
-    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT'] });
-    assert.equal(addDaysToKey('2026-11-08', 30), '2026-12-08');
-    assert.deepEqual(holidays.upcomingHolidays('2026-11-08').map((h) => h.dateKey), ['2026-12-08']);
-    assert.deepEqual(holidays.upcomingHolidays('2026-11-07'), [], 'Dec 8 is 31 days away');
-    assert.deepEqual((await upcoming(holidays, '2026-12-08')).map((h) => h.dateKey), ['2026-12-08', '2026-12-25', '2026-12-26', '2027-01-01', '2027-01-06'], 'today');
-    assert.deepEqual((await upcoming(holidays, '2026-12-09')).map((h) => h.dateKey), ['2026-12-25', '2026-12-26', '2027-01-01', '2027-01-06'], 'not once passed');
-  });
-
-  it('loads next year only when the 30 days reach into it', async () => {
-    const { holidays, cache } = await loaded({ enabled: true, countryCodes: ['IT'] });
-    holidays.upcomingHolidays('2026-12-01');
-    assert.deepEqual(cache.calls, ['IT:2026'], 'up to Dec 31');
-    assert.equal(holidays.upcomingHolidays('2026-12-20'), null, 'loading next year');
-    await flush();
-    assert.deepEqual(holidays.upcomingHolidays('2026-12-20'), [
-      entry('2026-12-25', 'IT', 'Christmas Day', HOLIDAY_ICONS.christmas),
-      entry('2026-12-26', 'IT', "St. Stephen's Day", HOLIDAY_ICONS.boxingDay),
-      entry('2027-01-01', 'IT', "New Year's Day", HOLIDAY_ICONS.newYear),
-      entry('2027-01-06', 'IT', 'Epiphany')
-    ]);
-    assert.deepEqual(cache.calls, ['IT:2026', 'IT:2027']);
-  });
-
-  it("lists every country's holidays, each with its country, the same date's together", async () => {
-    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT', 'ZA', 'DE'] });
-    // Dec 1 to Dec 31: this year only.
+  it('shows at most one holiday per country', async () => {
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT', 'CH', 'AT'] });
+    // Italy has four holidays left, Switzerland two on one date, Austria one listed twice.
     assert.deepEqual(holidays.upcomingHolidays('2026-12-01'), [
       entry('2026-12-08', 'IT', 'Immaculate Conception'),
-      entry('2026-12-16', 'ZA', 'Day of Reconciliation'),
+      entry('2026-12-08', 'AT', 'Immaculate Conception'),
+      entry('2026-12-25', 'CH', 'Christmas Day', HOLIDAY_ICONS.christmas)
+    ]);
+  });
+
+  it('includes a holiday today, and not once it has passed', async () => {
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT'] });
+    assert.deepEqual(holidays.upcomingHolidays('2026-11-01'), [entry('2026-11-01', 'IT', 'All Saints Day')]);
+    assert.deepEqual(holidays.upcomingHolidays('2026-11-02'), [entry('2026-12-08', 'IT', 'Immaculate Conception')]);
+  });
+
+  it('finds the earliest holiday whatever order the data lists them in', async () => {
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['US'] });
+    assert.deepEqual(holidays.upcomingHolidays('2026-11-02'), [entry('2026-11-26', 'US', 'Thanksgiving Day')]);
+  });
+
+  it('sorts the countries\' holidays by date, then in the order the countries were selected', async () => {
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['ZA', 'FR', 'IT'] });
+    assert.deepEqual(holidays.upcomingHolidays('2026-11-02'), [
+      entry('2026-11-11', 'FR', 'Armistice Day'),
+      entry('2026-12-08', 'IT', 'Immaculate Conception'),
+      entry('2026-12-16', 'ZA', 'Day of Reconciliation')
+    ]);
+    // The same date in several countries: each country's holiday, in the countries' order.
+    const shared = await loaded({ enabled: true, countryCodes: ['IT', 'ZA', 'DE', 'GB'] });
+    assert.deepEqual(shared.holidays.upcomingHolidays('2026-12-17'), [
       entry('2026-12-25', 'IT', 'Christmas Day', HOLIDAY_ICONS.christmas),
       entry('2026-12-25', 'ZA', 'Christmas Day', HOLIDAY_ICONS.christmas),
       entry('2026-12-25', 'DE', 'Christmas Day', HOLIDAY_ICONS.christmas),
-      entry('2026-12-26', 'IT', "St. Stephen's Day", HOLIDAY_ICONS.boxingDay),
-      entry('2026-12-26', 'ZA', 'Day of Goodwill', HOLIDAY_ICONS.boxingDay),
-      entry('2026-12-26', 'DE', "St. Stephen's Day", HOLIDAY_ICONS.boxingDay)
+      entry('2026-12-25', 'GB', 'Christmas Day', HOLIDAY_ICONS.christmas)
     ]);
   });
 
-  it('keeps two holidays on one date in one country, and a holiday listed twice once', async () => {
-    const { holidays } = await loaded({ enabled: true, countryCodes: ['CH', 'AT'] });
-    assert.deepEqual(holidays.upcomingHolidays('2026-12-01'), [
-      entry('2026-12-08', 'AT', 'Immaculate Conception'),
-      entry('2026-12-25', 'CH', 'Christmas Day', HOLIDAY_ICONS.christmas),
-      entry('2026-12-25', 'CH', 'Weihnachten')
+  it('loads next year only for a country with no holiday left in this one', async () => {
+    const { holidays, cache } = await loaded({ enabled: true, countryCodes: ['IT', 'FR'] });
+    // Dec 26: St. Stephen's Day is today in Italy; France's last holiday was Christmas.
+    assert.equal(holidays.upcomingHolidays('2026-12-26'), null, 'loading next year for France');
+    assert.deepEqual(cache.calls, ['IT:2026', 'FR:2026', 'FR:2027']);
+    await flush();
+    assert.deepEqual(holidays.upcomingHolidays('2026-12-26'), [
+      entry('2026-12-26', 'IT', "St. Stephen's Day", HOLIDAY_ICONS.boxingDay),
+      entry('2027-01-01', 'FR', "New Year's Day", HOLIDAY_ICONS.newYear)
     ]);
+    assert.deepEqual(cache.calls, ['IT:2026', 'FR:2026', 'FR:2027']);
+  });
+
+  it('crosses the year boundary, including a next holiday months into next year', async () => {
+    const { holidays } = await loaded({ enabled: true, countryCodes: ['IT', 'ZA', 'GB'] });
+    assert.deepEqual(await upcoming(holidays, '2026-12-27'), [
+      entry('2027-01-01', 'IT', "New Year's Day", HOLIDAY_ICONS.newYear),
+      entry('2027-01-01', 'ZA', "New Year's Day", HOLIDAY_ICONS.newYear),
+      entry('2027-01-01', 'GB', "New Year's Day", HOLIDAY_ICONS.newYear)
+    ]);
+    // Once in the new year, South Africa's next holiday is months away.
+    const nextYear = await loaded({ enabled: true, countryCodes: ['ZA'] }, { year: 2027 });
+    assert.deepEqual(await upcoming(nextYear.holidays, '2027-01-02'), [entry('2027-03-21', 'ZA', 'Human Rights Day')], 'about 11 weeks away');
+    assert.equal(formatHolidayDate('2027-01-01', '2026-12-27'), 'Jan 1, 2027');
+  });
+
+  it('checks next year before leaving out a country with no holiday left, and stops there', async () => {
+    const { holidays, cache } = await loaded({ enabled: true, countryCodes: ['IT', 'NZ'] });
+    // No data for New Zealand in either year.
+    assert.equal(holidays.upcomingHolidays('2026-12-01'), null);
+    await flush();
+    assert.deepEqual(holidays.upcomingHolidays('2026-12-01'), [entry('2026-12-08', 'IT', 'Immaculate Conception')]);
+    assert.deepEqual(cache.calls, ['IT:2026', 'NZ:2026', 'NZ:2027'], 'no further years');
   });
 
   it('waits for every selected country, and leaves out one whose data is unavailable', async (t) => {
@@ -139,20 +168,24 @@ describe('Upcoming public holidays - choosing them', () => {
     holidays.configure({ enabled: true, countryCodes: ['IT', 'ZA'] });
     assert.equal(holidays.upcomingHolidays('2026-12-01'), null, 'South Africa is loading');
     await flush();
-    assert.equal(holidays.upcomingHolidays('2026-12-01')[1].countryCode, 'ZA');
+    assert.deepEqual(holidays.upcomingHolidays('2026-12-01').map((h) => h.countryCode), ['IT', 'ZA']);
 
     const cache = fakeCache();
     const getHolidays = cache.getHolidays;
     cache.getHolidays = async (code, year) => { if (code === 'ZA') throw new Error('offline'); return getHolidays(code, year); };
     const partial = await loaded({ enabled: true, countryCodes: ['IT', 'ZA'] }, { cache });
-    assert.deepEqual(partial.holidays.upcomingHolidays('2026-12-01').map((h) => h.countryCode), ['IT', 'IT', 'IT']);
+    assert.deepEqual(partial.holidays.upcomingHolidays('2026-12-01').map((h) => h.countryCode), ['IT']);
   });
 
   it('follows the countries selected, and is none while the feature is off or without a country', async () => {
     const { holidays } = await loaded({ enabled: true, countryCodes: ['IT', 'ZA'] });
-    assert.equal((await upcoming(holidays, '2026-12-10'))[0].countryCode, 'ZA');
+    assert.deepEqual(holidays.upcomingHolidays('2026-12-10').map((h) => [h.countryCode, h.dateKey]), [['ZA', '2026-12-16'], ['IT', '2026-12-25']]);
     holidays.configure({ enabled: true, countryCodes: ['IT'] });
-    assert.deepEqual(holidays.upcomingHolidays('2026-12-10').map((h) => h.countryCode), ['IT', 'IT', 'IT', 'IT']);
+    assert.deepEqual(holidays.upcomingHolidays('2026-12-10').map((h) => h.countryCode), ['IT']);
+    holidays.configure({ enabled: true, countryCodes: ['IT', 'GB'] });
+    assert.equal(holidays.upcomingHolidays('2026-12-10'), null, 'loading the added country');
+    await flush();
+    assert.deepEqual(holidays.upcomingHolidays('2026-12-10').map((h) => h.countryCode), ['IT', 'GB']);
     holidays.configure({ enabled: true, countryCodes: [] });
     assert.equal(holidays.upcomingHolidays('2026-12-10'), null);
     holidays.configure({ enabled: false, countryCodes: ['IT'] });
@@ -490,11 +523,25 @@ describe('Next public holiday - page', () => {
     return options.slice(start, options.indexOf('\n}\n', start));
   };
 
-  it('puts the banner between the week navigation bar and the weekday cards', () => {
-    const order = ['class="stats-grid"', 'class="week-nav-bar"', 'id="upcomingHolidaysBanner"', 'id="daysContainer"'].map((m) => html.indexOf(m));
+  it('puts the banner between the stat cards and the week navigation bar, right above it', () => {
+    const order = ['class="stats-grid"', 'id="upcomingHolidaysBanner"', 'class="week-nav-bar"', 'id="daysContainer"'].map((m) => html.indexOf(m));
     assert.ok(order.every((i) => i > 0));
     assert.deepEqual([...order].sort((a, b) => a - b), order);
-    assert.match(html, /<section id="upcomingHolidaysBanner" class="upcoming-holidays hidden" aria-label="Upcoming public holidays"><\/section>/);
+    assert.match(html, /<section id="upcomingHolidaysBanner" class="upcoming-holidays hidden" aria-label="Upcoming public holidays"><\/section>\s*<!-- Week Navigation Controls Bar -->\s*<div class="week-nav-bar">/);
+  });
+
+  it('puts the banner and the week navigation bar in one calendar context card, the timesheet outside it', () => {
+    const start = html.indexOf('<div class="calendar-context">');
+    assert.ok(start > html.indexOf('class="stats-grid"'));
+    assert.equal(html.split('class="calendar-context"').length, 2, 'one card');
+    // Its contents: up to its closing tag, the first </div> at its indentation.
+    const end = html.indexOf('\n      </div>', start);
+    const card = html.slice(start, end);
+    assert.match(card, /^<div class="calendar-context">\s*<!--[^>]*-->\s*<section id="upcomingHolidaysBanner"/);
+    assert.ok(card.includes('<div class="week-nav-bar">') && card.includes('id="refreshWorklogsBtn"'));
+    assert.equal(html.split('<div class="week-nav-bar">').length, 2, 'one week navigation bar');
+    assert.equal(html.split('id="upcomingHolidaysBanner"').length, 2, 'one banner');
+    assert.ok(html.indexOf('id="daysContainer"') > end, 'the timesheet stays in its own container');
   });
 
   it('adds the switch to Public Holidays, before the Nager.Date credit, with About still last', () => {

@@ -326,15 +326,20 @@ body {
    WEEKLY WORKLOG VIEW
    ========================================================================== */
 
-/* Week Navigation Bar */
-.week-nav-bar {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
+/* Calendar context: one card holding the Upcoming Public Holidays banner (when it's shown) and the
+   week navigation bar, a divider between them. With the banner hidden, it's just the bar. */
+.calendar-context {
   background-color: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
+}
+
+/* Week Navigation Bar: always shown, at the bottom of the calendar context card. */
+.week-nav-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
   padding: 10px 14px;
   gap: 12px;
 }
@@ -418,18 +423,14 @@ body {
   color: var(--text-subtle);
 }
 
-/* Upcoming Public Holidays: a full-width card under the week navigation bar, in the card colours.
-  The negative margins bring the page's 16px gaps around it down to 10px. Its header (about 42px
-  tall, the whole banner while collapsed) expands and collapses it: the chevron, the icon, and the
-  heading, from the left. The holidays slide open below, their flags under the chevron (14px in,
-  like it) and their text under the heading's icon. */
+/* Upcoming Public Holidays: the top section of the calendar context card, above the week
+  navigation bar, with a divider under it (hidden with it). Its header (about 42px tall, the whole
+  banner while collapsed) expands and collapses it: the chevron, the icon, and the heading, from
+  the left. The holidays slide open below, their flags under the chevron (14px in, like it) and
+  their text under the heading's icon. */
 .upcoming-holidays {
   width: 100%;
-  margin: -6px 0;
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  border-bottom: 1px solid var(--border-color);
   color: var(--text-subtle);
   font-size: 13px;
 }
@@ -443,7 +444,8 @@ body {
   padding: 8px 14px;
   background: none;
   border: 0;
-  border-radius: var(--radius-lg);
+  /* Rounded with the card's top corners; square above the divider. */
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   color: inherit;
   font: inherit;
   text-align: left;
@@ -461,9 +463,10 @@ body {
   outline-offset: 2px;
 }
 
+/* The party popper, the chevron's size (16px), so it complements the title rather than competing. */
 .upcoming-holidays-icon {
   flex-shrink: 0;
-  font-size: 18px;
+  font-size: 16px;
   line-height: 1;
 }
 
