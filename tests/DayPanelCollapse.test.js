@@ -258,13 +258,13 @@ describe('Day panel - page and styles', () => {
     };
     assert.match(options, /onSelectDay: \(dateKey\) => \{\s*selectedDateKey = dateKey;\s*updateSelectedDayMetric\(dateKey\);\s*renderDays\(/);
     for (const marker of ['const weekPicker = createWeekPicker(', 'prevWeekBtn.addEventListener(', 'nextWeekBtn.addEventListener(',
-      'nextHolidayBanner.addEventListener(', 'thisWeekBtn.addEventListener(']) {
+      'upcomingHolidaysBanner.addEventListener(', 'thisWeekBtn.addEventListener(']) {
       assert.doesNotMatch(handler(marker), /isDayPanelExpanded/, marker);
     }
   });
 
   it('shares My Work\' chevron, turned while collapsed', () => {
-    assert.match(css, /\.working-issues-chevron,\n\.day-panel-chevron \{\s*flex-shrink: 0;\s*width: 16px;\s*height: 16px;/);
+    assert.match(css, /\.working-issues-chevron,\n\.day-panel-chevron,\n\.upcoming-holidays-chevron \{\s*flex-shrink: 0;\s*width: 16px;\s*height: 16px;/);
     assert.match(css, /\.working-issues\.is-collapsed \.working-issues-chevron,\n\.day-panel\.is-collapsed \.day-panel-chevron \{\s*transform: rotate\(-90deg\);/);
   });
 

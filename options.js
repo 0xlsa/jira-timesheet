@@ -67,7 +67,7 @@ import { createPublicHolidaysSettings } from './src/ui/publicHolidaysSettings.js
 import { createAssignmentFieldsSettings } from './src/ui/assignmentFieldsSettings.js';
 import { createConnectionSection, shouldCollapseConnection } from './src/ui/connectionSection.js';
 import { createWeekPicker } from './src/ui/weekPicker.js';
-import { dateFromKey, renderNextHolidayBanner } from './src/ui/nextHolidayBanner.js';
+import { dateFromKey, renderUpcomingHolidaysBanner, setUpcomingHolidaysExpanded } from './src/ui/nextHolidayBanner.js';
 import { rememberWeekSelection, restoreWeekSelection } from './src/worklog/weekSelection.js';
 import {
   loadChangelog,
@@ -118,7 +118,7 @@ const thisWeekBtn = document.getElementById('thisWeekBtn');
 const nextWeekBtn = document.getElementById('nextWeekBtn');
 const weekDateRangeText = document.getElementById('weekDateRangeText');
 const weekPickerBtn = document.getElementById('weekPickerBtn');
-const nextHolidayBanner = document.getElementById('nextHolidayBanner');
+const upcomingHolidaysBanner = document.getElementById('upcomingHolidaysBanner');
 const refreshWorklogsBtn = document.getElementById('refreshWorklogsBtn');
 
 // Weekly Stats Elements
@@ -328,12 +328,15 @@ const holidayCache = createHolidayCache(platform.storage, { api: createNagerDate
 const publicHolidays = createPublicHolidays({
   cache: holidayCache,
   // Data that arrives after the week was rendered is added to its weekday cards in place, and the
-  // Next Public Holiday banner follows it (and any change of settings).
+  // Upcoming Public Holidays banner follows it (and any change of settings).
   onChange: () => {
-    if (currentAggregatedData) updateHolidays(daysContainer, currentAggregatedData, holidaysForWeek(currentAggregatedData));
-    showNextHoliday();
+    if (currentAggregatedData) {
+      updateHolidays(daysContainer, currentAggregatedData, holidaysForWeek(currentAggregatedData), { countryName: holidayCountryName });
+    }
+    showUpcomingHolidays();
   }
 });
+const holidayCountryName = (code) => publicHolidays.countryName(code);
 const publicHolidaysSettings = createPublicHolidaysSettings({
   toggle: publicHolidaysToggle,
   select: publicHolidaysCountry,
@@ -359,22 +362,49 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
       await settingsStore.saveShowNextHoliday(showNext);
       savedSettings = await settingsStore.load();
     } catch (err) {
-      console.warn('Could not save the Show Next Public Holiday setting:', err);
+      console.warn('Could not save the Show Upcoming Public Holidays setting:', err);
       return;
     }
-    showNextHoliday();
+    showUpcomingHolidays();
   }
 });
 
 /**
- * Shows the next public holiday from today in the banner under the week navigation, when the
- * feature is on with its banner switch; otherwise hides it. Doesn't depend on the week displayed.
+ * Shows the public holidays from today through the next 30 days in the banner under the week
+ * navigation, when the feature is on with its banner switch; otherwise hides it. Doesn't depend on
+ * the week displayed, and keeps the banner expanded or collapsed as the user left it.
  */
-function showNextHoliday() {
+function showUpcomingHolidays() {
   const todayKey = getLocalDateKey(new Date());
-  const holiday = savedSettings?.publicHolidays.showNext ? publicHolidays.nextHoliday(todayKey) : null;
-  renderNextHolidayBanner(nextHolidayBanner, holiday, todayKey, { countryName: (code) => publicHolidays.countryName(code) });
+  const holidays = savedSettings?.publicHolidays.showNext ? publicHolidays.upcomingHolidays(todayKey) : null;
+  renderUpcomingHolidaysBanner(upcomingHolidaysBanner, holidays, todayKey, {
+    countryName: holidayCountryName,
+    expanded: Boolean(savedSettings?.upcomingHolidaysExpanded)
+  });
 }
+
+/**
+ * Expands or collapses the Upcoming Public Holidays banner, here and (through storage) in the
+ * extension's other tabs, keeping the choice for later visits.
+ * @param {boolean} expanded
+ */
+async function setUpcomingHolidaysBannerExpanded(expanded) {
+  if (savedSettings) savedSettings = { ...savedSettings, upcomingHolidaysExpanded: expanded };
+  setUpcomingHolidaysExpanded(upcomingHolidaysBanner, expanded);
+  try {
+    await settingsStore.saveUpcomingHolidaysExpanded(expanded);
+  } catch (err) {
+    console.warn('Could not save whether the upcoming public holidays are expanded:', err);
+  }
+}
+
+// The banner was expanded or collapsed in another tab or window: follow it here.
+platform.watchStorage((changes) => {
+  if (!('upcomingHolidaysExpanded' in changes)) return;
+  const expanded = changes.upcomingHolidaysExpanded.newValue === true;
+  if (savedSettings) savedSettings = { ...savedSettings, upcomingHolidaysExpanded: expanded };
+  setUpcomingHolidaysExpanded(upcomingHolidaysBanner, expanded);
+});
 
 // Additional Assignment Fields (src/jira/assignmentFields.js): Jira user fields that also count as
 // assigning an issue to the user in My Work, per Jira site. Saved as they change.
@@ -628,6 +658,7 @@ function renderDays(aggregatedData, baseUrl = '') {
     justSaved: savedHighlight.get('worklog'),
     workingIssues: workingIssuesOptions(),
     holidays: holidaysForWeek(aggregatedData),
+    holidayCountryName,
     dayExpanded: isDayPanelExpanded,
     onToggleDay: (expanded) => { isDayPanelExpanded = expanded; },
     dayTab: selectedDayTab,
@@ -2159,7 +2190,8 @@ function setWorklogBusy(isBusy) {
   thisWeekBtn.disabled = isBusy;
   nextWeekBtn.disabled = isBusy;
   weekPickerBtn.disabled = isBusy;
-  nextHolidayBanner.disabled = isBusy;
+  // The banner still expands and collapses; its holidays wait to go to their week.
+  upcomingHolidaysBanner.classList.toggle('is-busy', isBusy);
   if (isBusy) weekPicker.close();
   refreshWorklogsBtn.disabled = isBusy;
 
@@ -2575,11 +2607,15 @@ nextWeekBtn.addEventListener('click', () => {
   loadAndRenderWorklogs();
 });
 
-// The Next Public Holiday banner shows the holiday's week, with the holiday selected, like a day
-// chosen in the week picker.
-nextHolidayBanner.addEventListener('click', () => {
-  const { date } = nextHolidayBanner.dataset;
-  if (!date) return;
+// The Upcoming Public Holidays banner: its header expands or collapses it, and each holiday shows
+// its week, with the holiday selected, like a day chosen in the week picker.
+upcomingHolidaysBanner.addEventListener('click', (event) => {
+  if (event.target?.closest?.('[data-action="toggle-upcoming-holidays"]')) {
+    setUpcomingHolidaysBannerExpanded(!upcomingHolidaysBanner.classList.contains('is-expanded'));
+    return;
+  }
+  const date = event.target?.closest?.('[data-action="show-holiday-week"]')?.dataset.date;
+  if (!date || isBusyFetching) return;
   weekPicker.close();
   currentMonday = getMondayOfWeek(dateFromKey(date));
   selectedDateKey = date;

@@ -124,7 +124,7 @@ SCENARIOS = [
         {'do': 'wait', 'selector': '.pending-worklog'}]),
     screenshot('public-holidays-settings', storage=CONFIGURED, localStorage=LIGHT, steps=[
         {'do': 'wait', 'selector': '.worklog-duration-badge'},
-        {'do': 'wait', 'selector': '#nextHolidayBanner:not(.hidden)'},
+        {'do': 'wait', 'selector': '#upcomingHolidaysBanner:not(.hidden)'},
         {'do': 'click', 'selector': '#settingsBtn'},
         # The selected country is listed, and the country list (which leaves it out) has loaded.
         {'do': 'wait', 'selector': '.holidays-country[data-country-code="%s"]' % HOLIDAY_COUNTRY},

@@ -18,7 +18,7 @@
 
 ## Screenshots
 
-The weekly timesheet shows each day's total and the week's total, with the selected day's worklogs below. A banner shows the next public holiday, and My Work shows a running timer even when it's collapsed. It has light and dark themes.
+The weekly timesheet shows each day's total and the week's total, with the selected day's worklogs below. A banner shows the upcoming public holidays, and My Work shows a running timer even when it's collapsed. It has light and dark themes.
 
 ![Timesheet for Jira: weekly overview, light theme](docs/screenshots/weekly-overview-light.png)
 
@@ -58,8 +58,8 @@ The screenshots were taken in Chrome, with demonstration data; the extension loo
 - Shows your worklogs for one week, Monday through Sunday, grouped by day in your browser's local time zone.
 - Previous week, next week, and **Today** navigation, plus a **Sync** button to reload from Jira.
 - Reloading the page (F5) keeps the week and day you were looking at, and loads them from Jira again. When you were on today, it stays on today, even if the reload is on a later day or week. A new tab opens on today. The week is remembered only in that tab (`sessionStorage`), never stored.
-- With Public Holidays on, select as many countries as you need in Settings: each one's official public holidays show on the weekday cards, with the country's flag (one country: its flag and the holiday's icon; two: both flags; more: the first flag and "+N"), and the card's tooltip names each holiday after its countries' flags. The country list in Settings shows names only.
-- A banner under the week navigation shows the next public holiday from today in any selected country, with its flag and name (for example, "🇮🇹 Italy · Immaculate Conception · Tue, Dec 8"), and every selected country with a holiday that day; click it to go to that week. Turn it off with **Show Next Public Holiday** in Settings.
+- With Public Holidays on, select as many countries as you need in Settings (the country list shows names only). Each one's official public holidays show on the weekday cards as the country's flag, right after the weekday's name: one or two flags, or two and "+N" for the others (a card too narrow for that shows one flag and "+N"). Hover over the flags, or select the day, for each holiday's country, name, and date.
+- The **Upcoming public holidays** banner under the week navigation lists every holiday in your selected countries from today through the next 30 days, in date order, each with its flag, country, name, festive icon, and date (for example, "🇿🇦 South Africa · Day of Reconciliation 🎉 · Dec 16"). Click a holiday to go to its week. Click the banner's header to expand or collapse it; collapsed, it shows the count and the next date ("Upcoming public holidays (3) · Next: Dec 16"). It stays as you left it, in every tab and after a restart. It's hidden when no holiday is coming up. Turn it off with **Show Upcoming Public Holidays** in Settings.
 - Seven weekday cards with each day's total, worklog count, and a progress bar (a full bar is 8 hours). Today is marked, and weekend cards have a subtle background.
 - Summary cards for the week total, the selected day's total, and the connected Jira account and edition.
 - Below the cards, the selected day's panel lists its worklogs. Click its header (or the day's total) to collapse or expand them; the date, count, and total stay in view. The panel starts expanded, and your choice applies to every day: selecting another day or week, or switching to the Weekly Summary and back, leaves it as it is. It's kept while the page is open, not stored.

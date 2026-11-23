@@ -25,7 +25,11 @@ describe('Holiday icons', () => {
       ['2026-04-13', 'Orthodox Easter Monday', 'easter'],
       ['2026-01-01', "New Year's Day", 'newYear'],
       ['2026-05-01', 'Labour Day', 'labour'],
-      ['2026-09-07', 'Labor Day', 'labour']
+      ['2026-09-07', 'Labor Day', 'labour'],
+      ['2026-12-26', 'Boxing Day', 'boxingDay'],
+      ['2026-12-26', "St. Stephen's Day", 'boxingDay'],
+      ['2026-12-26', 'Day of Goodwill', 'boxingDay'],
+      ['2026-12-26', 'Second Day of Christmas', 'boxingDay']
     ];
     for (const [date, name, kind] of cases) assert.equal(classifyHoliday({ date, name }), kind, `${date} ${name}`);
   });
@@ -37,6 +41,7 @@ describe('Holiday icons', () => {
     assert.equal(classifyHoliday({ date: '2026-04-20', name: 'Easter Monday' }), 'other');
     assert.equal(classifyHoliday({ date: '2026-06-02', name: 'Festa della Repubblica' }), 'other');
     assert.equal(classifyHoliday({ date: 'not a date', name: 'Christmas Day' }), 'other');
+    assert.equal(classifyHoliday({ date: '2026-12-28', name: 'Boxing Day (substitute day)' }), 'other');
   });
 
   it('shows one icon per date, with every distinct name in the tooltip', () => {
@@ -75,6 +80,6 @@ describe('Holiday icons', () => {
   });
 
   it('maps each kind to its icon', () => {
-    assert.deepEqual(HOLIDAY_ICONS, { christmas: '🎄', easter: '🐰', goodFriday: '✝️', newYear: '✨', labour: '⚒️', other: '🎉' });
+    assert.deepEqual(HOLIDAY_ICONS, { christmas: '🎄', boxingDay: '🎁', easter: '🐰', goodFriday: '✝️', newYear: '✨', labour: '⚒️', other: '🎉' });
   });
 });

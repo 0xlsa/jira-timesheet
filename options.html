@@ -175,8 +175,8 @@
         </div>
       </div>
 
-      <!-- Next Public Holiday (src/ui/nextHolidayBanner.js): goes to the holiday's week -->
-      <button type="button" id="nextHolidayBanner" class="next-holiday-banner hidden"></button>
+      <!-- Upcoming Public Holidays (src/ui/nextHolidayBanner.js): collapsible; each holiday goes to its week -->
+      <section id="upcomingHolidaysBanner" class="upcoming-holidays hidden" aria-label="Upcoming public holidays"></section>
 
       <!-- Alert / Notice Containers -->
       <div id="unconfiguredAlert" class="panel-alert alert-warning hidden">
@@ -471,15 +471,15 @@
               </select>
               <div id="publicHolidaysStatus" class="field-hint hidden" role="status"></div>
               <div id="publicHolidaysError" class="field-error" role="alert"></div>
-              <!-- The dashboard banner (src/ui/nextHolidayBanner.js); only with the switch above on -->
+              <!-- The Upcoming Public Holidays banner (src/ui/nextHolidayBanner.js); only with the switch above on -->
               <label class="switch-row holidays-show-next" for="publicHolidaysShowNext">
                 <input type="checkbox" id="publicHolidaysShowNext" class="switch-input" role="switch"
                   aria-describedby="publicHolidaysShowNextHint" checked disabled>
                 <span class="switch" aria-hidden="true"></span>
-                <span>Show Next Public Holiday</span>
+                <span>Show Upcoming Public Holidays</span>
               </label>
               <div id="publicHolidaysShowNextHint" class="field-hint holidays-show-next-hint">
-                Display the next upcoming public holiday on the dashboard.
+                Display upcoming public holidays from your selected countries on the timesheet.
               </div>
               <div id="publicHolidaysHint" class="field-hint">
                 Official public holidays provided by <a href="https://nagerholidays.com/api" target="_blank" rel="noopener noreferrer">Nager.Date</a>.

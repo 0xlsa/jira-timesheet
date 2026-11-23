@@ -1,5 +1,5 @@
 /**
- * Which icon a public holiday gets on the weekly timesheet.
+ * Which festive icon a public holiday gets (shown in the Upcoming Public Holidays banner).
  *
  * A holiday is classified by an explicit date rule (Christmas on 25 December or, in the Orthodox
  * calendar, 7 January; Easter computed for the year; and so on) and only when its English name
@@ -8,11 +8,13 @@
  * returned for the selected countries are ever classified: nothing here adds a holiday.
  *
  * Also the flag that marks which country a holiday belongs to. Flags are only ever shown next to a
- * holiday (the banner and the weekday cards), never in the country list in Settings.
+ * holiday (the banner and the weekday cards, which show flags only, without the festive icon),
+ * never in the country list in Settings.
  */
 
 export const HOLIDAY_ICONS = {
   christmas: '🎄',
+  boxingDay: '🎁',
   easter: '🐰',
   goodFriday: '✝️',
   newYear: '✨',
@@ -88,6 +90,11 @@ const RULES = [
     kind: 'christmas',
     date: ({ monthDay }) => monthDay === '12-25' || monthDay === '01-07',
     name: /christmas|nativity/i
+  },
+  {
+    kind: 'boxingDay',
+    date: ({ monthDay }) => monthDay === '12-26',
+    name: /boxing day|st\.? stephen|saint stephen|second day of christmas|day of goodwill/i
   },
   {
     kind: 'newYear',

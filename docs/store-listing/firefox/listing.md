@@ -38,7 +38,7 @@ Whether you're tracking your hours, reviewing your week before submitting a time
 - **Log work quickly:** Add time to an issue on any day, by its key, from one of its worklogs, or from My Work, with 15-minute, 30-minute, and 1-hour shortcuts.
 - **Edit worklogs:** Correct the date, start time, duration, or work description. Only the fields you change are sent to Jira.
 - **Delete worklogs safely:** Review the details of a worklog before confirming its deletion.
-- **Public holidays (optional):** Choose one or more countries to see their official public holidays on your timesheet, plus the next upcoming one.
+- **Public holidays (optional):** Choose one or more countries to see their official public holidays on your timesheet, plus those coming up in the next 30 days.
 - **What's New:** See what each update brings, with a short summary of the highlights after the extension updates.
 - **Keyboard shortcuts:** Move around and act without the mouse. Press ? to see them all.
 - **Clear feedback:** See success and error messages when Jira processes your changes, including permission issues and expired tokens.

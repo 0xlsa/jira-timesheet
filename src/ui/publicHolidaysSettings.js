@@ -1,7 +1,7 @@
 /**
  * The Public Holidays section of the Connection Settings form: an on/off switch, the selected
- * countries, a country list to add another, and the Show Next Public Holiday switch (the dashboard
- * banner). The countries and the banner switch can only be changed while the feature is on, and
+ * countries, a country list to add another, and the Show Upcoming Public Holidays switch (the
+ * dashboard banner). The countries and the banner switch can only be changed while the feature is on, and
  * keep their values while it's off.
  *
  * Any number of countries can be selected. Each is listed, in the order it was added, with a
@@ -60,7 +60,7 @@ export function validatePublicHolidays({ enabled, countryCodes = [], showNext = 
  * @param {HTMLElement} elements.list - The selected countries (`ul`)
  * @param {HTMLElement} elements.status - Loading and download errors, with a Retry button
  * @param {HTMLElement} elements.error - Validation errors (`.field-error`)
- * @param {HTMLInputElement} [elements.showNext] - Show Next Public Holiday checkbox (role="switch")
+ * @param {HTMLInputElement} [elements.showNext] - Show Upcoming Public Holidays checkbox (role="switch")
  * @param {{ getCountries: Function, peekCountries: Function }} cache - From createHolidayCache()
  * @param {object} [options]
  * @param {(value: { enabled: boolean, countryCodes: string[], showNext: boolean }) => void} [options.onChange] -

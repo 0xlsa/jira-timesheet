@@ -19,8 +19,12 @@
  * - publicHolidaysCountry: the single country saved before several could be selected. Read only
  *   while publicHolidaysCountries is missing (it then becomes the one selected country), and still
  *   written, as the first selected country or '', so an earlier version keeps working.
- * - publicHolidaysShowNext: the Show Next Public Holiday switch (the dashboard banner). Missing
+ * - publicHolidaysShowNext: the Show Upcoming Public Holidays switch (the dashboard banner; it was
+ *   Show Next Public Holiday, with the same key). Missing
  *   (saved before the switch existed) reads as on; it's kept when the feature is turned off.
+ * - upcomingHolidaysExpanded: whether the Upcoming Public Holidays banner is expanded (true) or
+ *   collapsed. Collapsed unless expanded: missing reads as collapsed. Saved on its own, and kept
+ *   whatever the Public Holidays settings, so turning them off and on never resets it.
  * - showRecentlyLoggedIssues: the Show Recently Logged Issues switch (My Work). Off unless
  *   turned on: missing reads as off. Saved on its own.
  * - assignmentFieldsBySite: Additional Assignment Fields, per Jira site, so one site's fields never
@@ -68,6 +72,7 @@ const STORAGE_KEYS = [
   'publicHolidaysCountries',
   'publicHolidaysCountry',
   'publicHolidaysShowNext',
+  'upcomingHolidaysExpanded',
   'showRecentlyLoggedIssues',
   'assignmentFieldsBySite',
   'customViewsBySite',
@@ -120,6 +125,7 @@ function normalizeWorkingIssuesGroupOrderBySite(raw) {
  *   tokensByType: { cloud: string, server: string },
  *   lastTestResult: object | null,
  *   publicHolidays: { enabled: boolean, countryCodes: string[], showNext: boolean },
+ *   upcomingHolidaysExpanded: boolean,
  *   showRecentlyLoggedIssues: boolean,
  *   assignmentFieldsBySite: Record<string, Array<{ id: string, name: string }>>,
  *   customViewsBySite: Record<string, { version: number, views: Array<object>, unsupported?: true }>,
@@ -146,6 +152,7 @@ export function normalizeSettings(raw = {}) {
     tokensByType: forEdition(raw.cloudToken, raw.serverToken, activeToken),
     lastTestResult: raw.lastTestResult || null,
     publicHolidays: normalizePublicHolidays(raw),
+    upcomingHolidaysExpanded: raw.upcomingHolidaysExpanded === true,
     showRecentlyLoggedIssues: raw.showRecentlyLoggedIssues === true,
     assignmentFieldsBySite: normalizeAssignmentFieldsBySite(raw.assignmentFieldsBySite),
     customViewsBySite: normalizeCustomViewsBySite(raw.customViewsBySite),
@@ -326,7 +333,16 @@ export function createSettingsStore(storageArea) {
     },
 
     /**
-     * Saves the Show Next Public Holiday switch on its own, as it changes; the other settings
+     * Saves whether the Upcoming Public Holidays banner is expanded, on its own; the other settings
+     * are kept.
+     * @param {boolean} expanded
+     */
+    async saveUpcomingHolidaysExpanded(expanded) {
+      await storageArea.set({ upcomingHolidaysExpanded: Boolean(expanded) });
+    },
+
+    /**
+     * Saves the Show Upcoming Public Holidays switch on its own, as it changes; the other settings
      * are kept.
      * @param {boolean} showNext
      */

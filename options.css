@@ -418,60 +418,158 @@ body {
   color: var(--text-subtle);
 }
 
-/* Next Public Holiday: a compact full-width button under the week navigation bar (about 42px tall),
-  in the card colours. The negative margins bring the page's 16px gaps around it down to 10px. The
-  icon and text are centred together. */
-.next-holiday-banner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
+/* Upcoming Public Holidays: a full-width card under the week navigation bar, in the card colours.
+  The negative margins bring the page's 16px gaps around it down to 10px. Its header (about 42px
+  tall, the whole banner while collapsed) expands and collapses it: the chevron, the icon, and the
+  heading, from the left. The holidays slide open below, their flags under the chevron (14px in,
+  like it) and their text under the heading's icon. */
+.upcoming-holidays {
   width: 100%;
-  min-height: 42px;
   margin: -6px 0;
-  padding: 8px 14px;
   background-color: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   color: var(--text-subtle);
-  font: inherit;
   font-size: 13px;
+}
+
+.upcoming-holidays-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 14px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-lg);
+  color: inherit;
+  font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--transition), border-color var(--transition);
+  transition: background-color var(--transition);
 }
 
-.next-holiday-banner:hover:not(:disabled) {
+.upcoming-holidays-toggle:hover {
   background-color: var(--bg-card-highlight);
-  border-color: var(--text-muted);
 }
 
-.next-holiday-banner:focus-visible {
+.upcoming-holidays-toggle:focus-visible,
+.upcoming-holiday:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
 
-.next-holiday-banner:disabled {
-  cursor: default;
-}
-
-.next-holiday-icon {
+.upcoming-holidays-icon {
   flex-shrink: 0;
-  font-size: 16px;
+  font-size: 18px;
   line-height: 1;
 }
 
-.next-holiday-text {
+/* A line short enough to keep the header at its 42px minimum with My Work's 18px title. */
+.upcoming-holidays-heading {
+  min-width: 0;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The title shares My Work's (.working-issues-title); the count and the next date are secondary. */
+.upcoming-holidays-count,
+.upcoming-holidays-next {
+  font-size: 14px;
+  color: var(--text-subtle);
+}
+
+/* "· Next: Dec 16" only while collapsed: expanded, the list shows it. */
+.upcoming-holidays.is-expanded .upcoming-holidays-next {
+  display: none;
+}
+
+/* Down while collapsed, up while expanded (sized like My Work's chevron, .working-issues-chevron). */
+.upcoming-holidays.is-expanded .upcoming-holidays-chevron {
+  transform: rotate(180deg);
+}
+
+/* The holidays: a grid row from 0fr (collapsed) to 1fr, so the height animates to fit them. While
+   collapsing, they stay visible until the row has closed. */
+.upcoming-holidays-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows 0.2s ease-in-out, visibility 0s linear 0.2s;
+}
+
+.upcoming-holidays.is-expanded .upcoming-holidays-body {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 0.2s ease-in-out, visibility 0s;
+}
+
+.upcoming-holidays-list {
+  min-height: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: 0 8px;
+  list-style: none;
+}
+
+.upcoming-holidays-list > :last-child {
+  margin-bottom: 8px;
+}
+
+/* One holiday: the flag, then "Country · Holiday 🎄 · Dec 25", lined up under the header's text. */
+.upcoming-holiday {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 6px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.upcoming-holiday:hover {
+  background-color: var(--bg-hover);
+}
+
+.upcoming-holidays.is-busy .upcoming-holiday {
+  cursor: default;
+}
+
+.upcoming-holiday-flag {
+  flex-shrink: 0;
+  width: 16px;
+  font-size: 16px;
+  line-height: 1;
+  text-align: center;
+}
+
+.upcoming-holiday-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.next-holiday-name {
+.upcoming-holiday-name {
   font-weight: 600;
   color: var(--text-main);
+}
+
+/* (The chevron's reduced motion is with My Work's, after the rule they share.) */
+@media (prefers-reduced-motion: reduce) {
+  .upcoming-holidays-body,
+  .upcoming-holidays.is-expanded .upcoming-holidays-body {
+    transition: none;
+  }
 }
 
 /* The week picker's calendar: a small popover under the date range, placed by script in the
@@ -865,7 +963,6 @@ body {
 .day-card-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 4px;
   width: 100%;
 }
@@ -876,38 +973,98 @@ body {
   color: var(--text-subtle);
 }
 
-/* Right of the weekday name: the public holiday's flag and icon, two flags, or a flag and "+N"
-   (src/ui/weekView.js showHoliday(); the names, after their flags, are the tooltip). */
-.day-card-end {
-  display: inline-flex;
+/* Right after the weekday name, on its line: the flags of the countries with a public holiday that
+   day (one or two, or two and "+N"), never a festive icon. Shorter than the name's line, so the
+   card keeps its height. The flags take the room left after the name, and are a size container
+   for it, so each card shows what fits without clipping: two flags and "+N" where there's room,
+   else the first flag and "+N" for the rest, else (the narrowest cards) the first flag only. The
+   tooltip lists them all. */
+.day-holidays {
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: 4px;
+  flex: 1 1 0;
   min-width: 0;
+  container-type: inline-size;
 }
 
 .day-holiday {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  font-size: 16px;
+  gap: 1px;
   line-height: 1;
-  /* Taller than the weekday name's line: overlaps it slightly instead of making the row taller, so
-     every card's date stays level. */
-  margin: -2px 0;
 }
 
 .day-holiday-flag {
-  font-size: 14px;
+  font-size: 13px;
 }
 
 /* "+2": the other countries with a holiday that day, when there are more than two. */
 .day-holiday-more {
-  padding: 2px 4px;
+  padding: 2px 3px;
   border-radius: 99px;
   background-color: var(--bg-hover);
   color: var(--text-subtle);
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 600;
+}
+
+.day-holiday-more-narrow {
+  display: none;
+}
+
+/* Two flags and "+N" (about 50px) don't fit: the first flag and "+N" for the rest. */
+@container (max-width: 49.98px) {
+  .day-holiday-count-3 .day-holiday-flag + .day-holiday-flag,
+  .day-holiday-count-3 .day-holiday-more:not(.day-holiday-more-narrow) {
+    display: none;
+  }
+
+  .day-holiday-count-3 .day-holiday-more-narrow {
+    display: inline;
+  }
+}
+
+/* Two symbols (about 33px) don't fit either: the first flag only. */
+@container (max-width: 32.98px) {
+  .day-holiday .day-holiday-flag + .day-holiday-flag,
+  .day-holiday .day-holiday-more,
+  .day-holiday-count-3 .day-holiday-more-narrow {
+    display: none;
+  }
+}
+
+/* The holidays, one per line, like the header buttons' tooltips: on hover, and while the card has
+   focus (from the keyboard, or after it's clicked). Cards on the right open it leftwards. */
+.day-holidays[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: pre;
+  color: var(--text-main);
+  background-color: var(--bg-card-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition);
+}
+
+.day-card:nth-child(n+5) .day-holidays[data-tooltip]::after {
+  left: auto;
+  right: 0;
+}
+
+.day-holidays[data-tooltip]:hover::after,
+.day-card:focus .day-holidays[data-tooltip]::after {
+  opacity: 1;
 }
 
 /* The day number on the left, the Today badge (today only) on the right of its row. */
@@ -2056,7 +2213,8 @@ body {
 }
 
 .working-issues-chevron,
-.day-panel-chevron {
+.day-panel-chevron,
+.upcoming-holidays-chevron {
   flex-shrink: 0;
   width: 16px;
   height: 16px;
@@ -2077,7 +2235,8 @@ body {
   min-width: 0;
 }
 
-.working-issues-title {
+.working-issues-title,
+.upcoming-holidays-title {
   font-size: 18px;
   font-weight: 700;
   color: var(--text-main);
@@ -2942,7 +3101,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .working-issues-chevron,
   .working-issues-group-chevron,
-  .day-panel-chevron {
+  .day-panel-chevron,
+  .upcoming-holidays-chevron {
     transition: none;
   }
 }

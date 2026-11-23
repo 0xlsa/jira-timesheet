@@ -47,7 +47,7 @@ FEATURES
 
 • Delete worklogs safely: Review the details of a worklog before confirming its deletion.
 
-• Public holidays (optional): Choose one or more countries to see their official public holidays on your timesheet, plus the next upcoming one.
+• Public holidays (optional): Choose one or more countries to see their official public holidays on your timesheet, plus those coming up in the next 30 days.
 
 • What's New: See what each update brings, with a short summary of the highlights after the extension updates.
 
