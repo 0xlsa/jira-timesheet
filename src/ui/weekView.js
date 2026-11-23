@@ -14,8 +14,20 @@ import { ALL_VIEW_ID, ALL_VIEW_NAME, dropPosition } from '../jira/customViews.js
 import { tabAddButton, tabEditButton } from './tabBarButtons.js';
 import { countryFlag, indicatorCountries } from '../holidays/holidayIcons.js';
 
-// Daily duration that fills a weekday card's indicator bar (visual only).
+// Daily duration that fills a weekday card's indicator bar on a day without a target (visual only).
+// A day with a target fills it at its target.
 const DAY_INDICATOR_FULL_SECONDS = 8 * 60 * 60;
+
+// A day's standing against its target (classifyDay() in src/worklog/workingHours.js), as its card
+// says it: in the tooltip and to assistive technology. The color (options.css) is never alone.
+const TARGET_STATUS_LABELS = {
+  below: 'Below target',
+  met: 'Target reached',
+  overtime: 'Overtime',
+  'in-progress': 'In progress',
+  upcoming: 'Upcoming'
+};
+const TARGET_STATUSES = ['off', ...Object.keys(TARGET_STATUS_LABELS)];
 
 const LONG_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
@@ -1302,7 +1314,7 @@ export function holidayLines(holiday, day, countryName) {
  * @param {(countryCode: string) => string} [countryName]
  */
 function showHoliday(dayCard, day, holiday, countryName = (code) => code) {
-  dayCard.title = `${day.dayName}, ${day.formattedDate}`;
+  setDayCardTitle(dayCard, day);
   const row = dayCard.querySelector('.day-holidays');
   if (!row) return;
   if (!holiday) {
@@ -1341,6 +1353,124 @@ export function updateHolidays(container, week, holidays, { countryName } = {}) 
     const dayCard = container.querySelector(`.day-card[data-date-key="${day.dateKey}"]`);
     if (dayCard) showHoliday(dayCard, day, holidays.get(day.dateKey), countryName);
   }
+}
+
+/**
+ * A weekday card's tooltip: its date, then its target, when it has one.
+ * @param {HTMLElement} dayCard
+ * @param {{ dayName: string, formattedDate: string }} day
+ */
+function setDayCardTitle(dayCard, day) {
+  dayCard.title = [`${day.dayName}, ${day.formattedDate}`, dayCard.dataset.targetNote].filter(Boolean).join('\n');
+}
+
+const formatTotal = (seconds) => formatDuration(seconds, { padZeroMinutes: true, alwaysShowHours: true });
+
+/**
+ * What a day's card says about its target: "3h 00m of 4h 00m · Below target", "Public holiday · No
+ * target", "Non-working day".
+ * @param {{ status: string, loggedSeconds: number, targetSeconds: number, holidayOff: boolean }} target
+ */
+function targetNote(target) {
+  if (target.status === 'off') return target.holidayOff ? 'Public holiday · No target' : 'Non-working day · No target';
+  return `${formatTotal(target.loggedSeconds)} of ${formatTotal(target.targetSeconds)} · ${TARGET_STATUS_LABELS[target.status]}`;
+}
+
+/**
+ * Marks an element with a day's status against its target (`target-<status>`), which the
+ * stylesheet colors (in the status colors chosen in Settings); none without one.
+ * @param {HTMLElement} element
+ * @param {string | undefined} status - From classifyDay() (src/worklog/workingHours.js)
+ */
+export function setTargetStatusClass(element, status) {
+  for (const known of TARGET_STATUSES) element.classList.remove(`target-${known}`);
+  if (status) element.classList.add(`target-${status}`);
+}
+
+/**
+ * Shows a day's standing against its target on its card: the duration's and progress bar's color
+ * (a class, `target-<status>`), the bar filled at the target, and the tooltip and spoken status.
+ * Without a target (`target` undefined: the week isn't loaded, or there are no targets), the card
+ * is as it's always been, its bar full at 8 hours.
+ *
+ * @param {HTMLElement} dayCard
+ * @param {{ dayName: string, formattedDate: string, totalDurationSeconds: number }} day
+ * @param {{ status: string, loggedSeconds: number, targetSeconds: number, holidayOff: boolean } | undefined} target
+ */
+function showDayTarget(dayCard, day, target) {
+  setTargetStatusClass(dayCard, target?.status);
+  const full = target?.targetSeconds > 0 ? target.targetSeconds : DAY_INDICATOR_FULL_SECONDS;
+  const fillPercent = Math.min(100, (day.totalDurationSeconds / full) * 100);
+  dayCard.querySelector('.day-indicator-fill')?.setAttribute('style', `width: ${fillPercent.toFixed(1)}%`);
+  const spoken = dayCard.querySelector('.day-target-status');
+  if (target) {
+    dayCard.dataset.targetNote = targetNote(target);
+    if (spoken) spoken.textContent = `, ${dayCard.dataset.targetNote}`;
+  } else {
+    delete dayCard.dataset.targetNote;
+    if (spoken) spoken.textContent = '';
+  }
+  setDayCardTitle(dayCard, day);
+}
+
+/**
+ * Updates the weekday cards' targets and the Weekly Summary's balance already rendered, in place
+ * (focus, the selected day's panel, and the view shown are untouched): when public holidays arrive
+ * after the week was rendered, or the schedule changes.
+ *
+ * @param {HTMLElement} container - As passed to renderWeek()
+ * @param {{ weekDays: Array<object> }} week
+ * @param {ReturnType<typeof import('../worklog/workingHours.js').evaluateWeek> | null} targets
+ */
+export function updateTargets(container, week, targets) {
+  for (const day of week.weekDays || []) {
+    const dayCard = container.querySelector(`.day-card[data-date-key="${day.dateKey}"]`);
+    if (dayCard) showDayTarget(dayCard, day, targets?.days.get(day.dateKey));
+  }
+  const panelTotal = container.querySelector('.day-panel-total');
+  if (panelTotal) setTargetStatusClass(panelTotal, targets?.days.get(panelTotal.dataset.dateKey)?.status);
+  const balance = container.querySelector('.week-balance');
+  if (balance) fillWeekBalance(balance, targets);
+}
+
+/**
+ * The Weekly Summary's balance: expected hours (the sum of the days' targets), the difference with
+ * what's logged, and the share of the target logged. Before the week is over, a shortfall is what
+ * remains to log, not a deficit. More than the target is never colored as better. Hidden without
+ * targets.
+ *
+ * @param {ReturnType<typeof import('../worklog/workingHours.js').evaluateWeek> | null | undefined} targets
+ * @returns {HTMLElement}
+ */
+function renderWeekBalance(targets) {
+  const balance = h('dl', { class: 'week-summary-stats week-balance', 'aria-label': 'Weekly target' });
+  fillWeekBalance(balance, targets);
+  return balance;
+}
+
+/**
+ * Shows a week's balance in its row (renderWeekBalance()), or hides the row without targets.
+ * @param {HTMLElement} balance
+ * @param {ReturnType<typeof import('../worklog/workingHours.js').evaluateWeek> | null | undefined} targets
+ */
+function fillWeekBalance(balance, targets) {
+  balance.classList.toggle('hidden', !targets);
+  if (!targets) {
+    balance.replaceChildren();
+    return;
+  }
+  const { expectedSeconds, differenceSeconds, percent, timing } = targets;
+  const remaining = differenceSeconds < 0 && timing !== 'past';
+  const difference = differenceSeconds === 0
+    ? formatTotal(0)
+    : remaining ? formatTotal(-differenceSeconds) : `${differenceSeconds > 0 ? '+' : '\u2212'}${formatTotal(Math.abs(differenceSeconds))}`;
+  const stat = (label, value, className = '') => h('div', { class: 'week-summary-stat' },
+    h('dt', { class: 'stat-label' }, label),
+    h('dd', { class: `week-summary-stat-value ${className}`.trim() }, value));
+  balance.replaceChildren(
+    stat('Expected', formatTotal(expectedSeconds), expectedSeconds > 0 ? '' : 'is-zero'),
+    stat(remaining ? 'Remaining' : 'Difference', difference, differenceSeconds < 0 && !remaining ? 'is-short' : ''),
+    stat('Of target', percent === null ? '\u2014' : `${percent}%`, percent === null ? 'is-zero' : ''));
 }
 
 // The selected day's tabs, in order: its worklogs one by one, and its time by issue.
@@ -1571,13 +1701,14 @@ const SHORT_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', mon
  * @param {string} baseUrl
  * @param {{ onLogWork?: (issue: object) => void, timer?: object }} [actions] - Each issue's timer
  *   controls and log work button (renderDaySummary())
+ * @param {object | null} [targets] - The week's targets (evaluateWeek()): its balance below the
+ *   totals; none without them
  * @returns {HTMLElement}
  */
-function renderWeeklySummary(week, baseUrl, actions) {
+function renderWeeklySummary(week, baseUrl, actions, targets) {
   const days = week.weekDays || [];
   const worklogs = days.flatMap((day) => day.worklogs || []);
   const summary = summarizeByIssue(worklogs);
-  const formatTotal = (seconds) => formatDuration(seconds, { padZeroMinutes: true, alwaysShowHours: true });
   const range = days.length > 0 ? formatWeekSpan(days[0].date, days[days.length - 1].date) : '';
 
   const stat = (label, value, className = '') => h('div', { class: 'week-summary-stat' },
@@ -1603,6 +1734,7 @@ function renderWeeklySummary(week, baseUrl, actions) {
       stat('Total time', formatTotal(summary.totalSeconds), summary.totalSeconds > 0 ? 'is-time' : 'is-zero'),
       stat('Worklogs', String(worklogs.length)),
       stat('Jira issues', String(summary.issues.length))),
+    renderWeekBalance(targets),
     h('h4', { class: 'week-summary-heading' }, 'Time distribution'),
     renderDaySummary(summary, baseUrl, 'No time logged this week.', actions),
     h('h4', { class: 'week-summary-heading' }, 'Daily totals'),
@@ -1650,8 +1782,12 @@ function renderWeeklySummary(week, baseUrl, actions) {
  *   buttons without it
  * @param {object} [options.timer] - The timer, as renderWorkingIssues()'s `timer`: each Weekly
  *   Summary issue gets My Work's timer controls; none without it (updateWeekSummaryTimer() updates them)
+ * @param {object | null} [options.targets] - The week's targets and balance, from evaluateWeek()
+ *   (src/worklog/workingHours.js): each card's color against its day's target, and the Weekly
+ *   Summary's balance. Without them (the week isn't loaded), the cards are neutral and there's no
+ *   balance. updateTargets() updates them in place.
  */
-export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, dayExpanded = false, onToggleDay, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer }) {
+export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, dayExpanded = false, onToggleDay, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets }) {
   container.replaceChildren();
 
   const weekDays = week.weekDays || [];
@@ -1666,7 +1802,6 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
 
   weekDays.forEach((day) => {
     const isSelected = day === selectedDay;
-    const fillPercent = Math.min(100, (day.totalDurationSeconds / DAY_INDICATOR_FULL_SECONDS) * 100);
 
     const dayCard = document.createElement('button');
     dayCard.type = 'button';
@@ -1688,9 +1823,12 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
       h('span', { class: 'day-duration' }, day.formattedTotal),
       h('span', { class: 'day-count' }, `${day.worklogCount} ${day.worklogCount === 1 ? 'worklog' : 'worklogs'}`),
       h('span', { class: 'day-indicator', 'aria-hidden': 'true' },
-        h('span', { class: 'day-indicator-fill', style: `width: ${fillPercent.toFixed(1)}%` }))
+        h('span', { class: 'day-indicator-fill' })),
+      // The day's target, for assistive technology (showDayTarget()).
+      h('span', { class: 'day-target-status sr-only' })
     );
 
+    showDayTarget(dayCard, day, targets?.days.get(day.dateKey));
     showHoliday(dayCard, day, holidays?.get(day.dateKey), holidayCountryName);
 
     dayCard.addEventListener('click', () => onSelectDay(day.dateKey));
@@ -1732,8 +1870,10 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
   const header = h('div', { class: 'day-panel-header' },
     h('h3', { class: 'day-panel-heading' }, toggle),
     h('div', { class: 'day-panel-side' },
-      h('span', { class: `day-panel-total ${selectedDay.totalDurationSeconds > 0 ? 'has-time' : ''}` }, selectedDay.formattedTotal),
+      h('span', { class: `day-panel-total ${selectedDay.totalDurationSeconds > 0 ? 'has-time' : ''}`, 'data-date-key': selectedDay.dateKey }, selectedDay.formattedTotal),
       addButton));
+  // The day's total in its status color, as on its card.
+  setTargetStatusClass(header.querySelector('.day-panel-total'), targets?.days.get(selectedDay.dateKey)?.status);
   // A click elsewhere in the header (the day's total) toggles too; the add button doesn't.
   header.addEventListener('click', (event) => {
     if (!event.target.closest('button')) toggle.click();
@@ -1799,7 +1939,7 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
 
   // The Weekly Summary view, from the same week, and the tabs that choose between the two views.
   const weeklyView = h('div', { id: 'weeklySummaryView', class: 'week-view-panel', role: 'tabpanel', 'aria-labelledby': 'viewTab-weekly' },
-    renderWeeklySummary(week, baseUrl, { onLogWork: onLogWorkOnIssue, timer }));
+    renderWeeklySummary(week, baseUrl, { onLogWork: onLogWorkOnIssue, timer }, targets));
   // All three in one card (options.css).
   container.appendChild(h('div', { class: 'week-views' },
     renderTabs(VIEWS, { daily: dailyView, weekly: weeklyView }, view, onSelectView, { className: 'view-tabs', idPrefix: 'viewTab', label: 'Week views' }),

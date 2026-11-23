@@ -59,6 +59,24 @@
   --danger-bg: rgba(248, 81, 73, 0.12);
   --danger-border: rgba(248, 81, 73, 0.35);
 
+  /* Working Hours & Targets' status colors (src/worklog/workingHours.js STATUS_COLORS), each stepped
+     for its theme's surface: at least 4.5:1 on the cards in both themes, except green in the light
+     theme (the existing --success, 3.3:1, for the cards' large bold totals). The statuses use
+     --status-below, --status-met, and --status-overtime, which point at these: amber, green, and
+     purple by default, or the colors chosen in Settings (set on the page root, as var()s of these,
+     so they follow the theme). Purple, not green or red, is overtime by default: neither better
+     nor an error. */
+  --palette-amber: #d29922;
+  --palette-green: #3fb950;
+  --palette-purple: #a371f7;
+  --palette-blue: #58a6ff;
+  --palette-red: #f85149;
+  --palette-teal: #3cc2b4;
+  --palette-grey: #9ca3af;
+  --status-below: var(--palette-amber);
+  --status-met: var(--palette-green);
+  --status-overtime: var(--palette-purple);
+
   /* Geometry & Radii */
   --radius-xs: 3px;
   --radius-sm: 6px;
@@ -119,6 +137,14 @@
   --danger: #dc2626;
   --danger-bg: rgba(220, 38, 38, 0.08);
   --danger-border: rgba(220, 38, 38, 0.3);
+
+  --palette-amber: #b45309;
+  --palette-green: #16a34a;
+  --palette-purple: #8250df;
+  --palette-blue: #2563eb;
+  --palette-red: #dc2626;
+  --palette-teal: #0f766e;
+  --palette-grey: #64748b;
 
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
   --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.08);
@@ -792,6 +818,32 @@ body {
   color: var(--duration-today);
 }
 
+/* The selected day's total, in the summary card and the day's panel, in its status color, as on
+   its weekday card: below target, reached, or overtime in their status colors; today below its
+   target or a day to come in blue. A day without a target, or with Working Hours & Targets off,
+   keeps the usual green. */
+.stat-value.target-below,
+.day-panel-total.has-time.target-below {
+  color: var(--status-below);
+}
+
+.stat-value.target-met,
+.day-panel-total.has-time.target-met {
+  color: var(--status-met);
+}
+
+.stat-value.target-overtime,
+.day-panel-total.has-time.target-overtime {
+  color: var(--status-overtime);
+}
+
+.stat-value.target-in-progress,
+.stat-value.target-upcoming,
+.day-panel-total.has-time.target-in-progress,
+.day-panel-total.has-time.target-upcoming {
+  color: var(--primary);
+}
+
 .stat-meta {
   font-size: 12px;
   color: var(--text-subtle);
@@ -1159,6 +1211,55 @@ body {
   background-color: var(--success);
 }
 
+/* A day's standing against its target (src/worklog/workingHours.js): its duration and progress bar
+   only, on every card, selected or not; the selected card keeps its border, background, and name.
+   Below target, reached (up to the overtime threshold), and overtime in their status colors
+   (amber, green, and purple unless others are chosen). Today below
+   its target, a day still to come, and a day without a target are never amber: in progress and
+   upcoming keep the cards' blue, and a non-working day or public holiday is neutral grey. After
+   the selected rules above, and as specific, so they win. */
+.day-card.has-time.target-below .day-duration {
+  color: var(--status-below);
+}
+
+.day-card.target-below .day-indicator-fill {
+  background-color: var(--status-below);
+}
+
+.day-card.has-time.target-met .day-duration {
+  color: var(--status-met);
+}
+
+.day-card.target-met .day-indicator-fill {
+  background-color: var(--status-met);
+}
+
+.day-card.has-time.target-overtime .day-duration {
+  color: var(--status-overtime);
+}
+
+.day-card.target-overtime .day-indicator-fill {
+  background-color: var(--status-overtime);
+}
+
+.day-card.has-time.target-in-progress .day-duration,
+.day-card.has-time.target-upcoming .day-duration {
+  color: var(--primary);
+}
+
+.day-card.target-in-progress .day-indicator-fill,
+.day-card.target-upcoming .day-indicator-fill {
+  background-color: var(--primary);
+}
+
+.day-card.has-time.target-off .day-duration {
+  color: var(--text-subtle);
+}
+
+.day-card.target-off .day-indicator-fill {
+  background-color: var(--text-muted);
+}
+
 /* Daily and Weekly Summary: two halves of one segmented control across the full width, the
    selected one in the selected tabs' blue. Unlike the selected day's underlined tabs, a control
    of its own, as it changes the whole view. */
@@ -1274,6 +1375,13 @@ body {
 
 .week-summary-stat-value.is-zero {
   color: var(--text-muted);
+}
+
+/* The week's balance against its target, below its totals: expected, difference (or what remains,
+   before the week is over), and the share of the target logged. A finished week short of its
+   target in the below target color; more than the target isn't colored (never "better"). */
+.week-summary-stat-value.is-short {
+  color: var(--status-below);
 }
 
 .week-summary-heading {
@@ -4539,7 +4647,8 @@ body {
    collapses the Jira edition selector, URL, email, token, security notice, connection status, and
    the Test Connection and Save Settings buttons. Collapsed, it's just the header. Styled like a
    secondary button; until the connection is saved it's a setup prompt, in the primary colour, with
-   a line of help under the title (.needs-setup). */
+   a line of help under the title (.needs-setup). Working Hours & Targets is collapsible with the
+   same classes, so the two sections look and behave alike (createCollapsibleSection()). */
 .connection-section {
   margin-bottom: 18px;
 }
@@ -4962,6 +5071,347 @@ select.is-invalid:focus {
   padding: 0;
   /* The form's last section: the version line's margin spaces it from the divider below. */
   margin-bottom: 0;
+}
+
+/* Working Hours & Targets: a collapsible section, styled as Jira Connection (.connection-*), its
+   Enable switch below the header, visible either way. In the body, the weekdays side by side (each
+   its on/off button over its hours), then one row each for the weekly total, the overtime
+   threshold with the colors' preview, and whose public holidays are days off. */
+
+/* Collapsed, the header shows the weekly target ("40h/week"), or Disabled, between the title and
+   the chevron; it never shrinks the title's room below its own. */
+.working-hours-summary {
+  display: none;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.working-hours-section.is-collapsed .working-hours-summary {
+  display: inline;
+}
+
+.working-hours-summary.is-disabled {
+  color: var(--text-muted);
+}
+
+.working-hours-enabled {
+  margin: 12px 0 0;
+}
+
+.working-hours-group {
+  min-width: 0;
+  margin: 0;
+  border: none;
+  padding: 0;
+}
+
+/* Off: the settings are kept, dimmed as one, and can't be changed (the fieldset disables them). */
+.working-hours-group:disabled {
+  opacity: 0.6;
+}
+
+.working-hours-group:disabled :disabled,
+.working-hours-group:disabled .working-hours-days .working-hours-day-input {
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.working-hours-group:disabled .status-color {
+  cursor: not-allowed;
+}
+
+.working-hours-description {
+  margin: 0 0 10px;
+}
+
+.working-hours-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.working-hours-day {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* A working day's button is pressed, like a quick duration's. */
+.working-hours-day-toggle {
+  padding: 4px 0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-subtle);
+  background-color: var(--bg-card-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.working-hours-day-toggle:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+
+.working-hours-day-toggle:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.working-hours-day-toggle[aria-pressed="true"] {
+  color: #58a6ff;
+  background-color: var(--primary-light);
+  border-color: var(--primary-border);
+}
+
+[data-theme="light"] .working-hours-day-toggle[aria-pressed="true"] {
+  color: var(--primary);
+}
+
+.working-hours-days .working-hours-day-input {
+  padding: 6px 2px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.working-hours-days .working-hours-day-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.working-hours-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.working-hours-row-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.working-hours-row .working-hours-number {
+  flex: 0 0 64px;
+  width: 64px;
+  padding: 6px 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.working-hours-unit {
+  flex: 0 0 12px;
+  color: var(--text-subtle);
+}
+
+.working-hours-row .working-hours-select {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 55%;
+  padding: 6px 8px;
+}
+
+.working-hours-hint {
+  margin: 4px 0 0;
+}
+
+/* The overtime threshold: its label, then its two linked fields side by side, each with its own
+   label (the percentage, and the same threshold as a time on the first working day, named beside
+   it), then when overtime starts for each daily target, as a small table. */
+.working-hours-overtime {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.working-hours-overtime-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 20px;
+  margin-top: 6px;
+}
+
+.working-hours-amount-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.working-hours-amount-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-subtle);
+}
+
+.working-hours-amount-reference {
+  color: var(--text-muted);
+}
+
+.working-hours-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.working-hours-overtime-controls .working-hours-number {
+  width: 64px;
+  padding: 6px 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.working-hours-overtime-controls .working-hours-number-short {
+  width: 52px;
+}
+
+.working-hours-overtime-preview {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.working-hours-overtime-preview th,
+.working-hours-overtime-preview td {
+  padding: 3px 8px 3px 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.working-hours-overtime-preview thead th {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-subtle);
+}
+
+.working-hours-overtime-preview tbody th {
+  font-weight: 600;
+  color: var(--text-subtle);
+}
+
+.working-hours-overtime-preview tbody td {
+  color: var(--text-main);
+}
+
+.working-hours-overtime-preview tbody tr + tr > * {
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Status Colors: a title with Reset to defaults, then one row per status. On the left, its preview
+   (the color as the progress bars draw it, and its name); on the right, the colors
+   to choose from, as swatches (radio buttons). The chosen one is ringed. */
+.working-hours-colors-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.working-hours-subtitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.working-hours-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+  color: var(--text-subtle);
+}
+
+.working-hours-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.working-hours-legend-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.status-color-choices {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.status-color {
+  position: relative;
+  display: inline-flex;
+  padding: 2px;
+  cursor: pointer;
+}
+
+/* The radio button stays in place (and focusable) under its swatch, like the switches. */
+.status-color-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.status-color-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  transition: box-shadow var(--transition);
+}
+
+.status-color:hover .status-color-dot {
+  box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 3px var(--border-color);
+}
+
+.status-color-input:checked + .status-color-dot {
+  box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--text-main);
+}
+
+.status-color-input:focus-visible + .status-color-dot {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 4px;
+}
+
+.working-hours-legend-swatch {
+  flex-shrink: 0;
+  width: 14px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.working-hours-legend-item.target-below .working-hours-legend-swatch {
+  background-color: var(--status-below);
+}
+
+.working-hours-legend-item.target-met .working-hours-legend-swatch {
+  background-color: var(--status-met);
+}
+
+.working-hours-legend-item.target-overtime .working-hours-legend-swatch {
+  background-color: var(--status-overtime);
+}
+
+.working-hours-legend-label {
+  font-weight: 600;
+  color: var(--text-main);
 }
 
 .switch-row {

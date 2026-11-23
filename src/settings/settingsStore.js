@@ -47,6 +47,15 @@
  *   by saveWorklogGroups(), which never touches another site's entry, nor one saved by another
  *   version of the extension. Which worklogs are in a group is stored with the worklogs
  *   (src/timer/timeTrackingStore.js), not here.
+ * - workingHours: Working Hours & Targets (src/worklog/workingHours.js), one schedule for every
+ *   Jira site, like Public Holidays: the user's working week doesn't depend on the site.
+ *   { enabled, days: [{ enabled, minutes }] (seven, Monday first), overtimePercent (to two decimals;
+ *   Settings also shows it as a time, derived from it, never stored), holidayDaysOff,
+ *   colors: { below, met, overtime } }, `enabled` being the Enable Working Hours & Targets switch,
+ *   which keeps the rest when off, and `colors` the Status Colors (STATUS_COLORS IDs; each missing
+ *   or unknown one reads as its default: amber, green, purple).
+ *   Saved on its own, by saveWorkingHours(). Missing (saved before it existed): on, Monday to
+ *   Friday, 8 hours a day, overtime past 30%; `enabled` missing reads as on.
  */
 
 import { normalizeCountryCode } from '../holidays/nagerDateClient.js';
@@ -57,6 +66,7 @@ import {
 import {
   normalizeWorklogGroupsBySite, normalizeSiteGroups, normalizeGroup, WORKLOG_GROUPS_VERSION, MAX_WORKLOG_GROUPS
 } from '../worklog/worklogGroups.js';
+import { normalizeWorkingHours } from '../worklog/workingHours.js';
 
 const STORAGE_KEYS = [
   'jiraBaseUrl',
@@ -78,7 +88,8 @@ const STORAGE_KEYS = [
   'customViewsBySite',
   'customViewOrderBySite',
   'workingIssuesGroupOrderBySite',
-  'worklogGroupsBySite'
+  'worklogGroupsBySite',
+  'workingHours'
 ];
 
 // My Work's groups, in their default order: Issues ('active'), then Pending Worklogs.
@@ -131,7 +142,8 @@ function normalizeWorkingIssuesGroupOrderBySite(raw) {
  *   customViewsBySite: Record<string, { version: number, views: Array<object>, unsupported?: true }>,
  *   customViewOrderBySite: Record<string, string[]>,
  *   workingIssuesGroupOrderBySite: Record<string, string[]>,
- *   worklogGroupsBySite: Record<string, { version: number, groups: Array<{ id: string, name: string }>, unsupported?: true }>
+ *   worklogGroupsBySite: Record<string, { version: number, groups: Array<{ id: string, name: string }>, unsupported?: true }>,
+ *   workingHours: ReturnType<typeof normalizeWorkingHours>
  * }}
  */
 export function normalizeSettings(raw = {}) {
@@ -158,7 +170,8 @@ export function normalizeSettings(raw = {}) {
     customViewsBySite: normalizeCustomViewsBySite(raw.customViewsBySite),
     customViewOrderBySite: normalizeCustomViewOrderBySite(raw.customViewOrderBySite),
     workingIssuesGroupOrderBySite: normalizeWorkingIssuesGroupOrderBySite(raw.workingIssuesGroupOrderBySite),
-    worklogGroupsBySite: normalizeWorklogGroupsBySite(raw.worklogGroupsBySite)
+    worklogGroupsBySite: normalizeWorklogGroupsBySite(raw.worklogGroupsBySite),
+    workingHours: normalizeWorkingHours(raw.workingHours)
   };
 }
 
@@ -320,6 +333,17 @@ export function createSettingsStore(storageArea) {
         publicHolidaysEnabled: Boolean(enabled),
         ...storedCountries(countryCodes),
         publicHolidaysShowNext: Boolean(showNext)
+      });
+    },
+
+    /**
+     * Saves Working Hours & Targets on their own, as they change; the other settings are kept.
+     * @param {{ enabled: boolean, days: Array<{ enabled: boolean, minutes: number }>, overtimePercent: number, holidayDaysOff: string, colors: object }} workingHours
+     */
+    async saveWorkingHours(workingHours) {
+      const valid = normalizeWorkingHours(workingHours);
+      await storageArea.set({
+        workingHours: { enabled: valid.enabled, days: valid.days.map(({ enabled, minutes }) => ({ enabled, minutes })), overtimePercent: valid.overtimePercent, holidayDaysOff: valid.holidayDaysOff, colors: { ...valid.colors } }
       });
     },
 

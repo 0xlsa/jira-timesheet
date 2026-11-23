@@ -38,7 +38,7 @@ import { createPlatform, ext, isExtensionContext } from './src/compat/browser-ap
 import { SHOW_TIMESHEET, SETTINGS_HASH } from './src/background/launch.js';
 import { h, svg } from './src/ui/dom.js';
 import { renderConnectionStatus, STATUS_CLASSES } from './src/ui/connectionStatus.js';
-import { renderWeek, renderWorkingIssues, updateWorkingIssuesTimer, updateWeekSummaryTimer, updateHolidays, orderWorkingIssuesGroups, VIEW_TAB_SHORTCUTS, GROUP_SHORTCUTS } from './src/ui/weekView.js';
+import { renderWeek, renderWorkingIssues, updateWorkingIssuesTimer, updateWeekSummaryTimer, updateHolidays, updateTargets, setTargetStatusClass, orderWorkingIssuesGroups, VIEW_TAB_SHORTCUTS, GROUP_SHORTCUTS } from './src/ui/weekView.js';
 import { openWorklogEditor, WORKLOG_FORM_SHORTCUTS } from './src/ui/worklogEditor.js';
 import { ISSUE_PICKER_SHORTCUTS } from './src/ui/issuePicker.js';
 import { createShortcutRegistry } from './src/ui/shortcuts.js';
@@ -64,8 +64,10 @@ import { createNagerDateClient } from './src/holidays/nagerDateClient.js';
 import { createHolidayCache } from './src/holidays/holidayCache.js';
 import { createPublicHolidays } from './src/holidays/publicHolidays.js';
 import { createPublicHolidaysSettings } from './src/ui/publicHolidaysSettings.js';
+import { createWorkingHoursSettings, applyStatusColors } from './src/ui/workingHoursSettings.js';
+import { evaluateWeek, effectiveHolidayDaysOff, normalizeWorkingHours } from './src/worklog/workingHours.js';
 import { createAssignmentFieldsSettings } from './src/ui/assignmentFieldsSettings.js';
-import { createConnectionSection, shouldCollapseConnection } from './src/ui/connectionSection.js';
+import { createCollapsibleSection, createConnectionSection, shouldCollapseConnection } from './src/ui/connectionSection.js';
 import { createWeekPicker } from './src/ui/weekPicker.js';
 import { dateFromKey, renderUpcomingHolidaysBanner, setUpcomingHolidaysExpanded } from './src/ui/nextHolidayBanner.js';
 import { rememberWeekSelection, restoreWeekSelection } from './src/worklog/weekSelection.js';
@@ -192,6 +194,26 @@ const publicHolidaysCountries = document.getElementById('publicHolidaysCountries
 const publicHolidaysStatus = document.getElementById('publicHolidaysStatus');
 const publicHolidaysError = document.getElementById('publicHolidaysError');
 const publicHolidaysShowNext = document.getElementById('publicHolidaysShowNext');
+
+// Working Hours & Targets section of the Settings form
+const workingHoursSection = document.getElementById('workingHoursSection');
+const workingHoursToggle = document.getElementById('workingHoursToggle');
+const workingHoursBody = document.getElementById('workingHoursBody');
+const workingHoursSummary = document.getElementById('workingHoursSummary');
+const workingHoursEnabled = document.getElementById('workingHoursEnabled');
+const workingHoursControls = document.getElementById('workingHoursControls');
+const workingHoursDays = document.getElementById('workingHoursDays');
+const workingHoursWeekly = document.getElementById('workingHoursWeekly');
+const workingHoursThreshold = document.getElementById('workingHoursThreshold');
+const workingHoursOvertimeHours = document.getElementById('workingHoursOvertimeHours');
+const workingHoursOvertimeMinutes = document.getElementById('workingHoursOvertimeMinutes');
+const workingHoursTimeReference = document.getElementById('workingHoursTimeReference');
+const workingHoursOvertimePreview = document.getElementById('workingHoursOvertimePreview');
+const workingHoursColorsReset = document.getElementById('workingHoursColorsReset');
+const workingHoursLegend = document.getElementById('workingHoursLegend');
+const workingHoursHolidaysRow = document.getElementById('workingHoursHolidaysRow');
+const workingHoursHolidays = document.getElementById('workingHoursHolidays');
+const workingHoursError = document.getElementById('workingHoursError');
 
 // Additional Assignment Fields section of the Settings form
 const assignmentFieldsList = document.getElementById('assignmentFieldsList');
@@ -331,7 +353,10 @@ const publicHolidays = createPublicHolidays({
   // Upcoming Public Holidays banner follows it (and any change of settings).
   onChange: () => {
     if (currentAggregatedData) {
-      updateHolidays(daysContainer, currentAggregatedData, holidaysForWeek(currentAggregatedData), { countryName: holidayCountryName });
+      const holidays = holidaysForWeek(currentAggregatedData);
+      updateHolidays(daysContainer, currentAggregatedData, holidays, { countryName: holidayCountryName });
+      // A public holiday on a working day takes it off, so the targets follow the holidays.
+      showTargets(holidays);
     }
     showUpcomingHolidays();
   }
@@ -355,6 +380,7 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
       console.warn('Could not save the Public Holidays settings:', err);
       return;
     }
+    showWorkingHoursHolidays();
     publicHolidays.configure(savedSettings.publicHolidays);
   },
   async onShowNextChange(showNext) {
@@ -404,6 +430,103 @@ platform.watchStorage((changes) => {
   const expanded = changes.upcomingHolidaysExpanded.newValue === true;
   if (savedSettings) savedSettings = { ...savedSettings, upcomingHolidaysExpanded: expanded };
   setUpcomingHolidaysExpanded(upcomingHolidaysBanner, expanded);
+});
+
+// Working Hours & Targets (src/worklog/workingHours.js): the expected hours for each weekday, which
+// color the weekday cards and give the Weekly Summary's balance. One schedule for every Jira site.
+// Saved as it changes; the week shown follows at once, in place. Collapsible like Jira Connection,
+// independently of it: collapsed when the page opens, then as the user leaves it (opening Settings
+// again doesn't reset it).
+createCollapsibleSection({ section: workingHoursSection, toggle: workingHoursToggle, body: workingHoursBody }, { expanded: false });
+const workingHoursSettings = createWorkingHoursSettings({
+  enabled: workingHoursEnabled,
+  controls: workingHoursControls,
+  summary: workingHoursSummary,
+  days: workingHoursDays,
+  weekly: workingHoursWeekly,
+  threshold: workingHoursThreshold,
+  overtimeHours: workingHoursOvertimeHours,
+  overtimeMinutes: workingHoursOvertimeMinutes,
+  timeReference: workingHoursTimeReference,
+  overtimePreview: workingHoursOvertimePreview,
+  legend: workingHoursLegend,
+  colorsReset: workingHoursColorsReset,
+  holidaysRow: workingHoursHolidaysRow,
+  holidays: workingHoursHolidays,
+  error: workingHoursError
+}, {
+  async onChange(hours) {
+    // Chosen colors show at once, everywhere, before they're saved.
+    applyStatusColors(document.documentElement, hours.colors);
+    try {
+      await settingsStore.saveWorkingHours(hours);
+      savedSettings = await settingsStore.load();
+    } catch (err) {
+      console.warn('Could not save the Working Hours & Targets settings:', err);
+      return;
+    }
+    showTargets();
+  }
+});
+
+/** Lists the selected countries in Working Hours & Targets' public holidays choice. */
+function showWorkingHoursHolidays(settings = savedSettings) {
+  workingHoursSettings.setPublicHolidays({ ...(settings?.publicHolidays ?? { enabled: false, countryCodes: [] }), countryName: holidayCountryName });
+}
+
+/**
+ * A loaded week's targets and balance (src/worklog/workingHours.js), from the saved schedule and
+ * the public holidays shown. Null for a week that isn't loaded (not connected yet, or loading), so
+ * it's never shown short of a target it can't have logged against, and while Working Hours &
+ * Targets is off: the cards are then as they've always been, with no balance. Nothing here asks
+ * Jira for anything.
+ *
+ * @param {object} week
+ * @param {Map<string, object>} [holidays] - The week's public holidays (holidaysForWeek())
+ */
+function targetsForWeek(week, holidays = holidaysForWeek(week)) {
+  const hours = savedSettings?.workingHours ?? normalizeWorkingHours();
+  if (!week?.sourceWorklogs || !hours.enabled) return null;
+  return evaluateWeek(week.weekDays || [], hours, {
+    todayKey: getLocalDateKey(new Date()),
+    holidays,
+    holidayDaysOff: effectiveHolidayDaysOff(hours.holidayDaysOff, savedSettings?.publicHolidays.countryCodes)
+  });
+}
+
+/**
+ * Shows the saved schedule's targets on the week shown, in place: the weekday cards, the selected
+ * day's totals, and the Weekly Summary's balance.
+ * @param {Map<string, object>} [holidays] - The week's public holidays, when already known
+ */
+function showTargets(holidays) {
+  if (!currentAggregatedData) return;
+  const targets = targetsForWeek(currentAggregatedData, holidays);
+  updateTargets(daysContainer, currentAggregatedData, targets);
+  showSelectedDayStatus(targets);
+}
+
+/**
+ * The selected day's total in the summary card, in its status color, as on its weekday card.
+ * @param {object | null} [targets] - The week's targets (targetsForWeek())
+ */
+function showSelectedDayStatus(targets = currentAggregatedData ? targetsForWeek(currentAggregatedData) : null) {
+  setTargetStatusClass(selectedDayDuration, targets?.days.get(selectedDateKey)?.status);
+}
+
+// Working Hours & Targets changed in another tab or window: follow them here. This tab's own saves
+// come back too; they're what the section shows already, so it's left as it is (keeping anything
+// being typed in it).
+platform.watchStorage((changes) => {
+  if (!('workingHours' in changes)) return;
+  settingsStore.load().then((settings) => {
+    savedSettings = settings;
+    applyStatusColors(document.documentElement, settings.workingHours.colors);
+    if (JSON.stringify(settings.workingHours) !== JSON.stringify(workingHoursSettings.value)) {
+      workingHoursSettings.fill(settings.workingHours);
+    }
+    showTargets();
+  }, (err) => console.warn('Could not read the Working Hours & Targets settings:', err));
 });
 
 // Additional Assignment Fields (src/jira/assignmentFields.js): Jira user fields that also count as
@@ -629,6 +752,7 @@ function updateSelectedDayMetric(targetDateKey) {
   selectedDayIndicator.textContent = isToday ? 'Today' : day.formattedDate;
   selectedDayDuration.textContent = day.formattedTotal;
   selectedDayCount.textContent = `${day.worklogCount} worklog${day.worklogCount === 1 ? '' : 's'}`;
+  showSelectedDayStatus();
 }
 
 /**
@@ -639,6 +763,7 @@ function updateSelectedDayMetric(targetDateKey) {
  * @param {string} baseUrl
  */
 function renderDays(aggregatedData, baseUrl = '') {
+  const holidays = holidaysForWeek(aggregatedData);
   renderWeek(daysContainer, aggregatedData, {
     selectedDateKey,
     baseUrl,
@@ -657,8 +782,9 @@ function renderDays(aggregatedData, baseUrl = '') {
     editingWorklogId: worklogEditor?.worklogId,
     justSaved: savedHighlight.get('worklog'),
     workingIssues: workingIssuesOptions(),
-    holidays: holidaysForWeek(aggregatedData),
+    holidays,
     holidayCountryName,
+    targets: targetsForWeek(aggregatedData, holidays),
     dayExpanded: isDayPanelExpanded,
     onToggleDay: (expanded) => { isDayPanelExpanded = expanded; },
     dayTab: selectedDayTab,
@@ -2483,6 +2609,7 @@ async function onSaveSettings(event) {
     // next opens.
     savedSettings = await settingsStore.load();
     // Turning the feature on loads the current year's holidays now; turning it off hides them.
+    showWorkingHoursHolidays();
     publicHolidays.configure(savedSettings.publicHolidays);
 
     await removeUnusedSiteAccess([baseUrlsByType.cloud, baseUrlsByType.server]);
@@ -2545,6 +2672,9 @@ function fillSettingsForm(settings) {
   jiraEmailInput.value = settingsDraft.email;
   jiraTokenInput.value = settingsDraft.tokensByType[deploymentType];
   publicHolidaysSettings.fill(settings.publicHolidays);
+  workingHoursSettings.fill(settings.workingHours);
+  applyStatusColors(document.documentElement, settings.workingHours.colors);
+  showWorkingHoursHolidays(settings);
 
   // The connection status starts hidden: a test result shows only during the visit that ran it.
   invalidateConnectionStatus();

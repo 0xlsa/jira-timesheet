@@ -21,6 +21,13 @@ How to maintain this file (see "Changelog" under "Development and tests" in READ
 
 ### Added
 
+- Working Hours & Targets in Settings: set the hours you're expected to work each weekday, for full-time, part-time, or uneven schedules. The weekly total is the sum of the days; enter a total to spread it evenly across your working days. Without a schedule of your own, it's 8 hours, Monday to Friday.
+  - The weekday cards' totals and progress bars show each day against its target: amber below it, green once it's reached, and purple when it's exceeded by more than the overtime threshold you choose, as a percentage of each day's target (30% by default) or, in a linked field, as the time it adds to your first working day. Settings shows when overtime starts for each daily target. Days off and public holidays are neutral, and today and the days ahead are never shown as below target.
+  - The Weekly Summary shows the week's expected hours, the difference with what you logged, and the share of the target reached.
+  - A public holiday on a working day counts as a day off. With several countries selected, choose whose holidays count.
+  - Turn it off with Enable Working Hours & Targets to go back to the usual day cards. Your schedule and colors are kept for when you turn it on again.
+  - Choose the color of each status in Status Colors: amber, green, purple, blue, red, teal, or grey. Reset to defaults brings back amber, green, and purple.
+  - The section expands and collapses like Jira Connection; collapsed, it shows your weekly target.
 - Edit pending worklog has a Submit to Jira button beside Save. It sends the form's values, saved or not, and closes the panel once Jira has the worklog. If Jira refuses it, the panel stays open and says why.
 - A worklog you've just saved is highlighted in its list for 3 seconds: a soft green band with a check, which brightens once and then fades away. This covers logging work, editing a worklog, saving a pending worklog, and a pending worklog submitted to Jira, once it shows in the week.
 - Public Holidays can show the holidays of several countries at once. Add each country from the list in Settings, and remove one with its ✕ button. A country you selected before is kept.

@@ -457,6 +457,100 @@
 
             <hr class="settings-divider">
 
+            <!-- Working Hours & Targets (src/ui/workingHoursSettings.js): collapsible like Jira Connection,
+                 with its styles (createCollapsibleSection() in src/ui/connectionSection.js), collapsed when
+                 the page opens. Collapsed, the header shows the weekly target, or Disabled. The switch stays
+                 visible below the header; while it's off, the settings are kept but can't be changed.
+                 Applied and saved as they change. The weekdays are added by the script. -->
+            <section id="workingHoursSection" class="connection-section working-hours-section is-collapsed" aria-labelledby="workingHoursToggle">
+              <h3 class="connection-heading">
+                <button type="button" id="workingHoursToggle" class="connection-toggle" aria-expanded="false"
+                  aria-controls="workingHoursBody">
+                  <svg class="connection-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" />
+                    <polyline points="12 6 12 12 16 14" />
+                  </svg>
+                  <span class="connection-toggle-text">
+                    <span class="connection-title">Working Hours &amp; Targets</span>
+                  </span>
+                  <span id="workingHoursSummary" class="working-hours-summary"></span>
+                  <svg class="connection-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </button>
+              </h3>
+              <label class="switch-row working-hours-enabled" for="workingHoursEnabled">
+                <input type="checkbox" id="workingHoursEnabled" class="switch-input" role="switch" checked
+                  aria-describedby="workingHoursDescription">
+                <span class="switch" aria-hidden="true"></span>
+                <span>Enable Working Hours &amp; Targets</span>
+              </label>
+              <div id="workingHoursBody" class="connection-body hidden">
+                <fieldset id="workingHoursControls" class="working-hours-group">
+                  <legend class="sr-only">Working hours and targets</legend>
+                  <p id="workingHoursDescription" class="field-hint working-hours-description">
+                    Your expected hours for each day. They color the day cards and give the week's balance.
+                  </p>
+                  <div id="workingHoursDays" class="working-hours-days" role="group" aria-label="Daily targets"></div>
+                  <div class="working-hours-row">
+                    <label for="workingHoursWeekly" class="working-hours-row-label">Weekly total</label>
+                    <input type="text" id="workingHoursWeekly" class="working-hours-number" inputmode="decimal" autocomplete="off"
+                      aria-describedby="workingHoursWeeklyHint">
+                    <span class="working-hours-unit" aria-hidden="true">h</span>
+                  </div>
+                  <div id="workingHoursWeeklyHint" class="field-hint working-hours-hint">
+                    Set your weekly hours to distribute them evenly across your working days.
+                  </div>
+                  <!-- Overtime threshold: a percentage of each day's target (what's saved), and the same threshold as
+                       the time it adds to the first working day; editing either updates the other. Then when overtime
+                       starts for each daily target (filled by the script). -->
+                  <div class="working-hours-overtime" role="group" aria-labelledby="workingHoursOvertimeLabel">
+                    <span id="workingHoursOvertimeLabel" class="working-hours-row-label">Consider overtime when a day exceeds its target by</span>
+                    <div class="working-hours-overtime-controls">
+                      <label class="working-hours-amount-field" for="workingHoursThreshold">
+                        <span class="working-hours-amount-label">Percentage</span>
+                        <span class="working-hours-amount">
+                          <input type="text" id="workingHoursThreshold" class="working-hours-number" inputmode="decimal" autocomplete="off">
+                          <span class="working-hours-unit" aria-hidden="true">%</span>
+                        </span>
+                      </label>
+                      <div class="working-hours-amount-field" role="group" aria-labelledby="workingHoursTimeLabel">
+                        <span class="working-hours-amount-label">
+                          <span id="workingHoursTimeLabel">Additional time</span>
+                          <span id="workingHoursTimeReference" class="working-hours-amount-reference"></span>
+                        </span>
+                        <span class="working-hours-amount">
+                          <input type="text" id="workingHoursOvertimeHours" class="working-hours-number working-hours-number-short"
+                            inputmode="numeric" autocomplete="off" aria-label="Additional hours">
+                          <span class="working-hours-unit" aria-hidden="true">h</span>
+                          <input type="text" id="workingHoursOvertimeMinutes" class="working-hours-number working-hours-number-short"
+                            inputmode="numeric" autocomplete="off" aria-label="Additional minutes">
+                          <span class="working-hours-unit" aria-hidden="true">m</span>
+                        </span>
+                      </div>
+                    </div>
+                    <table id="workingHoursOvertimePreview" class="working-hours-overtime-preview"></table>
+                  </div>
+                  <!-- Status Colors: each status's preview and colors, filled by the script -->
+                  <div class="working-hours-colors-header">
+                    <span id="workingHoursColorsTitle" class="working-hours-subtitle">Status Colors</span>
+                    <button type="button" id="workingHoursColorsReset" class="btn btn-secondary btn-sm">Reset to defaults</button>
+                  </div>
+                  <ul id="workingHoursLegend" class="working-hours-legend" aria-labelledby="workingHoursColorsTitle"></ul>
+                  <!-- Shown while Public Holidays (below) is on -->
+                  <div id="workingHoursHolidaysRow" class="working-hours-row hidden">
+                    <label for="workingHoursHolidays" class="working-hours-row-label">Public holidays are days off</label>
+                    <select id="workingHoursHolidays" class="working-hours-select"></select>
+                  </div>
+                  <div id="workingHoursError" class="field-error" role="alert"></div>
+                </fieldset>
+              </div>
+            </section>
+
+            <hr class="settings-divider">
+
             <!-- Public Holidays (src/ui/publicHolidaysSettings.js); applied and saved as it changes, and with
                  the other settings -->
             <fieldset class="form-group holidays-group">

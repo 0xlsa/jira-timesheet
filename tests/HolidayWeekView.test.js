@@ -50,7 +50,7 @@ describe('WeekView - public holidays', () => {
   it('shows the flags right after the weekday name, on its line, with the day number on its own line', () => {
     const { container } = render(THREE, new Date(2026, 11, 25));
     const friday = card(container, '2026-12-25');
-    assert.deepEqual(friday.children.map((el) => el.className), ['day-card-top', 'day-date-row', 'day-duration', 'day-count', 'day-indicator']);
+    assert.deepEqual(friday.children.map((el) => el.className), ['day-card-top', 'day-date-row', 'day-duration', 'day-count', 'day-indicator', 'day-target-status sr-only']);
     assert.deepEqual(friday.querySelector('.day-card-top').children.map((el) => el.className), ['day-name', 'day-holidays']);
     assert.equal(friday.querySelector('.day-name').textContent, 'Fri');
     assert.equal(friday.querySelector('.day-card-top').querySelectorAll('.day-holiday-flag').length, 2);
