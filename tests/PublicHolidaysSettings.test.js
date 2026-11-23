@@ -394,3 +394,125 @@ describe('Settings page structure', () => {
     assert.match(about, /Developed by /);
   });
 });
+
+describe('Public Holidays settings - collapsible section', () => {
+  let restoreDocument;
+  beforeEach(() => { restoreDocument = installFakeDocument(); });
+  afterEach(() => restoreDocument());
+
+  const html = read('../options.html');
+  const css = read('../options.css');
+  const sectionStart = html.indexOf('<section id="publicHolidaysSection"');
+  const markup = html.slice(sectionStart, html.indexOf('</section>', sectionStart));
+
+  function setup() {
+    const elements = {
+      toggle: h('input', { type: 'checkbox', role: 'switch' }),
+      select: h('select'),
+      list: h('ul', { class: 'holidays-country-list hidden' }),
+      status: h('div', { class: 'field-hint hidden' }),
+      error: h('div', { class: 'field-error' }),
+      showNext: h('input', { type: 'checkbox', role: 'switch' }),
+      summary: h('span', { class: 'settings-section-summary' })
+    };
+    elements.toggle.checked = false;
+    const applied = [];
+    const section = createPublicHolidaysSettings(elements, fakeCache(), { onChange: (value) => applied.push(value) });
+    const turn = (on) => {
+      elements.toggle.checked = on;
+      elements.toggle.dispatchEvent({ type: 'change' });
+    };
+    const choose = (code) => {
+      elements.select.value = code;
+      elements.select.dispatchEvent({ type: 'change' });
+    };
+    const remove = (code) => elements.list.querySelector(`[data-action="remove-country"][data-country-code="${code}"]`).click();
+    return { ...elements, section, applied, turn, choose, remove };
+  }
+
+  it('is drawn like Working Hours & Targets: a header button with a calendar icon, the title, the summary, and the chevron', () => {
+    assert.ok(sectionStart >= 0);
+    assert.match(markup, /class="connection-section holidays-section is-collapsed" aria-labelledby="publicHolidaysToggle"/);
+    assert.match(markup, /<h3 class="connection-heading">\s*<button type="button" id="publicHolidaysToggle" class="connection-toggle" aria-expanded="false"\s+aria-controls="publicHolidaysBody">/);
+    const button = markup.slice(markup.indexOf('<button'), markup.indexOf('</button>'));
+    const order = ['class="connection-icon"', '<rect x="3" y="4" width="18" height="18" rx="2" />', 'class="connection-title">Public Holidays<',
+      'id="publicHolidaysSummary" class="settings-section-summary"', 'class="connection-chevron"'].map((marker) => button.indexOf(marker));
+    assert.ok(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1])), 'icon, title, summary, chevron');
+  });
+
+  it('keeps every existing control, unchanged, in the collapsible body, the switch first', () => {
+    const body = markup.slice(markup.indexOf('<div id="publicHolidaysBody" class="connection-body hidden">'));
+    assert.ok(body.indexOf('<input') === body.indexOf('<input type="checkbox" id="publicHolidaysEnabled"'), 'the switch is the first control');
+    assert.ok(markup.indexOf('</h3>') < markup.indexOf('id="publicHolidaysBody"'));
+    for (const marker of ['id="publicHolidaysEnabled"', 'Show public holidays on the timesheet', 'id="publicHolidaysCountries"', 'id="publicHolidaysCountry"',
+      'id="publicHolidaysShowNext"', 'Show Upcoming Public Holidays', 'id="publicHolidaysHint"', 'nagerholidays.com']) {
+      assert.ok(body.includes(marker), marker);
+    }
+    // The form's last section: no extra space below it, before the version line.
+    assert.match(css, /\.holidays-section \{\s*margin-bottom: 0;/);
+    assert.match(css, /\.connection-section\.is-collapsed \.settings-section-summary \{\s*display: inline;/);
+  });
+
+  it('summarizes the countries while it\'s on, following the switch and the countries as they change', async () => {
+    const page = setup();
+    const shown = () => page.summary.textContent;
+    await page.section.fill(normalizeSettings({}).publicHolidays);
+    assert.equal(shown(), 'Disabled', 'off');
+    assert.ok(page.summary.classList.contains('is-disabled'));
+    page.turn(true);
+    await flush();
+    assert.equal(shown(), 'Disabled', 'on, but no country yet: still off');
+    page.choose('IT');
+    assert.equal(shown(), '1 country');
+    assert.ok(!page.summary.classList.contains('is-disabled'));
+    page.choose('DE');
+    page.choose('ZA');
+    assert.equal(shown(), '3 countries');
+    page.remove('DE');
+    assert.equal(shown(), '2 countries');
+  });
+
+  it('turning it off says Disabled and keeps the countries, counted again once it\'s on', async () => {
+    const page = setup();
+    const shown = () => page.summary.textContent;
+    await page.section.fill({ enabled: true, countryCodes: ['IT', 'ZA'], showNext: true });
+    assert.equal(shown(), '2 countries');
+    page.turn(false);
+    assert.equal(shown(), 'Disabled');
+    assert.deepEqual(page.applied.at(-1), { enabled: false, countryCodes: ['IT', 'ZA'], showNext: true });
+    assert.equal(page.list.querySelectorAll('.holidays-country').length, 2, 'still listed');
+    page.turn(true);
+    assert.equal(shown(), '2 countries');
+    // Saved as off (reopening Settings, or another tab): Disabled; as on: the count.
+    await page.section.fill({ enabled: false, countryCodes: ['IT', 'ZA', 'DE'], showNext: true });
+    assert.equal(shown(), 'Disabled');
+    await page.section.fill({ enabled: true, countryCodes: ['IT', 'ZA', 'DE'], showNext: true });
+    assert.equal(shown(), '3 countries');
+  });
+
+  it('expands and collapses on its own: Jira Connection and Working Hours & Targets stay as they are', async () => {
+    const { createCollapsibleSection, createConnectionSection } = await import('../src/ui/connectionSection.js');
+    const parts = () => {
+      const section = h('section', {});
+      const toggle = h('button', { type: 'button' });
+      const body = h('div', {});
+      section.append(toggle, body);
+      return { section, toggle, body };
+    };
+    const [jiraParts, hoursParts, holidaysParts] = [parts(), parts(), parts()];
+    const jira = createConnectionSection({ ...jiraParts, title: h('span', {}), setupHint: h('span', {}) });
+    const hours = createCollapsibleSection(hoursParts, { expanded: false });
+    const holidays = createCollapsibleSection(holidaysParts, { expanded: false });
+    const states = () => [jira.isExpanded(), hours.isExpanded(), holidays.isExpanded()];
+    assert.deepEqual(states(), [true, false, false]);
+    holidaysParts.toggle.click();
+    assert.deepEqual(states(), [true, false, true]);
+    assert.ok(!holidaysParts.section.classList.contains('is-collapsed') && !holidaysParts.body.classList.contains('hidden'));
+    hoursParts.toggle.click();
+    jiraParts.toggle.click();
+    assert.deepEqual(states(), [false, true, true]);
+    holidaysParts.toggle.click();
+    assert.deepEqual(states(), [false, true, false]);
+    assert.ok(holidaysParts.section.classList.contains('is-collapsed') && holidaysParts.body.classList.contains('hidden'));
+  });
+});

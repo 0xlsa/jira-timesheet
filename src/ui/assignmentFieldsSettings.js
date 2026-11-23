@@ -8,6 +8,9 @@
  * fields to offer, and Add field is disabled. The field list is loaded from Jira the first time
  * the menu opens on a visit; a failed load says so, with Try again, and is never shown as an empty
  * list.
+ *
+ * The section's header summary (shown while it's collapsed) says how many fields are chosen, as
+ * they're added or removed: "1 field", "3 fields", or "Not configured".
  */
 
 import { h } from './dom.js';
@@ -25,11 +28,12 @@ export const SAVE_FAILED_MESSAGE = "Couldn't save the fields. Try again.";
  * @param {HTMLButtonElement} elements.addButton - Add field (aria-controls the menu)
  * @param {HTMLElement} elements.menu - The fields to add (`ul`, role="menu")
  * @param {HTMLElement} elements.status - Loading, empty, and error messages (role="status")
+ * @param {HTMLElement} [elements.summary] - The section header's summary
  * @param {object} handlers
  * @param {(site: string, fields: Array<{ id: string, name: string }>) => Promise<void>} handlers.onChange -
  *   Saves a site's new list of fields; rejects when it couldn't
  */
-export function createAssignmentFieldsSettings({ list, addButton, menu, status }, { onChange }) {
+export function createAssignmentFieldsSettings({ list, addButton, menu, status, summary }, { onChange }) {
   // The connected site and its fields: { site, loadFields }, or null without a saved connection.
   let connection = null;
   let selected = [];
@@ -64,6 +68,10 @@ export function createAssignmentFieldsSettings({ list, addButton, menu, status }
     }));
     list.classList.toggle('hidden', selected.length === 0);
     addButton.disabled = !connection || selected.length >= MAX_ASSIGNMENT_FIELDS;
+    if (summary) {
+      summary.textContent = selected.length ? `${selected.length} ${selected.length === 1 ? 'field' : 'fields'}` : 'Not configured';
+      summary.classList.toggle('is-disabled', selected.length === 0);
+    }
   }
 
   function isMenuOpen() {
@@ -180,6 +188,8 @@ export function createAssignmentFieldsSettings({ list, addButton, menu, status }
   status.addEventListener('click', (event) => {
     if (event.target?.closest?.('[data-action="retry-fields"]')) loadAndOpen();
   });
+
+  renderList();
 
   // A click anywhere else closes the menu.
   menu.ownerDocument.addEventListener('click', (event) => {

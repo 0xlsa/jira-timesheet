@@ -37,6 +37,10 @@ How to maintain this file (see "Changelog" under "Development and tests" in READ
   - Boxing Day, St. Stephen's Day, and the Day of Goodwill on December 26 have their own icon, a gift.
   - The Show Next Public Holiday setting is now Show Upcoming Public Holidays, and keeps its value.
 
+### Changed
+
+- In Settings, Additional Assignment Fields and Public Holidays expand and collapse from their headers, like Jira Connection, and start collapsed. Collapsed, each header sums up its settings: how many fields you chose ("3 fields", or "Not configured"), and how many countries ("2 countries", or "Disabled" while it's off).
+
 ## [1.2.2] - 2026-11-16
 
 ### Added

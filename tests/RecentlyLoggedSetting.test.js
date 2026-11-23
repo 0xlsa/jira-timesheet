@@ -183,7 +183,7 @@ describe('Show Recently Logged Issues - page', () => {
 
   it('isn\'t in Settings, which keeps its sections in order with About last', () => {
     assert.doesNotMatch(html, /showRecentlyLoggedIssues|Issue Selection|Show Recently Logged Issues/);
-    assert.match(html, /<h3 id="assignmentFieldsTitle" class="form-label">Additional Assignment Fields<\/h3>/);
+    assert.match(html, /<span id="assignmentFieldsTitle" class="connection-title">Additional Assignment Fields<\/span>/);
     const at = (marker) => html.indexOf(marker);
     assert.ok(at('id="connectionSection"') < at('id="assignmentFieldsTitle"'));
     assert.ok(at('id="assignmentFieldsTitle"') < at('id="publicHolidaysEnabled"'));

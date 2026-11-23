@@ -692,13 +692,17 @@ describe('Working Hours & Targets - Settings section', () => {
     assert.equal(changes.at(-1).enabled, true);
     assert.deepEqual(changes.at(-1).days, changes.at(-2).days);
     assert.equal(controls.disabled, false);
-    assert.equal(summary.textContent, '38h/week');
+    assert.equal(summary.textContent, '38h/week', 'the weekly target again');
+    assert.ok(!summary.classList.contains('is-disabled'));
 
     // Saved as off (in another tab, or before): shown off.
     section.fill({ ...defaultWorkingHours(), enabled: false });
     assert.equal(enabled.checked, false);
     assert.equal(controls.disabled, true);
     assert.equal(summary.textContent, 'Disabled');
+    section.fill({ ...defaultWorkingHours(), enabled: true });
+    assert.equal(summary.textContent, '40h/week');
+    assert.ok(!summary.classList.contains('is-disabled'));
   });
 
   it('shows saved values again, discarding anything typed that wasn\'t valid', () => {
@@ -762,7 +766,7 @@ describe('Working Hours & Targets - stylesheet and page', () => {
   });
 
   it('has the section in Settings, before Public Holidays', () => {
-    assert.ok(html.indexOf('Working Hours &amp; Targets') < html.indexOf('Public Holidays</legend>'));
+    assert.ok(html.indexOf('Working Hours &amp; Targets') < html.indexOf('id="publicHolidaysSection"'));
     for (const id of ['workingHoursDays', 'workingHoursWeekly', 'workingHoursThreshold', 'workingHoursLegend', 'workingHoursHolidays', 'workingHoursError']) {
       assert.match(html, new RegExp(`id="${id}"`));
     }
@@ -807,11 +811,15 @@ describe('Working Hours & Targets - collapsible section', () => {
     assert.match(markup, /<div id="workingHoursBody" class="connection-body hidden">/);
   });
 
-  it('keeps the Enable switch outside the collapsible body, and the settings in a fieldset that disables them', () => {
+  it('has the Enable switch first in the collapsible body, outside the fieldset that disables the settings', () => {
     const switchAt = markup.indexOf('id="workingHoursEnabled"');
-    assert.ok(switchAt > markup.indexOf('</h3>') && switchAt < markup.indexOf('id="workingHoursBody"'));
+    const bodyAt = markup.indexOf('id="workingHoursBody"');
+    const fieldsetAt = markup.indexOf('<fieldset id="workingHoursControls"');
+    assert.ok(bodyAt > markup.indexOf('</h3>'), 'nothing between the header and the body');
+    assert.ok(bodyAt < switchAt && switchAt < fieldsetAt, 'hidden with the body while collapsed, and never disabled itself');
+    assert.equal(markup.slice(bodyAt, fieldsetAt).split('<input').length, 2, 'the first control');
     assert.match(markup, /Enable Working Hours &amp; Targets/);
-    const body = markup.slice(markup.indexOf('id="workingHoursBody"'));
+    const body = markup.slice(bodyAt);
     assert.match(body, /<fieldset id="workingHoursControls" class="working-hours-group">/);
     for (const id of ['workingHoursDays', 'workingHoursWeekly', 'workingHoursThreshold', 'workingHoursLegend', 'workingHoursHolidays', 'workingHoursError']) {
       assert.ok(body.includes(`id="${id}"`), id);
@@ -819,8 +827,8 @@ describe('Working Hours & Targets - collapsible section', () => {
   });
 
   it('shows the summary only while collapsed, never squeezing the title or chevron', () => {
-    assert.match(css, /\.working-hours-summary \{\s*display: none;\s*flex-shrink: 0;/);
-    assert.match(css, /\.working-hours-section\.is-collapsed \.working-hours-summary \{\s*display: inline;/);
+    assert.match(css, /\.settings-section-summary \{\s*display: none;\s*flex-shrink: 0;/);
+    assert.match(css, /\.connection-section\.is-collapsed \.settings-section-summary \{\s*display: inline;/);
     assert.match(css, /\.working-hours-group:disabled \{\s*opacity: 0\.6;/);
   });
 

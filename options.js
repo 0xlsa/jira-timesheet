@@ -194,6 +194,10 @@ const publicHolidaysCountries = document.getElementById('publicHolidaysCountries
 const publicHolidaysStatus = document.getElementById('publicHolidaysStatus');
 const publicHolidaysError = document.getElementById('publicHolidaysError');
 const publicHolidaysShowNext = document.getElementById('publicHolidaysShowNext');
+const publicHolidaysSection = document.getElementById('publicHolidaysSection');
+const publicHolidaysSectionToggle = document.getElementById('publicHolidaysToggle');
+const publicHolidaysBody = document.getElementById('publicHolidaysBody');
+const publicHolidaysSummary = document.getElementById('publicHolidaysSummary');
 
 // Working Hours & Targets section of the Settings form
 const workingHoursSection = document.getElementById('workingHoursSection');
@@ -220,6 +224,10 @@ const assignmentFieldsList = document.getElementById('assignmentFieldsList');
 const assignmentFieldsAddBtn = document.getElementById('assignmentFieldsAddBtn');
 const assignmentFieldsMenu = document.getElementById('assignmentFieldsMenu');
 const assignmentFieldsStatus = document.getElementById('assignmentFieldsStatus');
+const assignmentFieldsSection = document.getElementById('assignmentFieldsSection');
+const assignmentFieldsToggle = document.getElementById('assignmentFieldsToggle');
+const assignmentFieldsBody = document.getElementById('assignmentFieldsBody');
+const assignmentFieldsSummary = document.getElementById('assignmentFieldsSummary');
 
 // ============================================================================
 // State
@@ -362,13 +370,17 @@ const publicHolidays = createPublicHolidays({
   }
 });
 const holidayCountryName = (code) => publicHolidays.countryName(code);
+// Collapsible like Working Hours & Targets, independently of the other sections: collapsed when the
+// page opens, then as the user leaves it. Collapsing only hides the settings.
+createCollapsibleSection({ section: publicHolidaysSection, toggle: publicHolidaysSectionToggle, body: publicHolidaysBody }, { expanded: false });
 const publicHolidaysSettings = createPublicHolidaysSettings({
   toggle: publicHolidaysToggle,
   select: publicHolidaysCountry,
   list: publicHolidaysCountries,
   status: publicHolidaysStatus,
   error: publicHolidaysError,
-  showNext: publicHolidaysShowNext
+  showNext: publicHolidaysShowNext,
+  summary: publicHolidaysSummary
 }, holidayCache, {
   // The section applies at once, without Save Settings: saved on its own, then the weekday cards'
   // holidays and the banner follow (configure() loads what's needed and calls their onChange).
@@ -531,11 +543,15 @@ platform.watchStorage((changes) => {
 
 // Additional Assignment Fields (src/jira/assignmentFields.js): Jira user fields that also count as
 // assigning an issue to the user in My Work, per Jira site. Saved as they change.
+// Collapsible like the other sections, independently of them: collapsed when the page opens, then
+// as the user leaves it. Collapsing only hides the fields.
+createCollapsibleSection({ section: assignmentFieldsSection, toggle: assignmentFieldsToggle, body: assignmentFieldsBody }, { expanded: false });
 const assignmentFieldsSettings = createAssignmentFieldsSettings({
   list: assignmentFieldsList,
   addButton: assignmentFieldsAddBtn,
   menu: assignmentFieldsMenu,
-  status: assignmentFieldsStatus
+  status: assignmentFieldsStatus,
+  summary: assignmentFieldsSummary
 }, {
   async onChange(site, fields) {
     await settingsStore.saveAssignmentFields(site, fields);

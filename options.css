@@ -3281,7 +3281,8 @@ body {
    ========================================================================== */
 
 /* Right-hand side panels: the worklog panel, and the keyboard shortcuts and Connection Settings
-   drawers (above it). */
+   drawers (above it). Each is --panel-width wide (380px unless it says otherwise), never wider than
+   the window, and the full width of narrow windows (below). */
 .worklog-editor,
 .shortcuts-drawer,
 .changelog-drawer,
@@ -3292,7 +3293,7 @@ body {
   right: 0;
   bottom: 0;
   z-index: 40;
-  width: 380px;
+  width: var(--panel-width, 380px);
   max-width: 100%;
   background-color: var(--bg-card);
   border-left: 1px solid var(--border-color);
@@ -3856,6 +3857,12 @@ body {
 .custom-view-editor,
 .settings-drawer {
   z-index: 45;
+}
+
+/* Settings is a little wider than the other panels, so its section headers (title and summary) and
+   the labels beside their fields fit on one line. Still the full width of narrow windows. */
+.settings-drawer {
+  --panel-width: 424px;
 }
 
 .shortcuts-drawer-body,
@@ -5065,22 +5072,30 @@ select.is-invalid:focus {
   color: var(--text-subtle);
 }
 
-/* Public Holidays: an on/off switch, then the country list. */
-.holidays-group {
-  border: none;
-  padding: 0;
-  /* The form's last section: the version line's margin spaces it from the divider below. */
+/* Public Holidays: a collapsible section, styled as Jira Connection (.connection-*); in its body, an
+   on/off switch, then the country list. The form's last section: the version line's margin spaces
+   it from the divider below. */
+.holidays-section {
   margin-bottom: 0;
 }
 
-/* Working Hours & Targets: a collapsible section, styled as Jira Connection (.connection-*), its
-   Enable switch below the header, visible either way. In the body, the weekdays side by side (each
+.holidays-group {
+  min-width: 0;
+  margin: 0;
+  border: none;
+  padding: 0;
+}
+
+/* Working Hours & Targets: a collapsible section, styled as Jira Connection (.connection-*). In
+   its body, the Enable switch first, then the weekdays side by side (each
    its on/off button over its hours), then one row each for the weekly total, the overtime
    threshold with the colors' preview, and whose public holidays are days off. */
 
-/* Collapsed, the header shows the weekly target ("40h/week"), or Disabled, between the title and
-   the chevron; it never shrinks the title's room below its own. */
-.working-hours-summary {
+/* A collapsible section's summary (Working Hours & Targets: the weekly target, "40h/week"; Public
+   Holidays: "3 countries"; Additional Assignment Fields: "3 fields", or Not configured), between the
+   title and the chevron, shown only while collapsed; it never shrinks the title's room below its own.
+   A feature that's off says Disabled, muted (.is-disabled). */
+.settings-section-summary {
   display: none;
   flex-shrink: 0;
   font-size: 12px;
@@ -5090,16 +5105,16 @@ select.is-invalid:focus {
   white-space: nowrap;
 }
 
-.working-hours-section.is-collapsed .working-hours-summary {
+.connection-section.is-collapsed .settings-section-summary {
   display: inline;
 }
 
-.working-hours-summary.is-disabled {
+.settings-section-summary.is-disabled {
   color: var(--text-muted);
 }
 
 .working-hours-enabled {
-  margin: 12px 0 0;
+  margin: 0 0 12px;
 }
 
 .working-hours-group {

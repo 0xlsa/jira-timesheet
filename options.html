@@ -438,29 +438,55 @@
 
             <hr class="settings-divider">
 
-            <!-- Additional Assignment Fields (src/ui/assignmentFieldsSettings.js); saved as they change -->
-            <section class="form-group assignment-fields" aria-labelledby="assignmentFieldsTitle">
-              <h3 id="assignmentFieldsTitle" class="form-label">Additional Assignment Fields</h3>
-              <p id="assignmentFieldsDescription" class="field-hint assignment-fields-description">
-                Also show issues assigned to you through these Jira user fields.
-              </p>
-              <ul id="assignmentFieldsList" class="assignment-fields-list hidden" aria-labelledby="assignmentFieldsTitle"></ul>
-              <div class="assignment-fields-add">
-                <button type="button" id="assignmentFieldsAddBtn" class="btn btn-secondary btn-sm" aria-haspopup="menu"
-                  aria-expanded="false" aria-controls="assignmentFieldsMenu" aria-describedby="assignmentFieldsDescription" disabled>
-                  + Add field
+            <!-- Additional Assignment Fields (src/ui/assignmentFieldsSettings.js); saved as they change. Collapsible
+                 like the other sections, with the same styles (createCollapsibleSection() in src/ui/connectionSection.js),
+                 collapsed when the page opens. Collapsed, the header shows how many fields are chosen ("3 fields"),
+                 or Not configured. Collapsing only hides them: nothing in them changes. -->
+            <section id="assignmentFieldsSection" class="connection-section assignment-fields is-collapsed" aria-labelledby="assignmentFieldsToggle">
+              <h3 class="connection-heading">
+                <button type="button" id="assignmentFieldsToggle" class="connection-toggle" aria-expanded="false"
+                  aria-controls="assignmentFieldsBody">
+                  <svg class="connection-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M11 12H3" />
+                    <path d="M16 6H3" />
+                    <path d="M16 18H3" />
+                    <path d="M18 9v6" />
+                    <path d="M21 12h-6" />
+                  </svg>
+                  <span class="connection-toggle-text">
+                    <span id="assignmentFieldsTitle" class="connection-title">Additional Assignment Fields</span>
+                  </span>
+                  <span id="assignmentFieldsSummary" class="settings-section-summary"></span>
+                  <svg class="connection-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
                 </button>
-                <ul id="assignmentFieldsMenu" class="assignment-fields-menu hidden" role="menu" aria-label="Jira user fields"></ul>
+              </h3>
+              <div id="assignmentFieldsBody" class="connection-body hidden">
+                  <p id="assignmentFieldsDescription" class="field-hint assignment-fields-description">
+                    Also show issues assigned to you through these Jira user fields.
+                  </p>
+                  <ul id="assignmentFieldsList" class="assignment-fields-list hidden" aria-labelledby="assignmentFieldsTitle"></ul>
+                  <div class="assignment-fields-add">
+                    <button type="button" id="assignmentFieldsAddBtn" class="btn btn-secondary btn-sm" aria-haspopup="menu"
+                      aria-expanded="false" aria-controls="assignmentFieldsMenu" aria-describedby="assignmentFieldsDescription" disabled>
+                      + Add field
+                    </button>
+                    <ul id="assignmentFieldsMenu" class="assignment-fields-menu hidden" role="menu" aria-label="Jira user fields"></ul>
+                  </div>
+                  <div id="assignmentFieldsStatus" class="field-hint assignment-fields-status hidden" role="status"></div>
               </div>
-              <div id="assignmentFieldsStatus" class="field-hint assignment-fields-status hidden" role="status"></div>
             </section>
 
             <hr class="settings-divider">
 
             <!-- Working Hours & Targets (src/ui/workingHoursSettings.js): collapsible like Jira Connection,
                  with its styles (createCollapsibleSection() in src/ui/connectionSection.js), collapsed when
-                 the page opens. Collapsed, the header shows the weekly target, or Disabled. The switch stays
-                 visible below the header; while it's off, the settings are kept but can't be changed.
+                 the page opens. Collapsed, the header shows the weekly target ("40h/week"), or Disabled while
+                 the feature is off. The switch is the section's first control; while it's off, the settings are
+                 kept but can't be changed. Collapsing never turns the feature off.
                  Applied and saved as they change. The weekdays are added by the script. -->
             <section id="workingHoursSection" class="connection-section working-hours-section is-collapsed" aria-labelledby="workingHoursToggle">
               <h3 class="connection-heading">
@@ -474,20 +500,21 @@
                   <span class="connection-toggle-text">
                     <span class="connection-title">Working Hours &amp; Targets</span>
                   </span>
-                  <span id="workingHoursSummary" class="working-hours-summary"></span>
+                  <span id="workingHoursSummary" class="settings-section-summary"></span>
                   <svg class="connection-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="6 9 12 15 18 9" />
                   </svg>
                 </button>
               </h3>
-              <label class="switch-row working-hours-enabled" for="workingHoursEnabled">
-                <input type="checkbox" id="workingHoursEnabled" class="switch-input" role="switch" checked
-                  aria-describedby="workingHoursDescription">
-                <span class="switch" aria-hidden="true"></span>
-                <span>Enable Working Hours &amp; Targets</span>
-              </label>
               <div id="workingHoursBody" class="connection-body hidden">
+                <!-- First in the section, outside the settings it locks while it's off -->
+                <label class="switch-row working-hours-enabled" for="workingHoursEnabled">
+                  <input type="checkbox" id="workingHoursEnabled" class="switch-input" role="switch" checked
+                    aria-describedby="workingHoursDescription">
+                  <span class="switch" aria-hidden="true"></span>
+                  <span>Enable Working Hours &amp; Targets</span>
+                </label>
                 <fieldset id="workingHoursControls" class="working-hours-group">
                   <legend class="sr-only">Working hours and targets</legend>
                   <p id="workingHoursDescription" class="field-hint working-hours-description">
@@ -552,36 +579,63 @@
             <hr class="settings-divider">
 
             <!-- Public Holidays (src/ui/publicHolidaysSettings.js); applied and saved as it changes, and with
-                 the other settings -->
-            <fieldset class="form-group holidays-group">
-              <legend class="form-label">Public Holidays</legend>
-              <label class="switch-row" for="publicHolidaysEnabled">
-                <input type="checkbox" id="publicHolidaysEnabled" class="switch-input" role="switch">
-                <span class="switch" aria-hidden="true"></span>
-                <span>Show public holidays on the timesheet</span>
-              </label>
-              <label for="publicHolidaysCountry" id="publicHolidaysCountryLabel" class="holidays-country-label">Countries</label>
-              <!-- The selected countries, each with a remove button; names only, no flags -->
-              <ul id="publicHolidaysCountries" class="holidays-country-list hidden" aria-labelledby="publicHolidaysCountryLabel"></ul>
-              <select id="publicHolidaysCountry" aria-describedby="publicHolidaysError publicHolidaysHint" disabled>
-                <option value="">Select a country…</option>
-              </select>
-              <div id="publicHolidaysStatus" class="field-hint hidden" role="status"></div>
-              <div id="publicHolidaysError" class="field-error" role="alert"></div>
-              <!-- The Upcoming Public Holidays banner (src/ui/nextHolidayBanner.js); only with the switch above on -->
-              <label class="switch-row holidays-show-next" for="publicHolidaysShowNext">
-                <input type="checkbox" id="publicHolidaysShowNext" class="switch-input" role="switch"
-                  aria-describedby="publicHolidaysShowNextHint" checked disabled>
-                <span class="switch" aria-hidden="true"></span>
-                <span>Show Upcoming Public Holidays</span>
-              </label>
-              <div id="publicHolidaysShowNextHint" class="field-hint holidays-show-next-hint">
-                Display upcoming public holidays from your selected countries on the timesheet.
+                 the other settings. Collapsible like Working Hours & Targets, with the same styles
+                 (createCollapsibleSection() in src/ui/connectionSection.js), collapsed when the page opens.
+                 Collapsed, the header shows how many countries ("3 countries"), or Disabled while it's off. Collapsing
+                 only hides the settings: nothing in them changes. -->
+            <section id="publicHolidaysSection" class="connection-section holidays-section is-collapsed" aria-labelledby="publicHolidaysToggle">
+              <h3 class="connection-heading">
+                <button type="button" id="publicHolidaysToggle" class="connection-toggle" aria-expanded="false"
+                  aria-controls="publicHolidaysBody">
+                  <svg class="connection-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="18" rx="2" />
+                    <line x1="16" y1="2" x2="16" y2="6" />
+                    <line x1="8" y1="2" x2="8" y2="6" />
+                    <line x1="3" y1="10" x2="21" y2="10" />
+                  </svg>
+                  <span class="connection-toggle-text">
+                    <span class="connection-title">Public Holidays</span>
+                  </span>
+                  <span id="publicHolidaysSummary" class="settings-section-summary"></span>
+                  <svg class="connection-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </button>
+              </h3>
+              <div id="publicHolidaysBody" class="connection-body hidden">
+                <fieldset class="holidays-group">
+                  <legend class="sr-only">Public holidays</legend>
+                  <label class="switch-row" for="publicHolidaysEnabled">
+                    <input type="checkbox" id="publicHolidaysEnabled" class="switch-input" role="switch">
+                    <span class="switch" aria-hidden="true"></span>
+                    <span>Show public holidays on the timesheet</span>
+                  </label>
+                  <label for="publicHolidaysCountry" id="publicHolidaysCountryLabel" class="holidays-country-label">Countries</label>
+                  <!-- The selected countries, each with a remove button; names only, no flags -->
+                  <ul id="publicHolidaysCountries" class="holidays-country-list hidden" aria-labelledby="publicHolidaysCountryLabel"></ul>
+                  <select id="publicHolidaysCountry" aria-describedby="publicHolidaysError publicHolidaysHint" disabled>
+                    <option value="">Select a country…</option>
+                  </select>
+                  <div id="publicHolidaysStatus" class="field-hint hidden" role="status"></div>
+                  <div id="publicHolidaysError" class="field-error" role="alert"></div>
+                  <!-- The Upcoming Public Holidays banner (src/ui/nextHolidayBanner.js); only with the switch above on -->
+                  <label class="switch-row holidays-show-next" for="publicHolidaysShowNext">
+                    <input type="checkbox" id="publicHolidaysShowNext" class="switch-input" role="switch"
+                      aria-describedby="publicHolidaysShowNextHint" checked disabled>
+                    <span class="switch" aria-hidden="true"></span>
+                    <span>Show Upcoming Public Holidays</span>
+                  </label>
+                  <div id="publicHolidaysShowNextHint" class="field-hint holidays-show-next-hint">
+                    Display upcoming public holidays from your selected countries on the timesheet.
+                  </div>
+                  <div id="publicHolidaysHint" class="field-hint">
+                    Official public holidays provided by <a href="https://nagerholidays.com/api" target="_blank" rel="noopener noreferrer">Nager.Date</a>.
+                  </div>
+                </fieldset>
               </div>
-              <div id="publicHolidaysHint" class="field-hint">
-                Official public holidays provided by <a href="https://nagerholidays.com/api" target="_blank" rel="noopener noreferrer">Nager.Date</a>.
-              </div>
-            </fieldset>
+            </section>
           </form>
 
           <!-- The version line (renderSettingsVersion() in src/ui/aboutSection.js): the last thing shown

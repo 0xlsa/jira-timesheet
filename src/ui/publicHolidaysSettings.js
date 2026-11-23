@@ -21,6 +21,11 @@
  * cache, and is downloaded only once the switch is on; until then the section shows the saved
  * countries, if any, named from what's cached. Saving with the switch on and no country fails
  * validation, so nothing is saved and no holidays are downloaded.
+ *
+ * The section's header summary (shown while it's collapsed) follows the switch and the countries
+ * as they change: "1 country", "3 countries". It says Disabled while the feature is off: the switch
+ * off, or no country selected (the feature is only on with a country). The countries are kept, and
+ * counted again once it's on.
  */
 
 import { h } from './dom.js';
@@ -66,13 +71,14 @@ export function validatePublicHolidays({ enabled, countryCodes = [], showNext = 
  * @param {HTMLElement} elements.status - Loading and download errors, with a Retry button
  * @param {HTMLElement} elements.error - Validation errors (`.field-error`)
  * @param {HTMLInputElement} [elements.showNext] - Show Upcoming Public Holidays checkbox (role="switch")
+ * @param {HTMLElement} [elements.summary] - The section header's summary
  * @param {{ getCountries: Function, peekCountries: Function }} cache - From createHolidayCache()
  * @param {object} [options]
  * @param {(value: { enabled: boolean, countryCodes: string[], showNext: boolean }) => void} [options.onChange] -
  *   Called when the feature switch or the countries change to a valid value
  * @param {(showNext: boolean) => void} [options.onShowNextChange] - Called when the banner switch changes
  */
-export function createPublicHolidaysSettings({ toggle, select, list, status, error, showNext }, cache, { onChange = () => {}, onShowNextChange = () => {} } = {}) {
+export function createPublicHolidaysSettings({ toggle, select, list, status, error, showNext, summary }, cache, { onChange = () => {}, onShowNextChange = () => {} } = {}) {
   let countries = null;
   // Known while the list is unavailable: the cached names, if any.
   let cachedCountries = null;
@@ -113,6 +119,15 @@ export function createPublicHolidaysSettings({ toggle, select, list, status, err
     select.disabled = !toggle.checked;
     for (const button of list.querySelectorAll('[data-action="remove-country"]')) button.disabled = !toggle.checked;
     if (showNext) showNext.disabled = !toggle.checked;
+    renderSummary();
+  }
+
+  /** The header's summary: how many countries are selected; Disabled while the feature is off. */
+  function renderSummary() {
+    if (!summary) return;
+    const on = toggle.checked && selected.length > 0;
+    summary.textContent = on ? `${selected.length} ${selected.length === 1 ? 'country' : 'countries'}` : 'Disabled';
+    summary.classList.toggle('is-disabled', !on);
   }
 
   function showStatus(message, { retry = false } = {}) {

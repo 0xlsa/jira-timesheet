@@ -49,3 +49,16 @@ describe('Connection Settings layout - section dividers', () => {
     assert.match(html.slice(about), /^id="aboutSection"[^>]*><\/section>\s*<\/div>\s*<\/div>\s*<\/aside>/);
   });
 });
+
+describe('Settings drawer - width', () => {
+  it('is a little wider than the other side panels, which keep 380px, never wider than the window', () => {
+    const shared = css.match(/\.worklog-editor,\n\.shortcuts-drawer,\n\.changelog-drawer,\n\.custom-view-editor,\n\.settings-drawer \{([^}]*)\}/)[1];
+    assert.match(shared, /width: var\(--panel-width, 380px\);\s*max-width: 100%;/);
+    assert.match(css, /\n\.settings-drawer \{\s*--panel-width: 424px;\s*\}/);
+    assert.equal([...css.matchAll(/--panel-width:/g)].length, 1, 'only Settings sets its own width');
+  });
+
+  it('still takes the full width of narrow windows, like the other panels', () => {
+    assert.match(css, /@media \(max-width: 720px\) \{\s*\.worklog-editor,\s*\.shortcuts-drawer,\s*\.changelog-drawer,\s*\.custom-view-editor,\s*\.settings-drawer \{\s*width: 100%;/);
+  });
+});

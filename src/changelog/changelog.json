@@ -42,6 +42,15 @@
             ]
           }
         ]
+      },
+      {
+        "type": "Changed",
+        "items": [
+          {
+            "text": "In Settings, Additional Assignment Fields and Public Holidays expand and collapse from their headers, like Jira Connection, and start collapsed. Collapsed, each header sums up its settings: how many fields you chose (\"3 fields\", or \"Not configured\"), and how many countries (\"2 countries\", or \"Disabled\" while it's off).",
+            "highlight": false
+          }
+        ]
       }
     ]
   },

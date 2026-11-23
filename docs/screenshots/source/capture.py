@@ -126,6 +126,8 @@ SCENARIOS = [
         {'do': 'wait', 'selector': '.worklog-duration-badge'},
         {'do': 'wait', 'selector': '#upcomingHolidaysBanner:not(.hidden)'},
         {'do': 'click', 'selector': '#settingsBtn'},
+        # Public Holidays is collapsed when Settings opens: expanded, to show its settings.
+        {'do': 'click', 'selector': '#publicHolidaysToggle'},
         # The selected country is listed, and the country list (which leaves it out) has loaded.
         {'do': 'wait', 'selector': '.holidays-country[data-country-code="%s"]' % HOLIDAY_COUNTRY},
         {'do': 'wait', 'selector': '#publicHolidaysCountry option:not([value=""])'},

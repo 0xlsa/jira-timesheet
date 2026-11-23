@@ -36,8 +36,8 @@
  *
  * The Enable Working Hours & Targets switch turns the whole feature on or off. Off, the settings
  * are kept as they are but can't be changed (`controls`, a fieldset, is disabled), and turning it
- * on again brings them back. The section's header summary says the weekly target ("40h/week"), or
- * "Disabled" while it's off.
+ * on again brings them back. The section's header summary says the weekly target ("40h/week"),
+ * or Disabled while the feature is off (the schedule is kept, and shows again when it's on).
  *
  * Everything applies as soon as it changes, without Save Settings, through `onChange`, once
  * valid: a day or the total when its field is left (or Enter), the threshold likewise, the rest
@@ -277,7 +277,7 @@ export function createWorkingHoursSettings({ enabled, controls, summary, days, w
     holidays.value = choice;
   }
 
-  /** The header's summary: "40h/week" or "37h 30m/week", or Disabled. */
+  /** The header's summary: "40h/week" or "37h 30m/week"; Disabled while the feature is off. */
   function renderSummary() {
     summary.textContent = current.enabled ? `${formatDuration(weeklyMinutes(current) * 60, { zeroLabel: '0h' })}/week` : 'Disabled';
     summary.classList.toggle('is-disabled', !current.enabled);

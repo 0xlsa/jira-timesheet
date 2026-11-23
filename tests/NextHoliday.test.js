@@ -545,7 +545,7 @@ describe('Next public holiday - page', () => {
   });
 
   it('adds the switch to Public Holidays, before the Nager.Date credit, with About still last', () => {
-    const fieldset = html.slice(html.indexOf('<fieldset class="form-group holidays-group">'), html.indexOf('</fieldset>', html.indexOf('holidays-group')));
+    const fieldset = html.slice(html.indexOf('<fieldset class="holidays-group">'), html.indexOf('</fieldset>', html.indexOf('holidays-group')));
     const at = (m) => fieldset.indexOf(m);
     assert.ok(at('id="publicHolidaysEnabled"') < at('id="publicHolidaysCountry"'));
     assert.ok(at('id="publicHolidaysCountry"') < at('id="publicHolidaysShowNext"'));
