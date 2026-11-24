@@ -214,8 +214,9 @@ describe('Day panel - collapsing the selected day', () => {
       });
       return [container, container.querySelector('#dailyView')].map((el) => el.childNodes.map((node) => node.className.split(' ')[0]));
     };
-    // My Work is below both views, outside their card: the same whichever is shown.
-    const expected = [['week-views', 'working-issues'], ['week-strip', 'day-panel']];
+    // My Work is below both views, outside their card: the same whichever is shown. The weekly
+    // progress is there, hidden, without targets.
+    const expected = [['week-views', 'working-issues'], ['week-strip', 'week-progress', 'day-panel']];
     assert.deepEqual(order(true), expected);
     assert.deepEqual(order(false), expected);
   });

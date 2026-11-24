@@ -10,7 +10,8 @@ import { createSettingsStore, normalizeSettings } from '../src/settings/settings
 import { createMemoryStorageArea } from '../src/compat/browser-api.js';
 import {
   defaultWorkingHours, normalizeWorkingHours, normalizeStatusColors, STATUS_COLORS, DEFAULT_STATUS_COLORS, weeklyMinutes, spreadWeeklyMinutes, classifyDay, evaluateWeek,
-  overtimeLimitSeconds, overtimeMinutesFor, percentForMinutes, isOvertimePercent, parseHoursInput, formatHoursInput, effectiveHolidayDaysOff, isHolidayOff, HOLIDAYS_ALL, HOLIDAYS_NONE
+  overtimeLimitSeconds, overtimeMinutesFor, percentForMinutes, isOvertimePercent, parseHoursInput, formatHoursInput, effectiveHolidayDaysOff, isHolidayOff, HOLIDAYS_ALL, HOLIDAYS_NONE,
+  classifySchedule, SCHEDULE_TOLERANCE_SECONDS
 } from '../src/worklog/workingHours.js';
 import { createWorkingHoursSettings, applyStatusColors, OVERTIME_TIME_MESSAGE, DAY_HOURS_MESSAGE, WEEKLY_HOURS_MESSAGE, THRESHOLD_MESSAGE } from '../src/ui/workingHoursSettings.js';
 import { createCollapsibleSection, createConnectionSection } from '../src/ui/connectionSection.js';
@@ -346,33 +347,10 @@ describe('Working Hours & Targets - weekday cards and the Weekly Summary', () =>
     assert.deepEqual(week.weekDays.flatMap((d) => targetClass(card(container, d.dateKey))), []);
     assert.equal(card(container, '2026-11-16').title, 'Monday, Nov 16');
     assert.equal(card(container, '2026-11-16').querySelector('.day-indicator-fill').getAttribute('style'), 'width: 12.5%');
-    assert.ok(container.querySelector('.week-balance').classList.contains('hidden'));
+    assert.ok(container.querySelector('.week-overview-target').classList.contains('hidden'));
   });
 
-  it('shows the week\'s balance: expected, difference, and share of the target', () => {
-    const stats = (container) => container.querySelector('.week-balance').querySelectorAll('.week-summary-stat')
-      .map((stat) => [stat.querySelector('dt').textContent, stat.querySelector('dd').textContent, stat.querySelector('dd').className]);
-
-    const over = weekWith(PAST_MONDAY, [8, 8, 8, 8, 10.5, 0, 0]);
-    assert.deepEqual(stats(render(over, evaluate(over, defaultWorkingHours()))), [
-      ['Expected', '40h 00m', 'week-summary-stat-value'],
-      ['Difference', '+2h 30m', 'week-summary-stat-value'],
-      ['Of target', '106%', 'week-summary-stat-value']
-    ]);
-
-    const short = weekWith(PAST_MONDAY, [8, 6, 8, 8, 8, 0, 0]);
-    assert.deepEqual(stats(render(short, evaluate(short, defaultWorkingHours())))[1], ['Difference', '−2h 00m', 'week-summary-stat-value is-short']);
-
-    // Before the week is over, a shortfall is what remains, not a deficit.
-    const current = weekWith(THIS_MONDAY, [8, 8, 0, 0, 0, 0, 0]);
-    assert.deepEqual(stats(render(current, evaluate(current, schedule([4, 4, 4, 4, 4, 0, 0])))), [
-      ['Expected', '20h 00m', 'week-summary-stat-value'],
-      ['Remaining', '4h 00m', 'week-summary-stat-value'],
-      ['Of target', '80%', 'week-summary-stat-value']
-    ]);
-  });
-
-  it('updates the cards and the balance in place', () => {
+  it('updates the cards and the Weekly Summary\'s target in place', () => {
     const week = weekWith(PAST_MONDAY, [4, 4, 4, 4, 4, 0, 0]);
     const container = render(week, evaluate(week, defaultWorkingHours()));
     const monday = card(container, '2026-11-16');
@@ -381,11 +359,349 @@ describe('Working Hours & Targets - weekday cards and the Weekly Summary', () =>
     updateTargets(container, week, evaluate(week, schedule([4, 4, 4, 4, 4, 0, 0])));
     assert.ok(card(container, '2026-11-16') === monday, 'the same card');
     assert.deepEqual(targetClass(monday), ['target-met']);
-    assert.equal(container.querySelector('.week-balance').querySelectorAll('dd')[0].textContent, '20h 00m');
+    assert.equal(container.querySelector('.week-overview-target-value').textContent, '20h 00m');
 
     updateTargets(container, week, null);
     assert.deepEqual(targetClass(monday), []);
-    assert.ok(container.querySelector('.week-balance').classList.contains('hidden'));
+    assert.ok(container.querySelector('.week-overview-target').classList.contains('hidden'));
+  });
+});
+
+describe('Working Hours & Targets - weekly progress', () => {
+  let restoreDocument;
+  before(() => { restoreDocument = installFakeDocument(); });
+  after(() => restoreDocument());
+
+  // 32 hours as 6h 24m Monday to Friday, weekends off.
+  const FOUR_DAY_FIVE = schedule([6.4, 6.4, 6.4, 6.4, 6.4, 0, 0]);
+  const TUESDAY = '2026-11-24';
+  const NEXT_MONDAY = new Date(2026, 10, 30);
+  const hm = (h, m = 0) => h + m / 60;
+
+  const render = (week, evaluation) => {
+    const container = h('div', {});
+    renderWeek(container, week, { selectedDateKey: week.weekDays[0].dateKey, onSelectDay: () => {}, targets: evaluation });
+    return container;
+  };
+  const progressOf = (container) => {
+    const progress = container.querySelector('.week-progress');
+    const text = (selector) => progress.querySelector(selector).textContent;
+    return {
+      progress,
+      hidden: progress.classList.contains('hidden'),
+      state: progress.className.split(/\s+/).filter((c) => c.startsWith('schedule-')),
+      status: text('.week-progress-status'),
+      logged: text('.week-progress-logged'),
+      target: text('.week-progress-target'),
+      difference: progress.querySelector('.week-progress-difference').classList.contains('hidden') ? null : text('.week-progress-difference'),
+      expected: progress.querySelector('.week-progress-difference').title,
+      fill: progress.querySelector('.week-progress-fill').getAttribute('style'),
+      track: progress.querySelector('.week-progress-track')
+    };
+  };
+
+  it('compares the week with the targets of its days so far: the example, on a Tuesday', () => {
+    const week = weekWith(THIS_MONDAY, [8, hm(6, 40), 0, 0, 0, 0, 0]);
+    const evaluation = evaluate(week, FOUR_DAY_FIVE, { todayKey: TUESDAY });
+    assert.equal(evaluation.loggedSeconds, (14 * 60 + 40) * MINUTE);
+    assert.equal(evaluation.expectedSeconds, 32 * HOUR, 'the weekly target');
+    assert.equal(evaluation.percent, 46);
+    assert.deepEqual(evaluation.schedule, { expectedSeconds: (12 * 60 + 48) * MINUTE, differenceSeconds: (60 + 52) * MINUTE, status: 'ahead' });
+  });
+
+  it('is behind, on, or ahead, with a few minutes\' tolerance either way', () => {
+    assert.equal(SCHEDULE_TOLERANCE_SECONDS, 5 * MINUTE);
+    const at = (h, m) => evaluate(weekWith(THIS_MONDAY, [hm(h, m), 0, 0, 0, 0, 0, 0]), FOUR_DAY_FIVE, { todayKey: TUESDAY }).schedule;
+    assert.deepEqual(at(12, 48), { expectedSeconds: (12 * 60 + 48) * MINUTE, differenceSeconds: 0, status: 'on' }, 'exactly on schedule');
+    assert.equal(at(12, 43).status, 'on', '5 minutes short');
+    assert.equal(at(12, 53).status, 'on', '5 minutes over');
+    assert.equal(at(12, 42).status, 'behind');
+    assert.equal(at(12, 54).status, 'ahead');
+    assert.equal(at(3, 0).status, 'behind');
+    assert.deepEqual([-301, -300, 0, 300, 301].map(classifySchedule), ['behind', 'on', 'on', 'on', 'ahead']);
+  });
+
+  it('expects nothing of days still to come, but counts all the time logged in the week', () => {
+    // Today is Wednesday, half done; 4 hours logged ahead on Friday make up the rest.
+    const evaluation = evaluate(weekWith(THIS_MONDAY, [8, 8, 4, 0, 4, 0, 0]), defaultWorkingHours());
+    assert.equal(evaluation.schedule.expectedSeconds, 24 * HOUR, 'Monday to Wednesday');
+    assert.equal(evaluation.schedule.differenceSeconds, 0);
+    assert.equal(evaluation.schedule.status, 'on');
+  });
+
+  it('follows different daily targets, part-time schedules, days off, and public holidays', () => {
+    const today = (hours, logged, options = {}) => evaluate(weekWith(THIS_MONDAY, logged), hours, options).schedule;
+    assert.equal(today(schedule([9, 7.5, 6, 8, 4.5, 0, 0]), [9, 7.5, 0, 0, 0, 0, 0]).expectedSeconds, 22.5 * HOUR, 'different targets');
+    assert.equal(today(schedule([9, 7.5, 6, 8, 4.5, 0, 0]), [9, 7.5, 0, 0, 0, 0, 0]).status, 'behind');
+    assert.equal(today(spreadWeeklyMinutes(defaultWorkingHours(), 20 * 60), [4, 4, 4, 0, 0, 0, 0]).status, 'on', 'part time, 4 hours a day');
+    assert.equal(today(schedule([8, 0, 8, 8, 8, 0, 0]), [8, 0, 8, 0, 0, 0, 0]).expectedSeconds, 16 * HOUR, 'Tuesday off');
+    // Part time from Wednesday: on Monday, nothing is expected yet.
+    const lateStart = schedule([0, 0, 8, 8, 0, 0, 0]);
+    assert.deepEqual(today(lateStart, [0, 0, 0, 0, 0, 0, 0], { todayKey: '2026-11-23' }), { expectedSeconds: 0, differenceSeconds: 0, status: 'on' });
+    assert.equal(today(lateStart, [1, 0, 0, 0, 0, 0, 0], { todayKey: '2026-11-23' }).status, 'ahead');
+    const holidays = buildHolidayIndicators([{ date: '2026-11-24', name: 'Festa', countryCode: 'IT' }]);
+    assert.equal(today(defaultWorkingHours(), [8, 0, 8, 0, 0, 0, 0], { holidays }).expectedSeconds, 16 * HOUR, 'a public holiday on Tuesday');
+  });
+
+  it('uses the whole week for a past week, and has no schedule for a future week or a week without a target', () => {
+    const past = evaluate(weekWith(PAST_MONDAY, [8, 8, 8, 8, 0, 0, 0]), defaultWorkingHours());
+    assert.deepEqual(past.schedule, { expectedSeconds: 40 * HOUR, differenceSeconds: -8 * HOUR, status: 'behind' });
+    assert.equal(evaluate(weekWith(NEXT_MONDAY, [0, 0, 0, 0, 0, 0, 0]), defaultWorkingHours()).schedule, null);
+    const none = evaluate(weekWith(PAST_MONDAY, [2, 0, 0, 0, 0, 0, 0]), schedule([0, 0, 0, 0, 0, 0, 0]));
+    assert.equal(none.percent, null);
+    assert.equal(none.schedule, null);
+  });
+
+  it('shows the example below the weekday cards, above the selected day', () => {
+    const week = weekWith(THIS_MONDAY, [8, hm(6, 40), 0, 0, 0, 0, 0]);
+    const container = render(week, evaluate(week, FOUR_DAY_FIVE, { todayKey: TUESDAY }));
+    const daily = [...container.querySelector('#dailyView').children].map((el) => el.className.split(' ')[0]);
+    assert.deepEqual(daily, ['week-strip', 'week-progress', 'day-panel']);
+    const shown = progressOf(container);
+    assert.equal(shown.hidden, false);
+    assert.equal(shown.progress.querySelector('.week-progress-title').textContent, 'Weekly progress');
+    assert.deepEqual(shown.state, ['schedule-ahead']);
+    assert.equal(shown.status, 'Extra time');
+    assert.equal(shown.logged, '14h 40m logged');
+    assert.equal(shown.target, '32h 00m target');
+    assert.equal(shown.difference, '+1h 52m extra time');
+    // One footer line: logged · difference on the left, the target on the right.
+    const footer = shown.progress.querySelector('.week-progress-details');
+    assert.deepEqual(footer.children.map((el) => el.className), ['week-progress-summary', 'week-progress-target']);
+    assert.deepEqual(footer.children[0].children.map((el) => el.className), ['week-progress-logged', 'week-progress-change']);
+    assert.deepEqual(footer.children[0].children[1].children.map((el) => el.className), ['week-progress-separator', 'week-progress-difference']);
+    assert.equal(footer.children[0].textContent, '14h 40m logged·+1h 52m extra time');
+    assert.deepEqual(shown.progress.children.map((el) => el.className), ['week-progress-header', 'week-progress-track', 'week-progress-details'], 'no other row');
+    assert.equal(shown.track.title, '14h 40m of 32h 00m · 46%');
+    assert.equal(shown.expected, 'Expected by today: 12h 48m');
+    assert.equal(shown.fill, 'width: 45.8%');
+    assert.equal(shown.track.getAttribute('role'), 'progressbar');
+    assert.equal(shown.track.getAttribute('aria-valuenow'), '46');
+    assert.equal(shown.track.getAttribute('aria-valuetext'), '14h 40m of 32h 00m, 46%');
+    // Never in the Weekly Summary.
+    assert.equal(container.querySelector('#weeklySummaryView').querySelector('.week-progress'), null);
+    // Its own words, never the days' (Below target, Target reached, Overtime), and never "ahead".
+    assert.doesNotMatch(shown.progress.textContent, /ahead|Overtime|Target reached|Below target/i);
+  });
+
+  it('says behind schedule or on target, in their own states', () => {
+    const behind = weekWith(THIS_MONDAY, [3, 0, 0, 0, 0, 0, 0]);
+    const shownBehind = progressOf(render(behind, evaluate(behind, FOUR_DAY_FIVE, { todayKey: TUESDAY })));
+    assert.deepEqual(shownBehind.state, ['schedule-behind']);
+    assert.equal(shownBehind.status, 'Behind schedule');
+    assert.equal(shownBehind.difference, '−9h 48m behind schedule');
+
+    const on = weekWith(THIS_MONDAY, [6.4, 6.4, 0, 0, 0, 0, 0]);
+    const shownOn = progressOf(render(on, evaluate(on, FOUR_DAY_FIVE, { todayKey: TUESDAY })));
+    assert.deepEqual(shownOn.state, ['schedule-on']);
+    assert.equal(shownOn.status, 'On target');
+    assert.equal(shownOn.difference, 'On target', 'no negligible difference');
+  });
+
+  it('shows more than the target as it is, with the bar full', () => {
+    const week = weekWith(PAST_MONDAY, [8, 8, 8, 8, 8, 0, 0]);
+    const shown = progressOf(render(week, evaluate(week, FOUR_DAY_FIVE)));
+    assert.equal(shown.target, '32h 00m target');
+    assert.equal(shown.track.title, '40h 00m of 32h 00m · 125%');
+    assert.equal(shown.fill, 'width: 100.0%');
+    assert.equal(shown.track.getAttribute('aria-valuenow'), '100');
+    assert.equal(shown.difference, '+8h 00m extra time');
+    assert.equal(shown.expected, 'Expected for the week: 32h 00m', 'a past week, against all of it');
+  });
+
+  it('has no schedule for a week still to come, and no share without a target', () => {
+    const future = weekWith(NEXT_MONDAY, [0, 0, 0, 0, 0, 0, 0]);
+    const shownFuture = progressOf(render(future, evaluate(future, defaultWorkingHours())));
+    assert.deepEqual(shownFuture.state, ['schedule-upcoming']);
+    assert.equal(shownFuture.status, 'Upcoming week');
+    assert.equal(shownFuture.target, '40h 00m target');
+    assert.equal(shownFuture.difference, null);
+    assert.ok(shownFuture.progress.querySelector('.week-progress-change').classList.contains('hidden'), 'no separator either');
+
+    const none = weekWith(PAST_MONDAY, [2, 0, 0, 0, 0, 0, 0]);
+    const shownNone = progressOf(render(none, evaluate(none, schedule([0, 0, 0, 0, 0, 0, 0]))));
+    assert.deepEqual(shownNone.state, ['schedule-none']);
+    assert.equal(shownNone.status, 'No target this week');
+    assert.equal(shownNone.logged, '2h 00m logged');
+    assert.equal(shownNone.target, '');
+    assert.equal(shownNone.fill, 'width: 0.0%');
+    assert.equal(shownNone.difference, null);
+    assert.doesNotMatch(shownNone.progress.textContent, /NaN|Infinity|null|undefined/);
+  });
+
+  it('is hidden without targets (Working Hours & Targets off), and follows them in place', () => {
+    const week = weekWith(THIS_MONDAY, [8, 8, 0, 0, 0, 0, 0]);
+    const container = render(week, null);
+    const progress = container.querySelector('.week-progress');
+    assert.ok(progress.classList.contains('hidden'));
+
+    // Turned on, a schedule changed, a worklog logged: updated in place, the same element.
+    updateTargets(container, week, evaluate(week, defaultWorkingHours()));
+    assert.ok(container.querySelector('.week-progress') === progress);
+    assert.deepEqual(progressOf(container).state, ['schedule-behind']);
+    updateTargets(container, week, evaluate(week, schedule([6, 6, 4, 0, 0, 0, 0])));
+    assert.deepEqual(progressOf(container).state, ['schedule-on']);
+    assert.equal(progressOf(container).target, '16h 00m target');
+    const logged = weekWith(THIS_MONDAY, [8, 8, 8, 0, 0, 0, 0]);
+    updateTargets(container, logged, evaluate(logged, defaultWorkingHours()));
+    assert.equal(progressOf(container).status, 'On target');
+
+    updateTargets(container, week, null);
+    assert.ok(progress.classList.contains('hidden'));
+    assert.deepEqual(progressOf(container).state, []);
+  });
+
+  it('ends at the new week\'s width when the week is drawn again', () => {
+    const container = h('div', {});
+    const draw = (week) => renderWeek(container, week, { selectedDateKey: week.weekDays[0].dateKey, onSelectDay: () => {}, targets: evaluate(week, defaultWorkingHours()) });
+    draw(weekWith(PAST_MONDAY, [8, 0, 0, 0, 0, 0, 0]));
+    assert.equal(progressOf(container).fill, 'width: 20.0%');
+    draw(weekWith(PAST_MONDAY, [8, 8, 0, 0, 0, 0, 0]));
+    assert.equal(progressOf(container).fill, 'width: 40.0%');
+  });
+
+  it('takes its colors from the status colors, behind as below target and extra time as overtime', () => {
+    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+    for (const [state, color] of [['behind', 'status-below'], ['on', 'status-met'], ['ahead', 'status-overtime']]) {
+      assert.match(css, new RegExp(`\\n\\.schedule-${state} \\{\\s*--schedule-color: var\\(--${color}\\);`));
+    }
+    for (const part of ['status', 'fill', 'difference']) {
+      const rule = css.match(new RegExp(`\\.week-progress-${part}[^{]*\\{([^}]*)\\}`))[1];
+      assert.match(rule, /var\(--schedule-color\)/, part);
+    }
+    const rules = css.slice(css.indexOf('.week-progress {'), css.indexOf('@media', css.indexOf('.week-progress {')));
+    assert.doesNotMatch(rules, /#[0-9a-f]{3,6}\b|--palette-/i, 'no colors of its own');
+    assert.match(rules, /\.week-progress-track,\s*\.week-overview-track \{[^}]*height: 8px;/);
+  });
+});
+
+describe('Working Hours & Targets - Weekly Summary overview', () => {
+  let restoreDocument;
+  before(() => { restoreDocument = installFakeDocument(); });
+  after(() => restoreDocument());
+
+  const FOUR_DAY_FIVE = schedule([6.4, 6.4, 6.4, 6.4, 6.4, 0, 0]);
+  const TUESDAY = '2026-11-24';
+  const NEXT_MONDAY = new Date(2026, 10, 30);
+  const hm = (h, m = 0) => h + m / 60;
+  const render = (week, evaluation) => {
+    const container = h('div', {});
+    renderWeek(container, week, { selectedDateKey: week.weekDays[0].dateKey, onSelectDay: () => {}, view: 'weekly', targets: evaluation });
+    return container;
+  };
+  const overviewOf = (container) => {
+    const overview = container.querySelector('#weeklySummaryView').querySelector('.week-overview');
+    const part = (name) => overview.querySelector(`.week-overview-${name}`);
+    const shown = (name) => !part(name).classList.contains('hidden');
+    return {
+      overview,
+      part,
+      shown,
+      state: overview.className.split(/\s+/).filter((c) => c.startsWith('schedule-') || c === 'has-schedule'),
+      logged: part('logged-value').textContent,
+      loggedClass: part('logged-value').className,
+      target: shown('target') ? part('target-value').textContent : null,
+      schedule: shown('schedule') ? [shown('difference') ? part('difference').textContent : null, part('standing').textContent] : null,
+      expected: part('schedule-value').title,
+      progress: shown('progress') ? [part('percent').textContent, part('remaining').textContent, part('fill').getAttribute('style')] : null,
+      counts: overview.querySelectorAll('.week-overview-count').map((el) => [el.querySelector('dd').textContent, el.querySelector('dt').textContent])
+    };
+  };
+
+  it('puts the hours first: total and target, the schedule, the bar, then the counts', () => {
+    const week = weekWith(THIS_MONDAY, [8, hm(6, 40), 0, 0, 0, 0, 0]);
+    const container = render(week, evaluate(week, FOUR_DAY_FIVE, { todayKey: TUESDAY }));
+    const summary = container.querySelector('.week-summary');
+    assert.deepEqual(summary.children.map((el) => el.className.split(' ')[0]).slice(0, 3), ['week-summary-title', 'week-overview', 'week-summary-heading']);
+    const shown = overviewOf(container);
+    assert.deepEqual(shown.overview.children.map((el) => el.className), ['week-overview-metrics', 'week-overview-progress', 'week-overview-counts']);
+    assert.deepEqual(shown.overview.querySelectorAll('.week-overview-metric').map((el) => el.querySelector('dt').textContent), ['Total logged', 'Weekly target', 'Schedule']);
+    assert.equal(shown.logged, '14h 40m');
+    assert.equal(shown.target, '32h 00m');
+    // Against the targets up to today (12h 48m), never the whole week's 32h.
+    assert.deepEqual(shown.schedule, ['+1h 52m', 'Extra time']);
+    assert.equal(shown.expected, 'Expected by today: 12h 48m');
+    assert.deepEqual(shown.progress, ['46% of target', '17h 20m remaining', 'width: 45.8%']);
+    assert.equal(shown.part('track').title, '14h 40m of 32h 00m · 46%');
+    assert.deepEqual(shown.counts, [['2', 'worklogs'], ['2', 'Jira issues']]);
+    // The total and the schedule in the week's status color (the stylesheet's, from has-schedule).
+    assert.deepEqual(shown.state, ['schedule-ahead', 'has-schedule']);
+    assert.ok(!/is-time|is-zero/.test(shown.loggedClass));
+  });
+
+  it('says how far behind, without a sign, or just On target', () => {
+    const behind = weekWith(THIS_MONDAY, [hm(9, 56), 0, 0, 0, 0, 0, 0]);
+    const shownBehind = overviewOf(render(behind, evaluate(behind, FOUR_DAY_FIVE, { todayKey: TUESDAY })));
+    assert.deepEqual(shownBehind.schedule, ['2h 52m', 'Behind schedule']);
+    assert.deepEqual(shownBehind.state, ['schedule-behind', 'has-schedule']);
+
+    const on = weekWith(THIS_MONDAY, [6.4, hm(6, 27), 0, 0, 0, 0, 0]);
+    const shownOn = overviewOf(render(on, evaluate(on, FOUR_DAY_FIVE, { todayKey: TUESDAY })));
+    assert.deepEqual(shownOn.schedule, [null, 'On target'], '3 minutes over is negligible');
+    assert.deepEqual(shownOn.state, ['schedule-on', 'has-schedule']);
+  });
+
+  it('follows days off and public holidays, and a past week against all of it, past 100%', () => {
+    const holidays = buildHolidayIndicators([{ date: '2026-11-24', name: 'Festa', countryCode: 'IT' }]);
+    const current = weekWith(THIS_MONDAY, [8, 0, 8, 0, 0, 0, 0]);
+    const shownCurrent = overviewOf(render(current, evaluate(current, schedule([8, 8, 8, 8, 0, 0, 0]), { holidays })));
+    assert.equal(shownCurrent.target, '24h 00m', 'Friday off, Tuesday a public holiday');
+    assert.deepEqual(shownCurrent.schedule, [null, 'On target'], 'Monday and Wednesday expected by today');
+
+    const past = weekWith(PAST_MONDAY, [8, 8, 8, 8, 8, 0, 0]);
+    const shownPast = overviewOf(render(past, evaluate(past, FOUR_DAY_FIVE)));
+    assert.deepEqual(shownPast.schedule, ['+8h 00m', 'Extra time']);
+    assert.equal(shownPast.expected, 'Expected for the week: 32h 00m');
+    assert.deepEqual(shownPast.progress, ['125% of target', '0h 00m remaining', 'width: 100.0%']);
+  });
+
+  it('has no schedule for a week still to come, and no bar without a target', () => {
+    const future = weekWith(NEXT_MONDAY, [0, 0, 0, 0, 0, 0, 0]);
+    const shownFuture = overviewOf(render(future, evaluate(future, defaultWorkingHours())));
+    assert.deepEqual(shownFuture.state, ['schedule-upcoming']);
+    assert.deepEqual(shownFuture.schedule, [null, 'Upcoming week']);
+    assert.equal(shownFuture.expected, '');
+    assert.deepEqual(shownFuture.progress, ['0% of target', '40h 00m remaining', 'width: 0.0%']);
+    assert.match(shownFuture.loggedClass, /is-zero/);
+
+    const none = weekWith(PAST_MONDAY, [2, 0, 0, 0, 0, 0, 0]);
+    const shownNone = overviewOf(render(none, evaluate(none, schedule([0, 0, 0, 0, 0, 0, 0]))));
+    assert.equal(shownNone.target, 'No target');
+    assert.equal(shownNone.schedule, null);
+    assert.equal(shownNone.progress, null);
+    assert.doesNotMatch(shownNone.overview.textContent, /NaN|Infinity|null|undefined/);
+  });
+
+  it('shows only the total and the counts without targets, and follows them in place', () => {
+    const week = weekWith(THIS_MONDAY, [8, 8, 0, 0, 0, 0, 0]);
+    const container = render(week, null);
+    const before = overviewOf(container);
+    assert.deepEqual([before.target, before.schedule, before.progress], [null, null, null]);
+    assert.match(before.loggedClass, /is-time/, 'the week total\'s green, as before');
+    assert.deepEqual(before.state, []);
+
+    updateTargets(container, week, evaluate(week, defaultWorkingHours()));
+    const after = overviewOf(container);
+    assert.ok(after.overview === before.overview, 'the same overview');
+    assert.equal(after.target, '40h 00m');
+    assert.deepEqual(after.schedule, ['8h 00m', 'Behind schedule']);
+    assert.doesNotMatch(after.loggedClass, /is-time/);
+
+    updateTargets(container, week, null);
+    assert.deepEqual(overviewOf(container).state, []);
+    assert.equal(overviewOf(container).target, null);
+    assert.match(overviewOf(container).loggedClass, /is-time/);
+  });
+
+  it('takes its colors from the shared schedule colors, as the weekly progress does', () => {
+    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+    assert.match(css, /\.week-overview\.has-schedule \.week-overview-logged-value \{\s*color: var\(--schedule-color\);/);
+    assert.match(css, /\.week-overview-schedule-value \{[^}]*color: var\(--schedule-color\);/);
+    assert.match(css, /\.week-progress-fill,\s*\.week-overview-fill \{[^}]*background-color: var\(--schedule-color\);/);
+    const rules = css.slice(css.indexOf('.week-overview {\n  display: flex;'), css.indexOf('.week-summary-heading {'));
+    assert.ok(rules.length > 1000);
+    assert.doesNotMatch(rules, /#[0-9a-f]{3,6}\b|--palette-|--status-/i, 'no colors of its own');
+    assert.equal(css.match(/--schedule-color: var\(--status-overtime\);/g).length, 1, 'one mapping for both views');
   });
 });
 
@@ -719,7 +1035,7 @@ describe('Working Hours & Targets - stylesheet and page', () => {
   const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../options.html', import.meta.url), 'utf8');
 
-  it('defines every status color for both themes, the statuses amber, green, and purple by default', () => {
+  it('defines every status color for both themes, the statuses amber, blue, and green by default', () => {
     const block = (selector) => css.slice(css.indexOf(`${selector} {`), css.indexOf('}', css.indexOf(`${selector} {`)));
     const dark = block(':root');
     const light = block('[data-theme="light"]');
@@ -730,9 +1046,9 @@ describe('Working Hours & Targets - stylesheet and page', () => {
     }
     assert.equal(hex(dark, 'purple'), '#a371f7');
     assert.equal(hex(light, 'purple'), '#8250df');
-    assert.match(dark, /--status-below: var\(--palette-amber\);\s*--status-met: var\(--palette-green\);\s*--status-overtime: var\(--palette-purple\);/);
+    assert.match(dark, /--status-below: var\(--palette-amber\);\s*--status-met: var\(--palette-blue\);\s*--status-overtime: var\(--palette-green\);/);
 
-    // Readable: at least 4.5:1 on the cards (3:1 for the light theme's existing green, used on large bold totals).
+    // Readable: at least 4.5:1 on the cards (3:1 for the light theme's green, the existing --success).
     const luminance = (color) => {
       const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255)
         .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -761,7 +1077,6 @@ describe('Working Hours & Targets - stylesheet and page', () => {
       assert.match(css, new RegExp(`\\.stat-value\\.target-${status},\\s*\\.day-panel-total\\.has-time\\.target-${status} \\{\\s*color: var\\(--status-${status}\\);`));
       assert.match(css, new RegExp(`\\.working-hours-legend-item\\.target-${status} \\.working-hours-legend-swatch \\{\\s*background-color: var\\(--status-${status}\\);`));
     }
-    assert.match(css, /\.week-summary-stat-value\.is-short \{\s*color: var\(--status-below\);/);
     assert.doesNotMatch(css, /var\(--overtime\)/);
   });
 
@@ -892,12 +1207,15 @@ describe('Working Hours & Targets - status colors', () => {
     return { ...elements, section, changes, radios, checked, choose };
   }
 
-  it('defaults to amber, green, and purple, for existing users too, and reads unknown colors as their defaults', () => {
-    assert.deepEqual(DEFAULT_STATUS_COLORS, { below: 'amber', met: 'green', overtime: 'purple' });
+  it('defaults to amber, blue, and green, for existing users too, and reads unknown colors as their defaults', () => {
+    assert.deepEqual(DEFAULT_STATUS_COLORS, { below: 'amber', met: 'blue', overtime: 'green' });
     assert.deepEqual(defaultWorkingHours().colors, DEFAULT_STATUS_COLORS);
     assert.deepEqual(normalizeSettings({}).workingHours.colors, DEFAULT_STATUS_COLORS);
     assert.deepEqual(normalizeWorkingHours({ days: defaultWorkingHours().days }).colors, DEFAULT_STATUS_COLORS, 'saved before colors existed');
-    assert.deepEqual(normalizeStatusColors({ below: 'teal', met: 'pink', overtime: 7 }), { below: 'teal', met: 'green', overtime: 'purple' });
+    assert.deepEqual(normalizeStatusColors({ below: 'teal', met: 'pink', overtime: 7 }), { below: 'teal', met: 'blue', overtime: 'green' });
+    // Colors already saved are kept as they are, the former defaults (amber, green, purple) too.
+    assert.deepEqual(normalizeStatusColors({ below: 'amber', met: 'green', overtime: 'purple' }), { below: 'amber', met: 'green', overtime: 'purple' });
+    assert.deepEqual(normalizeWorkingHours({ ...defaultWorkingHours(), colors: { below: 'red', met: 'teal', overtime: 'grey' } }).colors, { below: 'red', met: 'teal', overtime: 'grey' });
     assert.deepEqual(STATUS_COLORS.map((color) => color.id), ['amber', 'green', 'purple', 'blue', 'red', 'teal', 'grey']);
   });
 
@@ -907,7 +1225,7 @@ describe('Working Hours & Targets - status colors', () => {
       assert.deepEqual(radios(status).map((input) => input.value), ['amber', 'green', 'purple', 'blue', 'red', 'teal', 'grey']);
       assert.ok(radios(status).every((input) => input.getAttribute('name') === `workingHoursColor-${status}` && input.getAttribute('type') === 'radio'));
     }
-    assert.deepEqual(['below', 'met', 'overtime'].map(checked), ['amber', 'green', 'purple']);
+    assert.deepEqual(['below', 'met', 'overtime'].map(checked), ['amber', 'blue', 'green']);
     const groups = legend.querySelectorAll('[role="radiogroup"]');
     assert.deepEqual(groups.map((group) => group.getAttribute('aria-label')), ['Below target color', 'Target reached color', 'Overtime color']);
     const swatches = groups[0].querySelectorAll('.status-color');
@@ -919,9 +1237,9 @@ describe('Working Hours & Targets - status colors', () => {
   it('changes each status\'s color on its own, the same color for several if wanted, and nothing else', () => {
     const { choose, checked, changes } = createSection();
     choose('below', 'red');
-    assert.deepEqual(changes.at(-1).colors, { below: 'red', met: 'green', overtime: 'purple' });
+    assert.deepEqual(changes.at(-1).colors, { below: 'red', met: 'blue', overtime: 'green' });
     choose('overtime', 'teal');
-    assert.deepEqual(changes.at(-1).colors, { below: 'red', met: 'green', overtime: 'teal' });
+    assert.deepEqual(changes.at(-1).colors, { below: 'red', met: 'blue', overtime: 'teal' });
     choose('met', 'teal');
     assert.deepEqual(changes.at(-1).colors, { below: 'red', met: 'teal', overtime: 'teal' });
     assert.deepEqual(['below', 'met', 'overtime'].map(checked), ['red', 'teal', 'teal']);
@@ -934,8 +1252,8 @@ describe('Working Hours & Targets - status colors', () => {
     const custom = { ...spreadWeeklyMinutes(defaultWorkingHours(), 20 * 60), overtimePercent: 45, colors: { below: 'red', met: 'blue', overtime: 'grey' } };
     const { colorsReset, checked, changes } = createSection(custom);
     colorsReset.click();
-    assert.deepEqual(changes.at(-1), { ...custom, colors: { below: 'amber', met: 'green', overtime: 'purple' } });
-    assert.deepEqual(['below', 'met', 'overtime'].map(checked), ['amber', 'green', 'purple']);
+    assert.deepEqual(changes.at(-1), { ...custom, colors: { below: 'amber', met: 'blue', overtime: 'green' } });
+    assert.deepEqual(['below', 'met', 'overtime'].map(checked), ['amber', 'blue', 'green']);
   });
 
   it('keeps the color rows (and their focus) when the schedule changes', () => {

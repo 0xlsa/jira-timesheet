@@ -61,11 +61,10 @@
 
   /* Working Hours & Targets' status colors (src/worklog/workingHours.js STATUS_COLORS), each stepped
      for its theme's surface: at least 4.5:1 on the cards in both themes, except green in the light
-     theme (the existing --success, 3.3:1, for the cards' large bold totals). The statuses use
-     --status-below, --status-met, and --status-overtime, which point at these: amber, green, and
-     purple by default, or the colors chosen in Settings (set on the page root, as var()s of these,
-     so they follow the theme). Purple, not green or red, is overtime by default: neither better
-     nor an error. */
+     theme (the existing --success, 3.3:1). The statuses use
+     --status-below, --status-met, and --status-overtime, which point at these: amber, blue, and
+     green by default, or the colors chosen in Settings (set on the page root, as var()s of these,
+     so they follow the theme). */
   --palette-amber: #d29922;
   --palette-green: #3fb950;
   --palette-purple: #a371f7;
@@ -74,8 +73,8 @@
   --palette-teal: #3cc2b4;
   --palette-grey: #9ca3af;
   --status-below: var(--palette-amber);
-  --status-met: var(--palette-green);
-  --status-overtime: var(--palette-purple);
+  --status-met: var(--palette-blue);
+  --status-overtime: var(--palette-green);
 
   /* Geometry & Radii */
   --radius-xs: 3px;
@@ -1222,7 +1221,7 @@ body {
 /* A day's standing against its target (src/worklog/workingHours.js): its duration and progress bar
    only, on every card, selected or not; the selected card keeps its border, background, and name.
    Below target, reached (up to the overtime threshold), and overtime in their status colors
-   (amber, green, and purple unless others are chosen). Today below
+   (amber, blue, and green unless others are chosen). Today below
    its target, a day still to come, and a day without a target are never amber: in progress and
    upcoming keep the cards' blue, and a non-working day or public holiday is neutral grey. After
    the selected rules above, and as specific, so they win. */
@@ -1266,6 +1265,172 @@ body {
 
 .day-card.target-off .day-indicator-fill {
   background-color: var(--text-muted);
+}
+
+/* The Daily view's weekly progress (src/ui/weekView.js): right below the weekday cards, as close as
+   they are to one another, across the card's full width and with no card of its own; the selected
+   day's line and panel follow. Hidden, taking no space, while Working Hours & Targets is off. The
+   bar, status, and difference share the week's schedule color, from the Status Colors chosen in
+   Settings: behind in the below target color, on target in the target reached color, and extra time
+   in the overtime color. A week still to come stays in the cards' blue, and a week without a
+   target is neutral. */
+/* The week's state (src/ui/weekView.js setScheduleState()), for the Daily view's weekly progress
+   and the Weekly Summary's overview alike: one mapping to the shared status colors. */
+.week-progress,
+.week-overview {
+  --schedule-color: var(--primary);
+}
+
+.schedule-behind {
+  --schedule-color: var(--status-below);
+}
+
+.schedule-on {
+  --schedule-color: var(--status-met);
+}
+
+.schedule-ahead {
+  --schedule-color: var(--status-overtime);
+}
+
+.schedule-none {
+  --schedule-color: var(--text-muted);
+}
+
+.week-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: -6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-progress-header,
+.week-progress-details {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The footer, on one line where it fits: logged time · difference on the left, the target on the
+   right. On a narrow window the difference wraps under the logged time, never past the card. Each
+   part of the left side starts with a 14px lead, shifted out of view (the footer clips it): the
+   separator sits in the difference's lead, so it shows between the two on one line, and is cut
+   off when the difference starts a line of its own. */
+.week-progress-details {
+  overflow: hidden;
+}
+
+.week-progress-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  margin-left: -14px;
+}
+
+.week-progress-logged {
+  padding-left: 14px;
+}
+
+.week-progress-change {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.week-progress-separator {
+  width: 14px;
+  text-align: center;
+}
+
+.week-progress-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-subtle);
+}
+
+.week-progress-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--schedule-color);
+  white-space: nowrap;
+}
+
+.week-progress-status::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+/* Without a schedule, the status is plain text, not a colored one. */
+.week-progress.schedule-upcoming .week-progress-status,
+.week-progress.schedule-none .week-progress-status {
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+
+.week-progress-track,
+.week-overview-track {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background-color: var(--bg-card-elevated);
+  overflow: hidden;
+}
+
+/* Full at the weekly target, never past it. */
+.week-progress-fill,
+.week-overview-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background-color: var(--schedule-color);
+  transition: width 0.4s ease, background-color var(--transition);
+}
+
+.week-progress-details {
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+/* The footer's most prominent part. */
+.week-progress-logged {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.week-progress-separator {
+  color: var(--text-muted);
+}
+
+/* Semibold and smaller than the logged time: secondary, in the week's schedule color. */
+.week-progress-difference {
+  font-weight: 600;
+  color: var(--schedule-color);
+  white-space: nowrap;
+}
+
+.week-progress-target {
+  flex-shrink: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .week-progress-fill,
+  .week-overview-fill {
+    transition: none;
+  }
 }
 
 /* Daily and Weekly Summary: two halves of one segmented control across the full width, the
@@ -1354,42 +1519,155 @@ body {
   letter-spacing: -0.2px;
 }
 
-.week-summary-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 32px;
-  margin: 0;
-}
-
-.week-summary-stat {
+/* The Weekly Summary's overview (renderWeekOverview()), in the week's card with no card of its own:
+   Total logged and Weekly target side by side, the schedule on the right (under them on a narrow
+   window), the bar with the share of the target and what remains, then the worklogs and issues
+   in a quiet row. Total logged and the schedule take the week's status color (--schedule-color,
+   above); without targets, the total is the week total's green, or grey when nothing is logged. */
+.week-overview {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-}
-
-.week-summary-stat-value {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1.1;
-  color: var(--text-main);
+  gap: 12px;
   font-variant-numeric: tabular-nums;
 }
 
-/* The week's total in the day total's green; grey when nothing is logged */
-.week-summary-stat-value.is-time {
+.week-overview-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 40px;
+  margin: 0;
+}
+
+.week-overview-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.week-overview-metric dd {
+  margin: 0;
+}
+
+.week-overview-value {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text-main);
+}
+
+.week-overview.has-schedule .week-overview-logged-value {
+  color: var(--schedule-color);
+}
+
+.week-overview-logged-value.is-time {
   color: var(--success);
 }
 
-.week-summary-stat-value.is-zero {
+.week-overview-value.is-zero {
   color: var(--text-muted);
 }
 
-/* The week's balance against its target, below its totals: expected, difference (or what remains,
-   before the week is over), and the share of the target logged. A finished week short of its
-   target in the below target color; more than the target isn't colored (never "better"). */
-.week-summary-stat-value.is-short {
-  color: var(--status-below);
+.week-overview-schedule {
+  margin-left: auto;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.week-overview-schedule-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 2px 8px;
+  color: var(--schedule-color);
+}
+
+/* The difference a step below the totals, its status in words beside it. */
+.week-overview-difference {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.week-overview-standing {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* A week still to come: no schedule yet, in plain words. */
+.week-overview.schedule-upcoming .week-overview-schedule-value {
+  color: var(--text-subtle);
+}
+
+.week-overview.schedule-upcoming .week-overview-standing {
+  font-weight: 500;
+}
+
+.week-overview-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.week-overview-progress-details {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.week-overview-percent {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.week-overview-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color);
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+
+/* "7 worklogs", the number first, with a thin line between the two. */
+.week-overview-count {
+  display: flex;
+  gap: 4px;
+}
+
+.week-overview-count dd {
+  order: -1;
+  margin: 0;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.week-overview-count + .week-overview-count {
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border-color);
+}
+
+@media (max-width: 640px) {
+  .week-overview-metrics {
+    column-gap: 28px;
+  }
+
+  .week-overview-schedule {
+    margin-left: 0;
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .week-overview-schedule-value {
+    justify-content: flex-start;
+  }
 }
 
 .week-summary-heading {

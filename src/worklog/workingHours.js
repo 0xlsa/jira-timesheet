@@ -13,8 +13,8 @@
  *   on a non-working day changes nothing. Which countries' holidays count is a setting
  *   (`holidayDaysOff`): every selected country's, one of them, or none.
  * - A day with no target (non-working, or a holiday) is neutral, whatever is logged on it.
- * - Over target by strictly more than the overtime threshold: overtime (purple). Exactly at the
- *   threshold, or anywhere from the target up to it: target reached (green). The threshold is a
+ * - Over target by strictly more than the overtime threshold: overtime (green by default). Exactly
+ *   at the threshold, or anywhere from the target up to it: target reached (blue by default). The threshold is a
  *   percentage of each day's own target (30% by default), to two decimals; Settings also shows it
  *   as the time it adds to the first working day (overtimeMinutesFor(), percentForMinutes()).
  *   Compared in whole seconds and hundredths of a percent with integer arithmetic, so 130% of 4h
@@ -24,6 +24,11 @@
  * - The week's expected hours are the sum of its days' targets; its difference is logged minus
  *   expected, and its share the logged hours as a whole percentage of expected. Each week stands
  *   alone: nothing carries over to the next. The daily overtime threshold plays no part in it.
+ * - The week's schedule (its weekly progress) compares everything logged in the week with the
+ *   targets of its days up to and including today: the whole week once it's over. Days still to
+ *   come and days without a target expect nothing. Within SCHEDULE_TOLERANCE_SECONDS either way,
+ *   it's on target; further below, behind schedule; further above, extra time. A week still to
+ *   come, or one without any target, has no schedule. It never changes a day's status.
  */
 
 // Weekdays, Monday first (ISO 8601, as the timesheet's weeks), as stored.
@@ -79,8 +84,8 @@ export function percentForMinutes(minutes, targetMinutes) {
 }
 
 // The colors a status can be shown in (options.css defines each, for both themes, as
-// --palette-<id>), and the statuses that have one, with their defaults: amber below target, green
-// once it's reached, purple for overtime. Any color can be chosen for any status, the same one for
+// --palette-<id>), and the statuses that have one, with their defaults: amber below target, blue
+// once it's reached, green for overtime. Any color can be chosen for any status, the same one for
 // several too. Days in progress, still to come, or without a target always keep the cards' own
 // colors.
 export const STATUS_COLORS = Object.freeze([
@@ -97,7 +102,7 @@ export const COLORED_STATUSES = Object.freeze([
   { status: 'met', label: 'Target reached' },
   { status: 'overtime', label: 'Overtime' }
 ]);
-export const DEFAULT_STATUS_COLORS = Object.freeze({ below: 'amber', met: 'green', overtime: 'purple' });
+export const DEFAULT_STATUS_COLORS = Object.freeze({ below: 'amber', met: 'blue', overtime: 'green' });
 
 /**
  * Stored status colors, checked: each status's color when it's one of STATUS_COLORS, else its
@@ -110,6 +115,22 @@ export function normalizeStatusColors(raw) {
   const source = raw && typeof raw === 'object' ? raw : {};
   return Object.fromEntries(COLORED_STATUSES.map(({ status }) =>
     [status, valid(source[status]) ? source[status] : DEFAULT_STATUS_COLORS[status]]));
+}
+
+// How far, either way, a week's logged time may be from its schedule and still be on it: a few
+// minutes, so a day logged a minute short or over doesn't flip the status.
+export const SCHEDULE_TOLERANCE_SECONDS = 5 * 60;
+
+/**
+ * A week's standing against its schedule, from logged minus expected so far (SCHEDULE_TOLERANCE_SECONDS
+ * either way is on target).
+ * @param {number} differenceSeconds
+ * @returns {'behind' | 'on' | 'ahead'}
+ */
+export function classifySchedule(differenceSeconds) {
+  if (differenceSeconds < -SCHEDULE_TOLERANCE_SECONDS) return 'behind';
+  if (differenceSeconds > SCHEDULE_TOLERANCE_SECONDS) return 'ahead';
+  return 'on';
 }
 
 // Whose public holidays take a working day off: every selected country's, none, or one country's
@@ -318,13 +339,17 @@ export function isHolidayOff(indicator, holidayDaysOff) {
  *   expectedSeconds: number,
  *   differenceSeconds: number,
  *   percent: number | null,
- *   timing: 'past' | 'current' | 'future'
- * }} `percent` is null without expected hours
+ *   timing: 'past' | 'current' | 'future',
+ *   schedule: { expectedSeconds: number, differenceSeconds: number, status: 'behind' | 'on' | 'ahead' } | null
+ * }} `percent` is null without expected hours. `schedule` is the week's logged time against the
+ *   targets of its days up to today (the whole week once it's over); null for a week still to come,
+ *   or without expected hours.
  */
 export function evaluateWeek(weekDays, hours, { todayKey, holidays = new Map(), holidayDaysOff = HOLIDAYS_ALL }) {
   const days = new Map();
   let loggedSeconds = 0;
   let expectedSeconds = 0;
+  let expectedSoFarSeconds = 0;
   for (const day of weekDays) {
     const scheduled = hours.days[weekdayIndex(day.date)];
     const scheduledSeconds = isWorkingDay(scheduled) ? scheduled.minutes * 60 : 0;
@@ -344,6 +369,7 @@ export function evaluateWeek(weekDays, hours, { todayKey, holidays = new Map(), 
     });
     loggedSeconds += logged;
     expectedSeconds += targetSeconds;
+    if (timing !== 'future') expectedSoFarSeconds += targetSeconds;
   }
   const keys = weekDays.map((day) => day.dateKey);
   const timing = keys.length && keys[keys.length - 1] < todayKey ? 'past' : keys.length && keys[0] > todayKey ? 'future' : 'current';
@@ -354,6 +380,11 @@ export function evaluateWeek(weekDays, hours, { todayKey, holidays = new Map(), 
     expectedSeconds,
     differenceSeconds: loggedSeconds - expectedSeconds,
     percent: expectedSeconds > 0 ? Math.round((loggedSeconds / expectedSeconds) * 100) : null,
-    timing
+    timing,
+    schedule: timing === 'future' || !(expectedSeconds > 0) ? null : {
+      expectedSeconds: expectedSoFarSeconds,
+      differenceSeconds: loggedSeconds - expectedSoFarSeconds,
+      status: classifySchedule(loggedSeconds - expectedSoFarSeconds)
+    }
   };
 }

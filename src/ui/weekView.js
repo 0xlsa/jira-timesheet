@@ -1414,7 +1414,8 @@ function showDayTarget(dayCard, day, target) {
 }
 
 /**
- * Updates the weekday cards' targets and the Weekly Summary's balance already rendered, in place
+ * Updates the weekday cards' targets, the weekly progress, and the Weekly Summary's overview already
+ * rendered, in place
  * (focus, the selected day's panel, and the view shown are untouched): when public holidays arrive
  * after the week was rendered, or the schedule changes.
  *
@@ -1429,48 +1430,163 @@ export function updateTargets(container, week, targets) {
   }
   const panelTotal = container.querySelector('.day-panel-total');
   if (panelTotal) setTargetStatusClass(panelTotal, targets?.days.get(panelTotal.dataset.dateKey)?.status);
-  const balance = container.querySelector('.week-balance');
-  if (balance) fillWeekBalance(balance, targets);
+  const overview = container.querySelector('.week-overview');
+  if (overview) fillWeekOverview(overview, targets);
+  const progress = container.querySelector('.week-progress');
+  if (progress) fillWeekProgress(progress, targets);
+}
+
+// The week's standing against its schedule (evaluateWeek()'s `schedule`), as the weekly progress
+// says it: Behind schedule, On target, and Extra time (never the days' Below target, Target
+// reached, and Overtime). Each in its status color: behind in the below target color, on target in
+// the target reached color, and extra time in the overtime color (options.css).
+const SCHEDULE_STATUS_LABELS = {
+  behind: 'Behind schedule',
+  on: 'On target',
+  ahead: 'Extra time'
+};
+const SCHEDULE_STATUSES = Object.keys(SCHEDULE_STATUS_LABELS);
+const SCHEDULE_STATES = [...SCHEDULE_STATUSES, 'upcoming', 'none'];
+
+/**
+ * A week's state for its progress, in the Daily view and the Weekly Summary alike: its schedule's
+ * status, or 'upcoming' (a week still to come, with a target), or 'none' (no target).
+ * @param {ReturnType<typeof import('../worklog/workingHours.js').evaluateWeek>} targets
+ * @returns {{ hasTarget: boolean, state: string }}
+ */
+function weekProgressState(targets) {
+  const hasTarget = targets.expectedSeconds > 0 && targets.percent !== null;
+  return { hasTarget, state: targets.schedule ? targets.schedule.status : hasTarget ? 'upcoming' : 'none' };
 }
 
 /**
- * The Weekly Summary's balance: expected hours (the sum of the days' targets), the difference with
- * what's logged, and the share of the target logged. Before the week is over, a shortfall is what
- * remains to log, not a deficit. More than the target is never colored as better. Hidden without
- * targets.
+ * Marks an element with a week's state (`schedule-<state>`), which the stylesheet turns into its
+ * status color (--schedule-color); none without one.
+ * @param {HTMLElement} element
+ * @param {string | null} state
+ */
+function setScheduleState(element, state) {
+  for (const known of SCHEDULE_STATES) element.classList.remove(`schedule-${known}`);
+  if (state) element.classList.add(`schedule-${state}`);
+}
+
+/**
+ * Fills a week's progress bar (a progressbar with its fill as first child): what's logged as a
+ * share of the week's target, never past full. Its tooltip and spoken value give the real
+ * percentage, over 100% too.
+ * @param {HTMLElement} track
+ * @param {ReturnType<typeof import('../worklog/workingHours.js').evaluateWeek>} targets
+ * @param {boolean} hasTarget
+ */
+function fillTargetBar(track, { loggedSeconds, expectedSeconds, percent }, hasTarget) {
+  const fill = hasTarget ? Math.min(100, Math.max(0, (loggedSeconds / expectedSeconds) * 100)) : 0;
+  track.children[0].setAttribute('style', `width: ${fill.toFixed(1)}%`);
+  track.setAttribute('aria-valuenow', String(hasTarget ? Math.min(100, Math.max(0, percent)) : 0));
+  track.setAttribute('aria-valuetext', hasTarget
+    ? `${formatTotal(loggedSeconds)} of ${formatTotal(expectedSeconds)}, ${percent}%`
+    : `${formatTotal(loggedSeconds)} logged, no target this week`);
+  if (hasTarget) track.title = `${formatTotal(loggedSeconds)} of ${formatTotal(expectedSeconds)} \u00b7 ${percent}%`;
+  else track.removeAttribute('title');
+}
+
+/**
+ * What a week's schedule compares with, for a tooltip: "Expected by today: 12h 48m", or "Expected
+ * for the week: 32h 00m" once it's over.
+ * @param {ReturnType<typeof import('../worklog/workingHours.js').evaluateWeek>} targets - With a schedule
+ */
+function scheduleExpectedNote({ schedule, timing }) {
+  return `${timing === 'past' ? 'Expected for the week' : 'Expected by today'}: ${formatTotal(schedule.expectedSeconds)}`;
+}
+
+/**
+ * The Daily view's weekly progress, below the weekday cards: the week's logged time against its
+ * target as a bar (full at the target, however far past it), and its standing against the schedule
+ * so far. Hidden without targets (Working Hours & Targets off, or the week not loaded).
  *
  * @param {ReturnType<typeof import('../worklog/workingHours.js').evaluateWeek> | null | undefined} targets
  * @returns {HTMLElement}
  */
-function renderWeekBalance(targets) {
-  const balance = h('dl', { class: 'week-summary-stats week-balance', 'aria-label': 'Weekly target' });
-  fillWeekBalance(balance, targets);
-  return balance;
+function renderWeekProgress(targets) {
+  const progress = h('div', { class: 'week-progress', role: 'group', 'aria-labelledby': 'weekProgressTitle' },
+    h('div', { class: 'week-progress-header' },
+      h('span', { id: 'weekProgressTitle', class: 'week-progress-title' }, 'Weekly progress'),
+      h('span', { class: 'week-progress-status' })),
+    h('div', { class: 'week-progress-track', role: 'progressbar', 'aria-labelledby': 'weekProgressTitle', 'aria-valuemin': '0', 'aria-valuemax': '100' },
+      h('span', { class: 'week-progress-fill' })),
+    // One line: what's logged and the difference from the schedule on the left, the target on the
+    // right. On a narrow window the difference goes under what's logged, its separator with it
+    // (clipped there, options.css), never past the card.
+    h('div', { class: 'week-progress-details' },
+      h('span', { class: 'week-progress-summary' },
+        h('span', { class: 'week-progress-logged' }),
+        h('span', { class: 'week-progress-change' },
+          h('span', { class: 'week-progress-separator', 'aria-hidden': 'true' }, '\u00b7'),
+          h('span', { class: 'week-progress-difference' }))),
+      h('span', { class: 'week-progress-target' })));
+  fillWeekProgress(progress, targets);
+  return progress;
 }
 
 /**
- * Shows a week's balance in its row (renderWeekBalance()), or hides the row without targets.
- * @param {HTMLElement} balance
+ * Shows a week's progress (renderWeekProgress()), or hides it without targets.
+ * - The bar: what's logged as a share of the week's target, never past full; its tooltip and
+ *   spoken value give the real percentage, over 100% too.
+ * - The status and difference: what's logged against the targets of the days up to today (the
+ *   whole week once it's over): "+2h 52m extra time", "−2h 52m behind schedule", or just "On
+ *   target" (within the tolerance, the difference is negligible). A week still to come says so
+ *   instead, and a week without a target (only days off and public holidays) shows what's logged,
+ *   with no target or schedule.
+ *
+ * @param {HTMLElement} progress
  * @param {ReturnType<typeof import('../worklog/workingHours.js').evaluateWeek> | null | undefined} targets
  */
-function fillWeekBalance(balance, targets) {
-  balance.classList.toggle('hidden', !targets);
-  if (!targets) {
-    balance.replaceChildren();
+function fillWeekProgress(progress, targets) {
+  progress.classList.toggle('hidden', !targets);
+  setScheduleState(progress, null);
+  if (!targets) return;
+  const { loggedSeconds, expectedSeconds, schedule } = targets;
+  const { hasTarget, state } = weekProgressState(targets);
+  setScheduleState(progress, state);
+
+  const status = progress.querySelector('.week-progress-status');
+  status.textContent = schedule ? SCHEDULE_STATUS_LABELS[schedule.status] : hasTarget ? 'Upcoming week' : 'No target this week';
+
+  fillTargetBar(progress.querySelector('.week-progress-track'), targets, hasTarget);
+
+  progress.querySelector('.week-progress-logged').textContent = `${formatTotal(loggedSeconds)} logged`;
+  progress.querySelector('.week-progress-target').textContent = hasTarget ? `${formatTotal(expectedSeconds)} target` : '';
+
+  const difference = progress.querySelector('.week-progress-difference');
+  difference.classList.toggle('hidden', !schedule);
+  progress.querySelector('.week-progress-change').classList.toggle('hidden', !schedule);
+  if (!schedule) {
+    difference.textContent = '';
+    difference.removeAttribute('title');
     return;
   }
-  const { expectedSeconds, differenceSeconds, percent, timing } = targets;
-  const remaining = differenceSeconds < 0 && timing !== 'past';
-  const difference = differenceSeconds === 0
-    ? formatTotal(0)
-    : remaining ? formatTotal(-differenceSeconds) : `${differenceSeconds > 0 ? '+' : '\u2212'}${formatTotal(Math.abs(differenceSeconds))}`;
-  const stat = (label, value, className = '') => h('div', { class: 'week-summary-stat' },
-    h('dt', { class: 'stat-label' }, label),
-    h('dd', { class: `week-summary-stat-value ${className}`.trim() }, value));
-  balance.replaceChildren(
-    stat('Expected', formatTotal(expectedSeconds), expectedSeconds > 0 ? '' : 'is-zero'),
-    stat(remaining ? 'Remaining' : 'Difference', difference, differenceSeconds < 0 && !remaining ? 'is-short' : ''),
-    stat('Of target', percent === null ? '\u2014' : `${percent}%`, percent === null ? 'is-zero' : ''));
+  const seconds = Math.abs(schedule.differenceSeconds);
+  difference.textContent = {
+    behind: `\u2212${formatTotal(seconds)} behind schedule`,
+    on: 'On target',
+    ahead: `+${formatTotal(seconds)} extra time`
+  }[schedule.status];
+  difference.title = scheduleExpectedNote(targets);
+}
+
+/**
+ * Lets the weekly progress bar glide from the week rendered before to the one rendered now, as
+ * renderWeek() draws it anew: the new bar starts at the old one's width, then moves to its own.
+ * @param {HTMLElement} container
+ * @param {string | null} previousStyle - The old bar's `style`, read before the container was emptied
+ */
+function continueWeekProgress(container, previousStyle) {
+  const fill = container.querySelector('.week-progress-fill');
+  if (!fill || !previousStyle) return;
+  const style = fill.getAttribute('style');
+  if (style === previousStyle) return;
+  fill.setAttribute('style', previousStyle);
+  void fill.offsetWidth; // Apply the old width first, so the change to the new one transitions.
+  fill.setAttribute('style', style);
 }
 
 // The selected day's tabs, in order: its worklogs one by one, and its time by issue.
@@ -1692,8 +1808,99 @@ const WEEKDAY_FORMAT = new Intl.DateTimeFormat('en-GB', { weekday: 'short' });
 const SHORT_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 
 /**
- * The Weekly Summary: the week's dates, its total time, worklogs, and distinct issues; its time by
- * issue, as in the selected day's Summary; then each day's total, all seven, on one scale (the
+ * The Weekly Summary's overview, below its dates: the week's working hours first, then its counts.
+ * - Total logged and Weekly target side by side, and on the right, the schedule: what's logged
+ *   against the targets of the days up to today (the whole week once it's over), "+2h 52m Extra
+ *   time", "2h 52m Behind schedule", or "On target". Total logged and the schedule take the week's
+ *   status color, as the Daily view's weekly progress does.
+ * - A bar of what's logged against the weekly target, never past full, with the share of the
+ *   target ("49% of target") and the time still to log ("16h 20m remaining").
+ * - The worklogs and Jira issues, in a compact row below.
+ * Without targets (Working Hours & Targets off), only the total and the counts, as before.
+ * fillWeekOverview() shows the targets, here and in place.
+ *
+ * @param {{ totalSeconds: number, issues: Array<object> }} summary - The week's time by issue
+ * @param {number} worklogCount
+ * @param {ReturnType<typeof import('../worklog/workingHours.js').evaluateWeek> | null | undefined} targets
+ * @returns {HTMLElement}
+ */
+function renderWeekOverview(summary, worklogCount, targets) {
+  const metric = (className, label, ...value) => h('div', { class: `week-overview-metric ${className}` },
+    h('dt', { class: 'stat-label' }, label), ...value);
+  const count = (value, one, many) => h('div', { class: 'week-overview-count' },
+    h('dt', {}, value === 1 ? one : many),
+    h('dd', {}, String(value)));
+  const overview = h('div', { class: 'week-overview' },
+    h('dl', { class: 'week-overview-metrics' },
+      metric('week-overview-logged', 'Total logged',
+        h('dd', { class: 'week-overview-value week-overview-logged-value', 'data-logged-seconds': String(summary.totalSeconds) }, formatTotal(summary.totalSeconds))),
+      metric('week-overview-target', 'Weekly target', h('dd', { class: 'week-overview-value week-overview-target-value' })),
+      metric('week-overview-schedule', 'Schedule',
+        h('dd', { class: 'week-overview-schedule-value' },
+          h('span', { class: 'week-overview-difference' }),
+          h('span', { class: 'week-overview-standing' })))),
+    h('div', { class: 'week-overview-progress' },
+      h('div', { class: 'week-overview-track', role: 'progressbar', 'aria-label': 'Weekly target', 'aria-valuemin': '0', 'aria-valuemax': '100' },
+        h('span', { class: 'week-overview-fill' })),
+      h('div', { class: 'week-overview-progress-details' },
+        h('span', { class: 'week-overview-percent' }),
+        h('span', { class: 'week-overview-remaining' }))),
+    h('dl', { class: 'week-overview-counts' },
+      count(worklogCount, 'worklog', 'worklogs'),
+      count(summary.issues.length, 'Jira issue', 'Jira issues')));
+  fillWeekOverview(overview, targets);
+  return overview;
+}
+
+/**
+ * Shows a week's targets in its overview (renderWeekOverview()): the weekly target, the schedule,
+ * and the progress bar, or only the total (in the week total's green, or grey when nothing is
+ * logged) without targets. A week still to come has no schedule ("Upcoming week"), and a week
+ * without a target (only days off and public holidays) no bar either.
+ *
+ * @param {HTMLElement} overview
+ * @param {ReturnType<typeof import('../worklog/workingHours.js').evaluateWeek> | null | undefined} targets
+ */
+function fillWeekOverview(overview, targets) {
+  const part = (name) => overview.querySelector(`.week-overview-${name}`);
+  const show = (name, shown) => part(name).classList.toggle('hidden', !shown);
+  const progress = targets ? weekProgressState(targets) : { hasTarget: false, state: null };
+  setScheduleState(overview, progress.state);
+  overview.classList.toggle('has-schedule', Boolean(targets?.schedule));
+
+  const logged = part('logged-value');
+  const loggedSeconds = targets?.loggedSeconds ?? Number(logged.dataset.loggedSeconds);
+  logged.classList.toggle('is-time', !targets?.schedule && loggedSeconds > 0);
+  logged.classList.toggle('is-zero', !targets?.schedule && !(loggedSeconds > 0));
+
+  show('target', Boolean(targets));
+  show('schedule', Boolean(targets) && progress.hasTarget);
+  show('progress', Boolean(targets) && progress.hasTarget);
+  if (!targets) return;
+
+  const target = part('target-value');
+  target.textContent = progress.hasTarget ? formatTotal(targets.expectedSeconds) : 'No target';
+  target.classList.toggle('is-zero', !progress.hasTarget);
+  if (!progress.hasTarget) return;
+
+  fillTargetBar(part('track'), targets, true);
+  part('percent').textContent = `${targets.percent}% of target`;
+  part('remaining').textContent = `${formatTotal(Math.max(0, targets.expectedSeconds - targets.loggedSeconds))} remaining`;
+
+  const { schedule } = targets;
+  const scheduleValue = part('schedule-value');
+  const seconds = schedule ? Math.abs(schedule.differenceSeconds) : 0;
+  part('difference').textContent = !schedule || schedule.status === 'on' ? ''
+    : schedule.status === 'ahead' ? `+${formatTotal(seconds)}` : formatTotal(seconds);
+  part('difference').classList.toggle('hidden', !schedule || schedule.status === 'on');
+  part('standing').textContent = schedule ? SCHEDULE_STATUS_LABELS[schedule.status] : 'Upcoming week';
+  if (schedule) scheduleValue.title = scheduleExpectedNote(targets);
+  else scheduleValue.removeAttribute('title');
+}
+
+/**
+ * The Weekly Summary: the week's dates and its overview (renderWeekOverview(): its working hours,
+ * then its worklogs and distinct issues); its time by issue, as in the selected day's Summary; then each day's total, all seven, on one scale (the
  * week's longest day fills its bar). Everything comes from the week already loaded, grouped by day
  * as the Daily view groups it.
  *
@@ -1701,8 +1908,8 @@ const SHORT_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', mon
  * @param {string} baseUrl
  * @param {{ onLogWork?: (issue: object) => void, timer?: object }} [actions] - Each issue's timer
  *   controls and log work button (renderDaySummary())
- * @param {object | null} [targets] - The week's targets (evaluateWeek()): its balance below the
- *   totals; none without them
+ * @param {object | null} [targets] - The week's targets (evaluateWeek()): the overview's weekly
+ *   target, schedule, and progress; only the total without them
  * @returns {HTMLElement}
  */
 function renderWeeklySummary(week, baseUrl, actions, targets) {
@@ -1710,10 +1917,6 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
   const worklogs = days.flatMap((day) => day.worklogs || []);
   const summary = summarizeByIssue(worklogs);
   const range = days.length > 0 ? formatWeekSpan(days[0].date, days[days.length - 1].date) : '';
-
-  const stat = (label, value, className = '') => h('div', { class: 'week-summary-stat' },
-    h('dt', { class: 'stat-label' }, label),
-    h('dd', { class: `week-summary-stat-value ${className}`.trim() }, value));
 
   const daySeconds = days.map((day) => Math.max(0, Number(day.totalDurationSeconds) || 0));
   const longest = Math.max(0, ...daySeconds);
@@ -1730,11 +1933,7 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
 
   return h('section', { class: 'week-summary', 'aria-labelledby': 'weekSummaryTitle' },
     h('h3', { id: 'weekSummaryTitle', class: 'week-summary-title' }, `Week: ${range}`),
-    h('dl', { class: 'week-summary-stats' },
-      stat('Total time', formatTotal(summary.totalSeconds), summary.totalSeconds > 0 ? 'is-time' : 'is-zero'),
-      stat('Worklogs', String(worklogs.length)),
-      stat('Jira issues', String(summary.issues.length))),
-    renderWeekBalance(targets),
+    renderWeekOverview(summary, worklogs.length, targets),
     h('h4', { class: 'week-summary-heading' }, 'Time distribution'),
     renderDaySummary(summary, baseUrl, 'No time logged this week.', actions),
     h('h4', { class: 'week-summary-heading' }, 'Daily totals'),
@@ -1742,9 +1941,9 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
 }
 
 /**
- * Renders the week's views, Daily (the 7 weekday cards and the selected day's worklog panel) and
- * Weekly Summary, below the tabs that choose between them, then the My Work section into
- * `container`. Daily totals and weekly totals are never modified by changing the selection.
+ * Renders the week's views, Daily (the 7 weekday cards, the week's progress, and the selected day's
+ * worklog panel) and Weekly Summary, below the tabs that choose between them, then the My Work
+ * section into `container`. Daily totals and weekly totals are never modified by changing the selection.
  *
  * @param {HTMLElement} container
  * @param {{ weekDays: Array<object> }} week - Aggregated week from aggregateWorklogsByWeek()
@@ -1783,11 +1982,17 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  * @param {object} [options.timer] - The timer, as renderWorkingIssues()'s `timer`: each Weekly
  *   Summary issue gets My Work's timer controls; none without it (updateWeekSummaryTimer() updates them)
  * @param {object | null} [options.targets] - The week's targets and balance, from evaluateWeek()
- *   (src/worklog/workingHours.js): each card's color against its day's target, and the Weekly
- *   Summary's balance. Without them (the week isn't loaded), the cards are neutral and there's no
- *   balance. updateTargets() updates them in place.
+ *   (src/worklog/workingHours.js): each card's color against its day's target, the Daily view's
+ *   weekly progress, and the Weekly Summary's overview. Without them (the week isn't loaded, or
+ *   Working Hours & Targets is off), the cards are neutral and there's no progress, and the Weekly
+ *   Summary shows only its totals.
+ *   updateTargets() updates them in place.
  */
 export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, dayExpanded = false, onToggleDay, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets }) {
+  const shownProgress = container.querySelector('.week-progress');
+  const previousProgress = shownProgress && !shownProgress.classList.contains('hidden')
+    ? shownProgress.querySelector('.week-progress-fill')?.getAttribute('style') ?? null
+    : null;
   container.replaceChildren();
 
   const weekDays = week.weekDays || [];
@@ -1835,8 +2040,10 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
     strip.appendChild(dayCard);
   });
 
-  // The Daily view: the weekday cards, then the selected day's panel.
-  const dailyView = h('div', { id: 'dailyView', class: 'week-view-panel', role: 'tabpanel', 'aria-labelledby': 'viewTab-daily' }, strip);
+  // The Daily view: the weekday cards, the week's progress (hidden without targets), then the
+  // selected day's panel.
+  const dailyView = h('div', { id: 'dailyView', class: 'week-view-panel', role: 'tabpanel', 'aria-labelledby': 'viewTab-daily' },
+    strip, renderWeekProgress(targets));
 
   // 2. Selected-day worklogs panel
   const panel = document.createElement('section');
@@ -1945,6 +2152,7 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
     renderTabs(VIEWS, { daily: dailyView, weekly: weeklyView }, view, onSelectView, { className: 'view-tabs', idPrefix: 'viewTab', label: 'Week views' }),
     dailyView,
     weeklyView));
+  continueWeekProgress(container, previousProgress);
 
   // 3. My Work, below the selected day's worklogs: the user's issues in progress or with
   // work logged recently

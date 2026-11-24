@@ -53,7 +53,7 @@
  *   Settings also shows it as a time, derived from it, never stored), holidayDaysOff,
  *   colors: { below, met, overtime } }, `enabled` being the Enable Working Hours & Targets switch,
  *   which keeps the rest when off, and `colors` the Status Colors (STATUS_COLORS IDs; each missing
- *   or unknown one reads as its default: amber, green, purple).
+ *   or unknown one reads as its default: amber, blue, green).
  *   Saved on its own, by saveWorkingHours(). Missing (saved before it existed): on, Monday to
  *   Friday, 8 hours a day, overtime past 30%; `enabled` missing reads as on.
  */

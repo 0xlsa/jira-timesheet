@@ -30,7 +30,7 @@
  * typed or changed. Then Status Colors: for each of below target, target reached,
  * and overtime, a preview (its color and name only) and the colors to choose from (STATUS_COLORS,
  * as radio buttons, so the arrow keys move between them). Choosing one applies it at once; Reset to
- * defaults brings back amber, green, and purple, and nothing else. The colors themselves are set
+ * defaults brings back amber, blue, and green, and nothing else. The colors themselves are set
  * on the page by applyStatusColors(). The public holidays choice shows only while Public
  * Holidays is on.
  *
