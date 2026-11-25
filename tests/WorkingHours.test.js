@@ -621,6 +621,7 @@ describe('Working Hours & Targets - Weekly Summary overview', () => {
       logged: part('logged-value').textContent,
       loggedClass: part('logged-value').className,
       target: shown('target') ? part('target-value').textContent : null,
+      remaining: shown('remaining-time') ? part('remaining-time-value').textContent : null,
       schedule: shown('schedule') ? [shown('difference') ? part('difference').textContent : null, part('standing').textContent] : null,
       expected: part('schedule-value').title,
       progress: shown('progress') ? [part('percent').textContent, part('remaining').textContent, part('fill').getAttribute('style')] : null,
@@ -628,16 +629,25 @@ describe('Working Hours & Targets - Weekly Summary overview', () => {
     };
   };
 
-  it('puts the hours first: total and target, the schedule, the bar, then the counts', () => {
+  it('puts the hours first: total, target, and remaining, the schedule, the bar, then the counts', () => {
     const week = weekWith(THIS_MONDAY, [8, hm(6, 40), 0, 0, 0, 0, 0]);
     const container = render(week, evaluate(week, FOUR_DAY_FIVE, { todayKey: TUESDAY }));
     const summary = container.querySelector('.week-summary');
-    assert.deepEqual(summary.children.map((el) => el.className.split(' ')[0]).slice(0, 3), ['week-summary-title', 'week-overview', 'week-summary-heading']);
+    // The dates above the block; in it, the hours, the bar, and the counts; Time distribution and
+    // Daily totals after it.
+    assert.deepEqual(summary.children.map((el) => el.className.split(' ')[0]).slice(0, 4), ['week-summary-title', 'week-overview', 'week-summary-heading', 'day-summary']);
+    assert.equal(summary.querySelector('#weekSummaryTitle').textContent, 'Week 48 \u00b7 23\u201329 November 2026');
+    assert.equal(summary.getAttribute('aria-labelledby'), 'weekSummaryTitle');
     const shown = overviewOf(container);
     assert.deepEqual(shown.overview.children.map((el) => el.className), ['week-overview-metrics', 'week-overview-progress', 'week-overview-counts']);
-    assert.deepEqual(shown.overview.querySelectorAll('.week-overview-metric').map((el) => el.querySelector('dt').textContent), ['Total logged', 'Weekly target', 'Schedule']);
+    assert.deepEqual(shown.overview.querySelectorAll('.week-overview-metric').map((el) => el.querySelector('dt').textContent), ['Total logged', 'Weekly target', 'Remaining', 'Schedule']);
+    // The schedule's label is for assistive technology only: no visible "Schedule" above it.
+    assert.deepEqual(shown.overview.querySelectorAll('.week-overview-metric').map((el) => el.querySelector('dt').className), ['stat-label', 'stat-label', 'stat-label', 'sr-only']);
     assert.equal(shown.logged, '14h 40m');
     assert.equal(shown.target, '32h 00m');
+    assert.equal(shown.remaining, '17h 20m');
+    // A primary metric like the other two: the same value style.
+    assert.match(shown.part('remaining-time-value').className, /\bweek-overview-value\b/);
     // Against the targets up to today (12h 48m), never the whole week's 32h.
     assert.deepEqual(shown.schedule, ['+1h 52m', 'Extra time']);
     assert.equal(shown.expected, 'Expected so far: 12h 48m');
@@ -673,6 +683,9 @@ describe('Working Hours & Targets - Weekly Summary overview', () => {
     assert.deepEqual(shownPast.schedule, ['+8h 00m', 'Extra time']);
     assert.equal(shownPast.expected, 'Expected for the week: 32h 00m');
     assert.deepEqual(shownPast.progress, ['125% of target', '0h 00m remaining', 'width: 100.0%']);
+    assert.equal(shownPast.remaining, '0h 00m', 'never negative once passed');
+    const reached = weekWith(PAST_MONDAY, [8, 8, 8, 8, 0, 0, 0]);
+    assert.equal(overviewOf(render(reached, evaluate(reached, FOUR_DAY_FIVE))).remaining, '0h 00m', 'exactly reached');
   });
 
   it('has no schedule for a week still to come, and no bar without a target', () => {
@@ -682,11 +695,13 @@ describe('Working Hours & Targets - Weekly Summary overview', () => {
     assert.deepEqual(shownFuture.schedule, [null, 'Upcoming week']);
     assert.equal(shownFuture.expected, '');
     assert.deepEqual(shownFuture.progress, ['0% of target', '40h 00m remaining', 'width: 0.0%']);
+    assert.equal(shownFuture.remaining, '40h 00m');
     assert.match(shownFuture.loggedClass, /is-zero/);
 
     const none = weekWith(PAST_MONDAY, [2, 0, 0, 0, 0, 0, 0]);
     const shownNone = overviewOf(render(none, evaluate(none, schedule([0, 0, 0, 0, 0, 0, 0]))));
     assert.equal(shownNone.target, 'No target');
+    assert.equal(shownNone.remaining, null, 'nothing to remain without a target');
     assert.equal(shownNone.schedule, null);
     assert.equal(shownNone.progress, null);
     assert.doesNotMatch(shownNone.overview.textContent, /NaN|Infinity|null|undefined/);
@@ -696,7 +711,7 @@ describe('Working Hours & Targets - Weekly Summary overview', () => {
     const week = weekWith(THIS_MONDAY, [8, 4, 0, 0, 0, 0, 0]);
     const container = render(week, null);
     const before = overviewOf(container);
-    assert.deepEqual([before.target, before.schedule, before.progress], [null, null, null]);
+    assert.deepEqual([before.target, before.remaining, before.schedule, before.progress], [null, null, null, null]);
     assert.match(before.loggedClass, /is-time/, 'the week total\'s green, as before');
     assert.deepEqual(before.state, []);
 
@@ -704,18 +719,37 @@ describe('Working Hours & Targets - Weekly Summary overview', () => {
     const after = overviewOf(container);
     assert.ok(after.overview === before.overview, 'the same overview');
     assert.equal(after.target, '40h 00m');
+    assert.equal(after.remaining, '28h 00m');
     assert.deepEqual(after.schedule, ['4h 00m', 'Behind schedule']);
     assert.doesNotMatch(after.loggedClass, /is-time/);
 
     updateTargets(container, week, null);
     assert.deepEqual(overviewOf(container).state, []);
     assert.equal(overviewOf(container).target, null);
+    assert.equal(overviewOf(container).remaining, null);
     assert.match(overviewOf(container).loggedClass, /is-time/);
+  });
+
+  it('is one lightweight block: a thin border, the inner containers\' radius, no background or shadow', () => {
+    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+    const rule = [...css.matchAll(/\n\.week-overview \{([^}]*)\}/g)].map((m) => m[1]).join('\n');
+    assert.match(rule, /padding: 16px 18px;/);
+    assert.doesNotMatch(rule, /background/);
+    assert.match(rule, /border: 1px solid var\(--border-color\);/);
+    assert.match(rule, /border-radius: var\(--radius-md\);/);
+    assert.doesNotMatch(rule, /shadow/);
+    // Only the overview: no card per metric.
+    assert.doesNotMatch(css, /\.week-overview-metric \{[^}]*(border|background|shadow)/);
+    // The bar's track as everywhere else: no surface of the block's to stand out from.
+    assert.doesNotMatch(css, /\.week-overview \.week-overview-track \{/);
   });
 
   it('takes its colors from the shared schedule colors, as the weekly progress does', () => {
     const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
     assert.match(css, /\.week-overview\.has-schedule \.week-overview-logged-value \{\s*color: var\(--schedule-color\);/);
+    // Remaining in the secondary grey, after (and as specific as) the totals' own color.
+    assert.match(css, /\n\.week-overview-remaining-time-value \{\s*color: var\(--text-subtle\);/);
+    assert.ok(css.indexOf('\n.week-overview-remaining-time-value {') > css.indexOf('\n.week-overview-value {'));
     assert.match(css, /\.week-overview-schedule-value \{[^}]*color: var\(--schedule-color\);/);
     assert.match(css, /\.week-progress-fill,\s*\.week-overview-fill \{[^}]*background-color: var\(--schedule-color\);/);
     const rules = css.slice(css.indexOf('.week-overview {\n  display: flex;'), css.indexOf('.week-summary-heading {'));

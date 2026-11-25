@@ -120,7 +120,7 @@ describe('Week views - Daily and Weekly Summary', () => {
 
   it('shows the week\'s dates, total time, worklogs, and distinct issues, from that week only', () => {
     const page = createPage();
-    assert.equal(page.weekly().querySelector('.week-summary-title').textContent, 'Week: 26 October – 1 November 2026');
+    assert.equal(page.weekly().querySelector('.week-summary-title').textContent, 'Week 44 \u00b7 26 October – 1 November 2026');
     assert.deepEqual(page.stats(), [['Total logged', '9h 30m'], ['worklogs', '7'], ['Jira issues', '4']]);
     assert.ok(page.weekly().querySelector('.week-overview-logged-value').classList.contains('is-time'));
   });
@@ -171,7 +171,7 @@ describe('Week views - Daily and Weekly Summary', () => {
     page.viewTab('weekly').click();
     page.goToWeek(NEXT_MONDAY);
     assert.ok(shown(page.weekly()));
-    assert.equal(page.weekly().querySelector('.week-summary-title').textContent, 'Week: 2–8 November 2026');
+    assert.equal(page.weekly().querySelector('.week-summary-title').textContent, 'Week 45 \u00b7 2–8 November 2026');
     assert.deepEqual(page.stats(), [['Total logged', '5h 00m'], ['worklog', '1'], ['Jira issue', '1']]);
     assert.deepEqual(page.rows(), [['EKB-1', '5h 00m', '100%']]);
     // Daily shows the same week.

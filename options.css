@@ -1527,8 +1527,9 @@ body {
   letter-spacing: -0.2px;
 }
 
-/* The Weekly Summary's overview (renderWeekOverview()), in the week's card with no card of its own:
-   Total logged and Weekly target side by side, the schedule on the right (under them on a narrow
+/* The Weekly Summary's overview (renderWeekOverview()): one lightweight block in the week's card,
+   below the week's dates, set apart by a thin border alone (the inner containers' radius, no
+   background or shadow): Total logged, Weekly target, and Remaining side by side, the schedule on the right (under them on a narrow
    window), the bar with the share of the target and what remains, then the worklogs and issues
    in a quiet row. Total logged and the schedule take the week's status color (--schedule-color,
    above); without targets, the total is the week total's green, or grey when nothing is logged. */
@@ -1536,8 +1537,12 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
   font-variant-numeric: tabular-nums;
 }
+
 
 .week-overview-metrics {
   display: flex;
@@ -1575,6 +1580,11 @@ body {
 
 .week-overview-value.is-zero {
   color: var(--text-muted);
+}
+
+/* Remaining: the same size as the other totals, in the secondary grey, so it follows them quietly. */
+.week-overview-remaining-time-value {
+  color: var(--text-subtle);
 }
 
 .week-overview-schedule {
@@ -1663,6 +1673,10 @@ body {
 }
 
 @media (max-width: 640px) {
+  .week-overview {
+    padding: 14px;
+  }
+
   .week-overview-metrics {
     column-gap: 28px;
   }

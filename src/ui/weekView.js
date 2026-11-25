@@ -6,7 +6,7 @@
 import { h, svg, fragment } from './dom.js';
 import { isEditableWorklog } from '../worklog/worklogEdit.js';
 import { summarizeByIssue } from '../worklog/timeDistribution.js';
-import { formatDuration } from '../worklog/worklogUtils.js';
+import { formatDuration, getIsoWeek } from '../worklog/worklogUtils.js';
 import { elapsedSeconds, isSameIssue, isPaused } from '../timer/timeTrackingStore.js';
 import { formatPendingTotal, pendingTabTotals, renderPendingWorklogs, siteBaseUrl } from './pendingWorklogs.js';
 import { renderSavedIndicator, savedRowAttributes } from './savedHighlight.js';
@@ -1359,6 +1359,12 @@ const formatTotal = (seconds) => formatDuration(seconds, { padZeroMinutes: true,
 const formatCompact = (seconds) => formatDuration(seconds, { zeroLabel: '0h' });
 
 /**
+ * What's left to log of a week's target, in seconds: never less than 0, once it's reached or passed.
+ * @param {{ differenceSeconds: number }} targets - evaluateWeek()'s logged time minus the week's target
+ */
+const remainingSeconds = (targets) => Math.max(0, -targets.differenceSeconds);
+
+/**
  * What a day's card says about its target: "3h 00m of 4h 00m · Below target", "Public holiday · No
  * target", "Non-working day".
  * @param {{ status: string, loggedSeconds: number, targetSeconds: number, holidayOff: boolean }} target
@@ -1549,10 +1555,9 @@ function fillWeekProgress(progress, targets) {
   fillTargetBar(progress.querySelector('.week-progress-track'), targets, hasTarget);
 
   progress.querySelector('.week-progress-logged').textContent = `${formatTotal(loggedSeconds)} logged`;
-  // The week's target, and what's left to log of it: never less than 0h, once it's reached.
-  const remainingSeconds = Math.max(0, -targets.differenceSeconds);
+  // What's left to log of the week's target, then the target.
   progress.querySelector('.week-progress-target').textContent = hasTarget
-    ? `${formatCompact(remainingSeconds)} remaining \u00b7 ${formatCompact(expectedSeconds)} target`
+    ? `${formatCompact(remainingSeconds(targets))} remaining \u00b7 ${formatCompact(expectedSeconds)} target`
     : '';
 
   const difference = progress.querySelector('.week-progress-difference');
@@ -1807,8 +1812,10 @@ const WEEKDAY_FORMAT = new Intl.DateTimeFormat('en-GB', { weekday: 'short' });
 const SHORT_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 
 /**
- * The Weekly Summary's overview, below its dates: the week's working hours first, then its counts.
- * - Total logged and Weekly target side by side, and on the right, the schedule: what's logged
+ * The Weekly Summary's overview, one block (options.css) below the week's dates: its working hours,
+ * then its counts.
+ * - Total logged, Weekly target, and Remaining (what's left to log of it, never less than 0h 00m)
+ *   side by side, and on the right, the schedule: what's logged
  *   against what's expected so far (evaluateWeek(): the days over, and today as far as it's
  *   logged; the whole week once it's over), "+2h 52m Extra
  *   time", "2h 52m Behind schedule", or "On target". Total logged and the schedule take the week's
@@ -1827,6 +1834,10 @@ const SHORT_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', mon
 function renderWeekOverview(summary, worklogCount, targets) {
   const metric = (className, label, ...value) => h('div', { class: `week-overview-metric ${className}` },
     h('dt', { class: 'stat-label' }, label), ...value);
+  // The schedule needs no visible label ("+2h 52m Extra time" says what it is); it keeps one for
+  // assistive technology, which reads each value with its label.
+  const unlabeled = (className, label, ...value) => h('div', { class: `week-overview-metric ${className}` },
+    h('dt', { class: 'sr-only' }, label), ...value);
   const count = (value, one, many) => h('div', { class: 'week-overview-count' },
     h('dt', {}, value === 1 ? one : many),
     h('dd', {}, String(value)));
@@ -1835,7 +1846,8 @@ function renderWeekOverview(summary, worklogCount, targets) {
       metric('week-overview-logged', 'Total logged',
         h('dd', { class: 'week-overview-value week-overview-logged-value', 'data-logged-seconds': String(summary.totalSeconds) }, formatTotal(summary.totalSeconds))),
       metric('week-overview-target', 'Weekly target', h('dd', { class: 'week-overview-value week-overview-target-value' })),
-      metric('week-overview-schedule', 'Schedule',
+      metric('week-overview-remaining-time', 'Remaining', h('dd', { class: 'week-overview-value week-overview-remaining-time-value' })),
+      unlabeled('week-overview-schedule', 'Schedule',
         h('dd', { class: 'week-overview-schedule-value' },
           h('span', { class: 'week-overview-difference' }),
           h('span', { class: 'week-overview-standing' })))),
@@ -1874,6 +1886,7 @@ function fillWeekOverview(overview, targets) {
   logged.classList.toggle('is-zero', !targets?.schedule && !(loggedSeconds > 0));
 
   show('target', Boolean(targets));
+  show('remaining-time', Boolean(targets) && progress.hasTarget);
   show('schedule', Boolean(targets) && progress.hasTarget);
   show('progress', Boolean(targets) && progress.hasTarget);
   if (!targets) return;
@@ -1885,7 +1898,8 @@ function fillWeekOverview(overview, targets) {
 
   fillTargetBar(part('track'), targets, true);
   part('percent').textContent = `${targets.percent}% of target`;
-  part('remaining').textContent = `${formatTotal(Math.max(0, targets.expectedSeconds - targets.loggedSeconds))} remaining`;
+  part('remaining-time-value').textContent = formatTotal(remainingSeconds(targets));
+  part('remaining').textContent = `${formatTotal(remainingSeconds(targets))} remaining`;
 
   const { schedule } = targets;
   const scheduleValue = part('schedule-value');
@@ -1917,6 +1931,8 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
   const worklogs = days.flatMap((day) => day.worklogs || []);
   const summary = summarizeByIssue(worklogs);
   const range = days.length > 0 ? formatWeekSpan(days[0].date, days[days.length - 1].date) : '';
+  // The week shown, by its ISO 8601 number: "Week 48 · 23–29 November 2026".
+  const heading = days.length > 0 ? `Week ${getIsoWeek(days[0].date).week} \u00b7 ${range}` : 'Week';
 
   const daySeconds = days.map((day) => Math.max(0, Number(day.totalDurationSeconds) || 0));
   const longest = Math.max(0, ...daySeconds);
@@ -1932,7 +1948,7 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
   }));
 
   return h('section', { class: 'week-summary', 'aria-labelledby': 'weekSummaryTitle' },
-    h('h3', { id: 'weekSummaryTitle', class: 'week-summary-title' }, `Week: ${range}`),
+    h('h3', { id: 'weekSummaryTitle', class: 'week-summary-title' }, heading),
     renderWeekOverview(summary, worklogs.length, targets),
     h('h4', { class: 'week-summary-heading' }, 'Time distribution'),
     renderDaySummary(summary, baseUrl, 'No time logged this week.', actions),

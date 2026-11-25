@@ -35,6 +35,26 @@ export function getMondayOfWeek(referenceDate = new Date()) {
 }
 
 /**
+ * The ISO 8601 week of a date: its number (1 to 53) and its week-year, which can differ from the
+ * calendar year near New Year. A week belongs to the year of its Thursday, so week 1 is the week
+ * with 4 January in it: Monday 29 December 2025 starts week 1 of 2026, and Friday 1 January 2027 is
+ * in week 53 of 2026. Counted in calendar days, so a daylight-saving change never shifts it.
+ *
+ * @param {Date | string | number} date - Any day of the week
+ * @returns {{ week: number, year: number }}
+ */
+export function getIsoWeek(date) {
+  const monday = getMondayOfWeek(date);
+  const thursday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 3);
+  const year = thursday.getFullYear();
+  const firstMonday = getMondayOfWeek(new Date(year, 0, 4));
+  // Whole days between the two Mondays (UTC, so a daylight-saving hour doesn't count).
+  const days = (Date.UTC(monday.getFullYear(), monday.getMonth(), monday.getDate()) -
+    Date.UTC(firstMonday.getFullYear(), firstMonday.getMonth(), firstMonday.getDate())) / 86400000;
+  return { week: days / 7 + 1, year };
+}
+
+/**
  * Formats a Date object into 'YYYY-MM-DD' using local timezone.
  *
  * @param {Date} date

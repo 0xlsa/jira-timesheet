@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getMondayOfWeek,
+  getIsoWeek,
   getLocalDateKey,
   getWeekDays,
   formatWeekRange,
@@ -304,5 +305,64 @@ describe('WorklogUtils - formatWorklogDate', () => {
   it('returns an empty string for an invalid date', () => {
     assert.equal(formatWorklogDate(new Date('not a date')), '');
     assert.equal(formatWorklogDate(undefined), '');
+  });
+});
+
+describe('WorklogUtils - ISO 8601 week numbers', () => {
+  const week = (y, m, d) => getIsoWeek(new Date(y, m - 1, d));
+
+  it('numbers a week as ISO 8601 does, for any of its days', () => {
+    assert.deepEqual(week(2026, 11, 23), { week: 48, year: 2026 });
+    assert.deepEqual(week(2026, 11, 29), { week: 48, year: 2026 }, 'its Sunday too');
+    assert.deepEqual(week(2026, 10, 26), { week: 44, year: 2026 });
+    assert.deepEqual(week(2026, 11, 2), { week: 45, year: 2026 });
+  });
+
+  it('puts a week in the ISO year of its Thursday, around New Year', () => {
+    assert.deepEqual(week(2025, 12, 28), { week: 52, year: 2025 });
+    assert.deepEqual(week(2025, 12, 29), { week: 1, year: 2026 }, 'December, but week 1 of next year');
+    assert.deepEqual(week(2026, 1, 1), { week: 1, year: 2026 });
+    assert.deepEqual(week(2026, 12, 28), { week: 53, year: 2026 }, '2026 has 53 weeks');
+    assert.deepEqual(week(2027, 1, 1), { week: 53, year: 2026 }, 'January, but week 53 of last year');
+    assert.deepEqual(week(2027, 1, 3), { week: 53, year: 2026 });
+    assert.deepEqual(week(2027, 1, 4), { week: 1, year: 2027 });
+    assert.deepEqual(week(2020, 12, 31), { week: 53, year: 2020 });
+    assert.deepEqual(week(2021, 1, 3), { week: 53, year: 2020 });
+    assert.deepEqual(week(2021, 1, 4), { week: 1, year: 2021 });
+    assert.deepEqual(week(2024, 12, 30), { week: 1, year: 2025 });
+    assert.deepEqual(week(2019, 12, 30), { week: 1, year: 2020 });
+  });
+
+  it('agrees with the reference algorithm for every day from 2015 to 2035', () => {
+    // The usual UTC computation: the Thursday of the date's week, counted from 1 January.
+    const reference = (y, m, d) => {
+      const date = new Date(Date.UTC(y, m, d));
+      const day = date.getUTCDay() || 7;
+      date.setUTCDate(date.getUTCDate() + 4 - day);
+      const start = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+      return { week: Math.ceil(((date - start) / 86400000 + 1) / 7), year: date.getUTCFullYear() };
+    };
+    for (let day = new Date(2015, 0, 1); day.getFullYear() <= 2035; day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)) {
+      const expected = reference(day.getFullYear(), day.getMonth(), day.getDate());
+      assert.deepEqual(getIsoWeek(day), expected, day.toDateString());
+    }
+  });
+
+  it('is never shifted by a daylight-saving change, in any time zone', () => {
+    const zone = process.env.TZ;
+    try {
+      for (const tz of ['Europe/Berlin', 'America/Sao_Paulo', 'America/New_York', 'Australia/Sydney', 'Pacific/Auckland']) {
+        process.env.TZ = tz;
+        assert.deepEqual(week(2026, 3, 29), { week: 13, year: 2026 }, `${tz}: Europe's March change`);
+        assert.deepEqual(week(2026, 3, 30), { week: 14, year: 2026 }, tz);
+        assert.deepEqual(week(2026, 10, 25), { week: 43, year: 2026 }, `${tz}: Europe's October change`);
+        assert.deepEqual(week(2026, 10, 26), { week: 44, year: 2026 }, tz);
+        assert.deepEqual(week(2026, 11, 1), { week: 44, year: 2026 }, `${tz}: America's November change`);
+        assert.deepEqual(week(2026, 4, 5), { week: 14, year: 2026 }, `${tz}: Australia's April change`);
+      }
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
   });
 });
