@@ -24,11 +24,15 @@
  * - The week's expected hours are the sum of its days' targets; its difference is logged minus
  *   expected, and its share the logged hours as a whole percentage of expected. Each week stands
  *   alone: nothing carries over to the next. The daily overtime threshold plays no part in it.
- * - The week's schedule (its weekly progress) compares everything logged in the week with the
- *   targets of its days up to and including today: the whole week once it's over. Days still to
- *   come and days without a target expect nothing. Within SCHEDULE_TOLERANCE_SECONDS either way,
- *   it's on target; further below, behind schedule; further above, extra time. A week still to
- *   come, or one without any target, has no schedule. It never changes a day's status.
+ * - The week's schedule (its weekly progress) compares everything logged in the week with what's
+ *   expected of it so far: the full targets of the days already over, and today's only as far as
+ *   it's logged (up to its target). The schedule knows how many hours each day has, not when they
+ *   start or end, so today, like its card, is in progress: time not logged yet is never a
+ *   shortfall, and time logged past its target is extra. Days still to come and days without a
+ *   target expect nothing; once the week is over, all of it. Within SCHEDULE_TOLERANCE_SECONDS
+ *   either way, it's on target; further below, behind schedule; further above, extra time. A
+ *   week still to come, or one without any target, has no schedule. It never changes a day's
+ *   status.
  */
 
 // Weekdays, Monday first (ISO 8601, as the timesheet's weeks), as stored.
@@ -341,9 +345,10 @@ export function isHolidayOff(indicator, holidayDaysOff) {
  *   percent: number | null,
  *   timing: 'past' | 'current' | 'future',
  *   schedule: { expectedSeconds: number, differenceSeconds: number, status: 'behind' | 'on' | 'ahead' } | null
- * }} `percent` is null without expected hours. `schedule` is the week's logged time against the
- *   targets of its days up to today (the whole week once it's over); null for a week still to come,
- *   or without expected hours.
+ * }} `percent` is null without expected hours. `schedule` is the week's logged time against
+ *   what's expected so far: the targets of the days already over, plus today's as far as it's
+ *   logged (the whole week once it's over); null for a week still to come, or without expected
+ *   hours.
  */
 export function evaluateWeek(weekDays, hours, { todayKey, holidays = new Map(), holidayDaysOff = HOLIDAYS_ALL }) {
   const days = new Map();
@@ -369,7 +374,9 @@ export function evaluateWeek(weekDays, hours, { todayKey, holidays = new Map(), 
     });
     loggedSeconds += logged;
     expectedSeconds += targetSeconds;
-    if (timing !== 'future') expectedSoFarSeconds += targetSeconds;
+    // Days over: their whole target. Today: as far as it's logged, up to its target (in progress).
+    if (timing === 'past') expectedSoFarSeconds += targetSeconds;
+    else if (timing === 'today') expectedSoFarSeconds += Math.min(targetSeconds, logged);
   }
   const keys = weekDays.map((day) => day.dateKey);
   const timing = keys.length && keys[keys.length - 1] < todayKey ? 'past' : keys.length && keys[0] > todayKey ? 'future' : 'current';

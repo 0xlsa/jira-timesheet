@@ -1490,12 +1490,12 @@ function fillTargetBar(track, { loggedSeconds, expectedSeconds, percent }, hasTa
 }
 
 /**
- * What a week's schedule compares with, for a tooltip: "Expected by today: 12h 48m", or "Expected
- * for the week: 32h 00m" once it's over.
+ * What a week's schedule compares with, for a tooltip: "Expected so far: 12h 48m" (the days over,
+ * and today as far as it's logged), or "Expected for the week: 32h 00m" once it's over.
  * @param {ReturnType<typeof import('../worklog/workingHours.js').evaluateWeek>} targets - With a schedule
  */
 function scheduleExpectedNote({ schedule, timing }) {
-  return `${timing === 'past' ? 'Expected for the week' : 'Expected by today'}: ${formatTotal(schedule.expectedSeconds)}`;
+  return `${timing === 'past' ? 'Expected for the week' : 'Expected so far'}: ${formatTotal(schedule.expectedSeconds)}`;
 }
 
 /**
@@ -1531,8 +1531,8 @@ function renderWeekProgress(targets) {
  * Shows a week's progress (renderWeekProgress()), or hides it without targets.
  * - The bar: what's logged as a share of the week's target, never past full; its tooltip and
  *   spoken value give the real percentage, over 100% too.
- * - The status and difference: what's logged against the targets of the days up to today (the
- *   whole week once it's over): "+2h 52m extra time", "−2h 52m behind schedule", or just "On
+ * - The status and difference: what's logged against what's expected so far (the days over, and
+ *   today as far as it's logged; the whole week once it's over): "+2h 52m extra time", "−2h 52m behind schedule", or just "On
  *   target" (within the tolerance, the difference is negligible). A week still to come says so
  *   instead, and a week without a target (only days off and public holidays) shows what's logged,
  *   with no target or schedule.
@@ -1810,7 +1810,8 @@ const SHORT_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', mon
 /**
  * The Weekly Summary's overview, below its dates: the week's working hours first, then its counts.
  * - Total logged and Weekly target side by side, and on the right, the schedule: what's logged
- *   against the targets of the days up to today (the whole week once it's over), "+2h 52m Extra
+ *   against what's expected so far (evaluateWeek(): the days over, and today as far as it's
+ *   logged; the whole week once it's over), "+2h 52m Extra
  *   time", "2h 52m Behind schedule", or "On target". Total logged and the schedule take the week's
  *   status color, as the Daily view's weekly progress does.
  * - A bar of what's logged against the weekly target, never past full, with the share of the
