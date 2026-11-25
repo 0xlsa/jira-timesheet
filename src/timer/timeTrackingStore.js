@@ -18,10 +18,11 @@
  * - running: null, or { id, site, issueId, issueKey, issueSummary, startedAt, accumulatedMs, resumedAt, comment? }
  *   `startedAt` is the session's start (the worklog's start in Jira); `accumulatedMs` the active time
  *   banked by pauses, and by the duration already entered when a timer starts from the Log work
- *   form (see start()); `resumedAt` when the current active stretch began (its start, for a timer
+ *   form (see start()) or the duration of the Pending worklog it continues (see startFromPending());
+ *   `resumedAt` when the current active stretch began (its start, for a timer
  *   started from the form with no duration), or null while paused.
- *   `comment` is the work description the timer started with (from the Log work form), absent
- *   without one; its pending worklog keeps it.
+ *   `comment` is the work description the timer started with (from the Log work form, or the
+ *   Pending worklog it continues), absent without one; its pending worklog keeps it.
  * - pending: [{ id, site, issueId, issueKey, issueSummary, startedAt, stoppedAt, timeSpentSeconds, comment,
  *   classification?, submission? }] `submission` is set while a submission to Jira runs or after one didn't
  *   succeed: { state: 'submitting' | 'failed' | 'uncertain', at, message? } (see submissionStatus()).
@@ -524,6 +525,65 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
           state: { ...state, running, pending: stopped ? [...state.pending, stopped] : state.pending },
           running,
           stopped
+        };
+      });
+    },
+
+    /**
+     * Continues a Pending worklog as the running timer (its row's Play button), in one write: the
+     * worklog leaves the Worklog Queue and becomes the timer, so it's never in both. The timer keeps
+     * its issue, start (the worklog's date and time in Jira), and comment, and its duration is banked
+     * as active time, counting on from now, as a timer started from the Log work form with a
+     * duration. Stopping it puts the worklog back under Pending with all of that and the time added,
+     * to edit, submit, or leave there; nothing goes to Jira.
+     *
+     * A timer running or paused stops first and becomes a pending worklog, as start() does. Refused
+     * for a worklog that isn't under Pending (On Hold or a custom group), that's being submitted or
+     * that Jira may already have, that was tracked on another Jira site, or that starts later than
+     * now (there's no time to count yet). A failed submission is forgotten, as after an edit: it
+     * created nothing in Jira, and the duration it was for is changing.
+     *
+     * @param {string} id
+     * @param {{ site: string }} options - The connected Jira site's ID
+     * @returns {Promise<{ state: object, running: object, stopped: object | null, resumed: object }>}
+     *   `resumed` is the pending worklog the timer continues; `stopped` the one the timer it replaced left
+     * @throws {TimeTrackingError} PENDING_NOT_FOUND, SUBMISSION_IN_PROGRESS, SUBMISSION_UNCERTAIN,
+     *   INVALID_CLASSIFICATION, OTHER_SITE, or INVALID_TIMER_START
+     */
+    startFromPending(id, { site } = {}) {
+      return transition((state) => {
+        const resumed = state.pending.find((entry) => entry.id === id);
+        if (!resumed) throw pendingNotFound();
+        const at = now();
+        refuseWhileSubmitted(resumed, at);
+        if (classificationOf(resumed) !== DEFAULT_CLASSIFICATION) {
+          throw new TimeTrackingError(
+            `${resumed.issueKey}'s worklog isn't under Pending, so its timer can't start. Move it to Pending first.`,
+            'INVALID_CLASSIFICATION');
+        }
+        if (resumed.site !== site) {
+          throw new TimeTrackingError(
+            `This worklog was tracked on ${siteHost(resumed.site)}, not the Jira site you're connected to, so it can't be timed here.`,
+            'OTHER_SITE');
+        }
+        if (resumed.startedAt > at) {
+          throw new TimeTrackingError(
+            `${resumed.issueKey}'s worklog starts later than now, so its timer can't start yet. Edit its start first.`,
+            'INVALID_TIMER_START');
+        }
+        const stopped = state.running ? toStoppedSession(state.running, at) : null;
+        const { site: entrySite, issueId, issueKey, issueSummary, startedAt, timeSpentSeconds, comment } = resumed;
+        const running = {
+          id: newId(), site: entrySite, issueId, issueKey, issueSummary, startedAt,
+          accumulatedMs: timeSpentSeconds * 1000, resumedAt: at
+        };
+        if (comment !== '') running.comment = comment;
+        const pending = state.pending.filter((entry) => entry.id !== id);
+        return {
+          state: { ...state, running, pending: stopped ? [...pending, stopped] : pending },
+          running,
+          stopped,
+          resumed
         };
       });
     },

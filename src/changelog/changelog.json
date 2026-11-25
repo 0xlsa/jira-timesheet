@@ -23,6 +23,10 @@
             "highlight": false
           },
           {
+            "text": "A worklog under Pending in the Worklog Queue has a play button that starts the timer from it. The timer keeps the worklog's issue, date and start time, and comment, and counts on from its duration. While it runs, the worklog is the timer rather than a row in the queue, so it's never listed twice. Stopping the timer puts it back under Pending with the time added, to edit, submit, or leave for later. A timer already running on another issue stops first and waits in the queue, as when you start one from Issues. Nothing goes to Jira until you submit it.",
+            "highlight": false
+          },
+          {
             "text": "Edit pending worklog has a Submit to Jira button beside Save. It sends the form's values, saved or not, and closes the panel once Jira has the worklog. If Jira refuses it, the panel stays open and says why.",
             "highlight": false
           },

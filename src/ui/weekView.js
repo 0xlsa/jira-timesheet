@@ -10,6 +10,7 @@ import { formatDuration } from '../worklog/worklogUtils.js';
 import { elapsedSeconds, isSameIssue, isPaused } from '../timer/timeTrackingStore.js';
 import { formatPendingTotal, pendingTabTotals, renderPendingWorklogs, siteBaseUrl } from './pendingWorklogs.js';
 import { renderSavedIndicator, savedRowAttributes } from './savedHighlight.js';
+import { renderTimerIcon } from './timerIcon.js';
 import { ALL_VIEW_ID, ALL_VIEW_NAME, dropPosition } from '../jira/customViews.js';
 import { tabAddButton, tabEditButton } from './tabBarButtons.js';
 import { countryFlag, indicatorCountries } from '../holidays/holidayIcons.js';
@@ -316,21 +317,8 @@ function runTimerAction(timer, action, issue) {
   else timer.onStart(issue);
 }
 
-/**
- * A timer button's icon: 'play' (start or resume), 'pause', or 'stop' (a square). For the Log work
- * panel, `true` is stop and `false` play. Shared by My Work and the Log work panel.
- * @param {'play' | 'pause' | 'stop' | boolean} kind
- * @returns {SVGElement}
- */
-export function renderTimerIcon(kind) {
-  if (kind === true || kind === 'stop') return buttonIcon(svg('rect', { x: '6', y: '6', width: '12', height: '12', rx: '1' }));
-  if (kind === 'pause') {
-    return buttonIcon(
-      svg('rect', { x: '6', y: '5', width: '4', height: '14', rx: '1' }),
-      svg('rect', { x: '14', y: '5', width: '4', height: '14', rx: '1' }));
-  }
-  return buttonIcon(svg('polygon', { points: '7 4 20 12 7 20 7 4' }));
-}
+// The timer buttons' icons (src/ui/timerIcon.js), also used by the Log work panel.
+export { renderTimerIcon };
 
 /**
  * Builds one row of the My Work list: issue key (a link to Jira), summary, status, the
@@ -476,6 +464,8 @@ function uniqueIssues(issues) {
  * @param {object} [options.pending.selection] - Selection mode (renderPendingWorklogs()'s `selection`)
  * @param {{ id: string, elapsedMs: number } | null} [options.pending.justSaved] - The pending worklog just
  *   saved (renderPendingWorklogs()'s `justSaved`)
+ * @param {object} [options.pending.timer] - The timer, for Pending's Start timer buttons
+ *   (renderPendingWorklogs()'s `timer`)
  * @param {{ active?: boolean, pending?: boolean }} [options.groupsExpanded] - Whether each group is
  *   expanded; each is unless `false`
  * @param {(group: 'active' | 'pending', expanded: boolean) => void} [options.onGroupToggle] - Called
@@ -619,10 +609,10 @@ export function renderWorkingIssues(section, { state, expanded, baseUrl = '', on
   if (focusKey) {
     const all = [...section.querySelectorAll('[data-focus-key]')];
     const target = all.find((el) => el.dataset.focusKey === focusKey) ||
-      // Stop leaves the issue's other timer button (now Start), in the same list; a submitted or
-      // discarded pending worklog leaves the Pending Worklogs group's header.
+      // Stop leaves the issue's other timer button (now Start), in the same list; a submitted,
+      // discarded, or timed (its Start timer) pending worklog leaves the Pending Worklogs group's header.
       (/^(view-row:)?timer-stop:/.test(focusKey) ? all.find((el) => el.dataset.focusKey === focusKey.replace('timer-stop:', 'timer:')) : null) ||
-      (/^(edit|discard|submit):/.test(focusKey) ? all.find((el) => el.dataset.focusKey === 'group:pending') : null) ||
+      (/^(edit|discard|submit|play):/.test(focusKey) ? all.find((el) => el.dataset.focusKey === 'group:pending') : null) ||
       // A worklog moved to another tab, the bulk bar gone with the selection, or a group's pencil
       // gone with its group: the selected classification tab.
       (/^(menu|select|pending-bulk|pending-select|pending-deselect|pending-group)/.test(focusKey)
@@ -1169,7 +1159,7 @@ function renderWorkingIssuesGroups(pending, activeCount, activeContent, { groups
         entries: pending.entries, site: pending.site, now: pending.now,
         onEdit: pending.onEdit, onDiscard: pending.onDiscard, onSubmit: pending.onSubmit,
         tab: pending.tab, onSelectTab: pending.onSelectTab, onMenu: pending.onMenu, selection: pending.selection,
-        groups: pending.groups, groupActions: pending.groupActions, justSaved: pending.justSaved
+        groups: pending.groups, groupActions: pending.groupActions, justSaved: pending.justSaved, timer: pending.timer
       }));
     // Pointer-only: keyboard users move the group from its header button.
     const handle = movable ? h('span', { class: 'working-issues-group-handle', title: GROUP_HANDLE_TITLE, 'aria-hidden': 'true' }, gripIcon()) : null;

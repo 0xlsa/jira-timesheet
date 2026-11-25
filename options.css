@@ -2317,6 +2317,7 @@ body {
 .worklog-log-btn,
 .worklog-edit-btn,
 .worklog-delete-btn,
+.pending-timer-btn,
 .pending-submit-btn,
 .pending-edit-btn,
 .pending-discard-btn,
@@ -2337,6 +2338,7 @@ body {
 .worklog-log-btn:hover,
 .worklog-edit-btn:hover,
 .worklog-delete-btn:hover,
+.pending-timer-btn:hover,
 .pending-submit-btn:hover,
 .pending-edit-btn:hover,
 .pending-discard-btn:hover,
@@ -2348,6 +2350,7 @@ body {
 .worklog-log-btn:focus-visible,
 .worklog-edit-btn:focus-visible,
 .worklog-delete-btn:focus-visible,
+.pending-timer-btn:focus-visible,
 .pending-submit-btn:focus-visible,
 .pending-edit-btn:focus-visible,
 .pending-discard-btn:focus-visible,
@@ -2359,6 +2362,7 @@ body {
 .worklog-log-btn .icon,
 .worklog-edit-btn .icon,
 .worklog-delete-btn .icon,
+.pending-timer-btn .icon,
 .pending-submit-btn .icon,
 .pending-edit-btn .icon,
 .pending-discard-btn .icon,
@@ -2378,7 +2382,19 @@ body {
   background-color: var(--primary-light);
 }
 
-/* Submit or Edit can't be used now; the tooltip says why (aria-disabled keeps it readable and focusable) */
+/* Start timer on a Pending row: the Issues rows' play icon in the row's compact style, primary blue
+   (as the Issues rows' Start), with their light-blue tint on hover */
+.pending-timer-btn {
+  color: var(--primary);
+}
+
+.pending-timer-btn:not([aria-disabled="true"]):hover {
+  color: var(--primary);
+  background-color: var(--primary-light);
+}
+
+/* Start timer, Submit, or Edit can't be used now; the tooltip says why (aria-disabled keeps it readable and focusable) */
+.pending-timer-btn[aria-disabled="true"],
 .pending-submit-btn[aria-disabled="true"],
 .pending-edit-btn[aria-disabled="true"],
 .pending-menu-btn[aria-disabled="true"] {

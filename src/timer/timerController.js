@@ -229,6 +229,17 @@ export function createTimerController({
     start: (issue, from) => act(() => store.start(issue, from)),
 
     /**
+     * Continues a Pending worklog as the running timer (see timeTrackingStore's startFromPending()):
+     * it leaves the Worklog Queue until the timer stops, and a timer on another issue stops and
+     * becomes a pending worklog. Ignored while another change is in progress; a failure is shown
+     * with onError().
+     * @param {string} id
+     * @param {string} site - The connected Jira site's ID
+     * @returns {Promise<boolean>} True once the timer is running
+     */
+    startFromPending: (id, site) => act(() => store.startFromPending(id, { site })),
+
+    /**
      * Stops the running timer, keeping its session as a pending worklog. Nothing goes to Jira.
      * @returns {Promise<boolean>}
      */

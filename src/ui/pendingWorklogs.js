@@ -1,7 +1,8 @@
 /**
  * The Worklog Queue group of My Work: the stopped timer sessions kept in this browser
  * (`timeTracking.pending`, see src/timer/timeTrackingStore.js), one row each, with Submit, Edit,
- * and Discard, and a ⋯ menu to move it to another group. Tabs above the rows show one group at a
+ * and Discard, and a ⋯ menu to move it to another group; Pending's rows also have Start timer, to
+ * continue the worklog as the running timer. Tabs above the rows show one group at a
  * time (src/worklog/pendingClassification.js): Pending and On Hold, then the custom groups
  * (src/worklog/worklogGroups.js), with Issues' pencil and + buttons beside them to edit the selected
  * custom group or add one. Select turns on selection mode: a checkbox on each row, Select all and
@@ -13,6 +14,7 @@
 import { fragment, h, svg } from './dom.js';
 import { tabAddButton, tabEditButton } from './tabBarButtons.js';
 import { renderSavedIndicator, savedRowAttributes } from './savedHighlight.js';
+import { renderTimerIcon } from './timerIcon.js';
 import { formatDuration, formatWorklogDate } from '../worklog/worklogUtils.js';
 import { DEFAULT_CLASSIFICATION, isTooShort, submissionStatus } from '../timer/timeTrackingStore.js';
 import {
@@ -117,6 +119,46 @@ export function submitBlockedReason(entry, currentSite, status) {
   return '';
 }
 
+/**
+ * Why a Pending worklog's timer can't start now, or '' when it can. Its Start timer button is then
+ * marked disabled (aria-disabled, so the reason stays readable as its tooltip); a click still asks,
+ * and the timer says why it's refused.
+ * @param {object} entry
+ * @param {string} currentSite
+ * @param {string | null} status - submissionStatus()
+ * @param {number} now
+ * @param {{ unavailable?: string }} timer
+ * @returns {string}
+ */
+export function timerBlockedReason(entry, currentSite, status, now, timer) {
+  if (timer.unavailable) return timer.unavailable;
+  if (status === 'submitting') return 'Being submitted to Jira…';
+  if (status === 'uncertain') return 'Jira may already have it. Submit it again to check, or discard it.';
+  if (entry.site !== currentSite) return `Tracked on ${siteHost(entry.site)}. Connect to that Jira site to time it.`;
+  if (entry.startedAt > now) return 'It starts later than now. Edit its start to time it.';
+  return '';
+}
+
+/**
+ * The Start timer button of a Pending worklog's row: the Issues rows' play icon, in the row's
+ * compact action style. Its tooltip says when it stops the timer that's running.
+ * @param {object} entry
+ * @param {string} startTime - The row's start time, for its label
+ * @param {string} blocked - timerBlockedReason()
+ * @param {{ running?: object | null, busy?: boolean }} timer
+ * @returns {HTMLElement}
+ */
+function renderStartTimerButton(entry, startTime, blocked, timer) {
+  const running = timer.running;
+  return h('button', {
+    type: 'button', class: 'pending-timer-btn', 'data-pending-id': entry.id, 'data-timer-action': 'start',
+    'data-focus-key': `play:${entry.id}`,
+    'aria-label': `Start a timer on ${entry.issueKey}, continuing its pending worklog started ${startTime}`,
+    title: blocked || (running ? `Start timer (stops the timer on ${running.issueKey})` : 'Start timer'),
+    'aria-disabled': blocked || timer.busy ? 'true' : undefined
+  }, renderTimerIcon('play'));
+}
+
 // How each submission state shows on its row: a flag, and its tooltip.
 const SUBMISSION_FLAGS = {
   submitting: { label: 'Submitting…', className: 'is-busy', title: () => 'Being submitted to Jira.' },
@@ -140,9 +182,11 @@ const SUBMISSION_FLAGS = {
  * @param {string} [options.notMoved] - Why the last bulk change didn't move it, flagged on the row
  * @param {{ id: string, elapsedMs: number } | null} [options.justSaved] - The pending worklog just saved
  *   (src/ui/savedHighlight.js): highlighted when it's this one
+ * @param {object | null} [options.timer] - renderPendingWorklogs()'s `timer`, for a Pending row's
+ *   Start timer button; none without it
  * @returns {HTMLElement}
  */
-function renderPendingWorklog(entry, currentSite, now, { menu, selected, notMoved, justSaved }) {
+function renderPendingWorklog(entry, currentSite, now, { menu, selected, notMoved, justSaved, timer }) {
   const started = new Date(entry.startedAt);
   const startTime = formatPendingStartTime(started);
   // Added to the date and start time when there is one; whitespace alone counts as none.
@@ -184,6 +228,7 @@ function renderPendingWorklog(entry, currentSite, now, { menu, selected, notMove
         notMoved && h('span', { class: 'pending-flag is-danger pending-not-moved', title: notMoved }, 'Not moved'))),
     h('span', { class: 'pending-worklog-duration' }, formatPendingDuration(entry.timeSpentSeconds)),
     h('div', { class: 'worklog-actions' },
+      timer && renderStartTimerButton(entry, startTime, timerBlockedReason(entry, currentSite, status, now, timer), timer),
       h('button', {
         type: 'button', class: 'pending-submit-btn', 'data-pending-id': entry.id, 'data-focus-key': `submit:${entry.id}`,
         'aria-label': `Submit pending worklog for ${entry.issueKey}, started ${startTime}, to Jira`,
@@ -394,9 +439,16 @@ function renderSelectionBar(tabEntries, chosen, selection, groups) {
  * @param {string} [options.selection.notice] - What the last bulk change couldn't do, in the bar
  * @param {{ id: string, elapsedMs: number } | null} [options.justSaved] - The pending worklog just saved,
  *   by its ID, and how long its highlight has shown (src/ui/savedHighlight.js); highlighted in the list
+ * @param {object} [options.timer] - The timer, for the Start timer button on each row of the Pending
+ *   tab (never On Hold's or a custom group's); none without it
+ * @param {object | null} options.timer.running - The running (or paused) timer, as stored
+ * @param {boolean} [options.timer.busy] - A timer change is in progress: Start timer waits
+ * @param {string} [options.timer.unavailable] - Why the timer can't be used, when it can't
+ * @param {(id: string) => void} options.timer.onStart - Called with a row's ID from its Start timer
+ *   button (also when it's marked disabled, for the page to say why; not while busy)
  * @returns {DocumentFragment}
  */
-export function renderPendingWorklogs({ entries, site, now = Date.now(), onEdit, onDiscard, onSubmit, tab: requestedTab = DEFAULT_CLASSIFICATION, onSelectTab, onMenu, selection, groups = [], groupActions, justSaved }) {
+export function renderPendingWorklogs({ entries, site, now = Date.now(), onEdit, onDiscard, onSubmit, tab: requestedTab = DEFAULT_CLASSIFICATION, onSelectTab, onMenu, selection, groups = [], groupActions, justSaved, timer }) {
   const tab = resolveTab(requestedTab, groups);
   const selectedGroup = groups.find((group) => group.id === tab) ?? null;
   const summary = summarizeClassifications(entries, groups);
@@ -406,6 +458,8 @@ export function renderPendingWorklogs({ entries, site, now = Date.now(), onEdit,
   // Only the selected tab's worklogs can be selected.
   const chosen = tabEntries.filter((entry) => selectedIds.has(entry.id));
   const notMoved = new Map(selecting ? (selection.notMoved ?? []).map(({ id, reason }) => [id, reason]) : []);
+  // Only Pending's worklogs can be timed: On Hold and the custom groups are set aside.
+  const rowTimer = timer && tab === DEFAULT_CLASSIFICATION ? timer : null;
 
   const selectToggle = selection && h('button', {
     type: 'button', class: `pending-select-toggle${selecting ? ' is-active' : ''}`, 'data-focus-key': 'pending-select',
@@ -435,7 +489,8 @@ export function renderPendingWorklogs({ entries, site, now = Date.now(), onEdit,
   } else {
     const list = h('ul', { class: `pending-worklogs${selecting ? ' is-selecting' : ''}` }, [...tabEntries].reverse().map((entry) =>
       renderPendingWorklog(entry, site, now, {
-        menu: Boolean(onMenu), selected: selecting ? selectedIds.has(entry.id) : null, notMoved: notMoved.get(entry.id), justSaved
+        menu: Boolean(onMenu), selected: selecting ? selectedIds.has(entry.id) : null, notMoved: notMoved.get(entry.id), justSaved,
+        timer: rowTimer
       })));
     list.addEventListener('click', (event) => {
       const checkbox = selecting && event.target.closest('.pending-select-checkbox');
@@ -444,7 +499,7 @@ export function renderPendingWorklogs({ entries, site, now = Date.now(), onEdit,
         selection.onToggle(checkbox.dataset.pendingId);
         return;
       }
-      const button = event.target.closest('.pending-submit-btn, .pending-edit-btn, .pending-discard-btn, .pending-menu-btn');
+      const button = event.target.closest('.pending-timer-btn, .pending-submit-btn, .pending-edit-btn, .pending-discard-btn, .pending-menu-btn');
       if (!button) {
         // In selection mode, a click on the row itself (not its issue link) selects it.
         const row = selecting && !event.target.closest('a, button, input') && event.target.closest('.pending-worklog');
@@ -456,7 +511,10 @@ export function renderPendingWorklogs({ entries, site, now = Date.now(), onEdit,
       }
       // The click is the button's alone, not the row's or the section's.
       event.stopPropagation();
-      if (button.classList.contains('pending-submit-btn')) onSubmit?.(button.dataset.pendingId);
+      if (button.classList.contains('pending-timer-btn')) {
+        // A change in progress: the click waits, as on the Issues rows' timer buttons.
+        if (!rowTimer.busy) rowTimer.onStart(button.dataset.pendingId);
+      } else if (button.classList.contains('pending-submit-btn')) onSubmit?.(button.dataset.pendingId);
       else if (button.classList.contains('pending-edit-btn')) onEdit(button.dataset.pendingId);
       else if (button.classList.contains('pending-menu-btn')) onMenu?.(button.dataset.pendingId);
       else onDiscard(button.dataset.pendingId);

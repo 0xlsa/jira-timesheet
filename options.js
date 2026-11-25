@@ -996,6 +996,12 @@ function pendingOptions() {
     onEdit: startEditPending,
     onDiscard: confirmDiscardPending,
     onSubmit: submitPending,
+    timer: {
+      running: state.tracking.running,
+      busy: state.busy,
+      unavailable: state.status === 'unavailable' ? state.message : '',
+      onStart: startPendingTimer
+    },
     justSaved: savedHighlight.get('pending'),
     tab: pendingSelection.tab,
     onSelectTab: selectPendingTab,
@@ -1218,6 +1224,31 @@ async function sendPendingWorklog(id, { changes, expected } = {}) {
     durationMs: result.message ? 10000 : 5000
   });
   return { status: 'submitted' };
+}
+
+/**
+ * Continues a Pending worklog as the running timer (its row's Start timer): the timer keeps its
+ * issue, start, comment, and duration, counting on from now, and the worklog leaves the Worklog
+ * Queue until the timer stops, when it's back under Pending with the time added, to edit or submit
+ * as before. A timer on another issue stops first and waits in the Worklog Queue, as when a timer
+ * starts on an Issues row. Nothing goes to Jira.
+ *
+ * The Edit pending worklog panel open on the same worklog closes first (asking about unsaved
+ * changes), since the worklog it edits is about to become the timer.
+ * @param {string} id
+ */
+async function startPendingTimer(id) {
+  const entry = findPendingWorklog(id);
+  if (!entry || !currentClient) return;
+  if (worklogEditor?.mode === 'pending' && worklogEditor.worklogId === id && !worklogEditor.requestClose()) return;
+  const replaced = timer.getState().tracking?.running ?? null;
+  if (!await timer.startFromPending(id, siteId(currentClient.deploymentType, currentClient.baseUrl))) return;
+  showToast(`Timer started on ${entry.issueKey}`, {
+    success: true,
+    subtitle: replaced
+      ? `${replaced.issueKey}'s timer stopped: its time is in Worklog Queue`
+      : 'Stopping it returns the worklog to Pending'
+  });
 }
 
 /**
