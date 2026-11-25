@@ -94,6 +94,7 @@ export function percentForMinutes(minutes, targetMinutes) {
 // colors.
 export const STATUS_COLORS = Object.freeze([
   { id: 'amber', name: 'Amber' },
+  { id: 'orange', name: 'Orange' },
   { id: 'green', name: 'Green' },
   { id: 'purple', name: 'Purple' },
   { id: 'blue', name: 'Blue' },

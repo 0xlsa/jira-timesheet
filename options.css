@@ -60,12 +60,14 @@
   --danger-border: rgba(248, 81, 73, 0.35);
 
   /* Working Hours & Targets' status colors (src/worklog/workingHours.js STATUS_COLORS), each stepped
-     for its theme's surface: at least 4.5:1 on the cards in both themes, except green in the light
-     theme (the existing --success, 3.3:1). The statuses use
+     for its theme's surface: at least 4.5:1 on the cards in both themes, except green and orange in
+     the light theme (the existing --success, 3.3:1, and a vivid orange, 3:1), which are kept bright
+     for the cards' large bold totals and bars. The statuses use
      --status-below, --status-met, and --status-overtime, which point at these: amber, blue, and
      green by default, or the colors chosen in Settings (set on the page root, as var()s of these,
      so they follow the theme). */
   --palette-amber: #d29922;
+  --palette-orange: #ff922b;
   --palette-green: #3fb950;
   --palette-purple: #a371f7;
   --palette-blue: #58a6ff;
@@ -138,6 +140,7 @@
   --danger-border: rgba(220, 38, 38, 0.3);
 
   --palette-amber: #b45309;
+  --palette-orange: #f76707;
   --palette-green: #16a34a;
   --palette-purple: #8250df;
   --palette-blue: #2563eb;

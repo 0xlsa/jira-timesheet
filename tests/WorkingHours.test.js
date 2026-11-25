@@ -1120,7 +1120,7 @@ describe('Working Hours & Targets - stylesheet and page', () => {
     assert.equal(hex(light, 'purple'), '#8250df');
     assert.match(dark, /--status-below: var\(--palette-amber\);\s*--status-met: var\(--palette-blue\);\s*--status-overtime: var\(--palette-green\);/);
 
-    // Readable: at least 4.5:1 on the cards (3:1 for the light theme's green, the existing --success).
+    // Readable: at least 4.5:1 on the cards (3:1 for the light theme's green, the existing --success, and its vivid orange).
     const luminance = (color) => {
       const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255)
         .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -1132,7 +1132,7 @@ describe('Working Hours & Targets - stylesheet and page', () => {
     };
     for (const { id } of STATUS_COLORS) {
       assert.ok(contrast(hex(dark, id), '#161b22') >= 4.5, `${id} on the dark cards`);
-      assert.ok(contrast(hex(light, id), '#ffffff') >= (id === 'green' ? 3 : 4.5), `${id} on the light cards`);
+      assert.ok(contrast(hex(light, id), '#ffffff') >= (['green', 'orange'].includes(id) ? 3 : 4.5), `${id} on the light cards`);
     }
   });
 
@@ -1288,13 +1288,13 @@ describe('Working Hours & Targets - status colors', () => {
     // Colors already saved are kept as they are, the former defaults (amber, green, purple) too.
     assert.deepEqual(normalizeStatusColors({ below: 'amber', met: 'green', overtime: 'purple' }), { below: 'amber', met: 'green', overtime: 'purple' });
     assert.deepEqual(normalizeWorkingHours({ ...defaultWorkingHours(), colors: { below: 'red', met: 'teal', overtime: 'grey' } }).colors, { below: 'red', met: 'teal', overtime: 'grey' });
-    assert.deepEqual(STATUS_COLORS.map((color) => color.id), ['amber', 'green', 'purple', 'blue', 'red', 'teal', 'grey']);
+    assert.deepEqual(STATUS_COLORS.map((color) => color.id), ['amber', 'orange', 'green', 'purple', 'blue', 'red', 'teal', 'grey']);
   });
 
   it('offers every color for each status, as labeled swatches, the chosen one checked', () => {
     const { legend, radios, checked } = createSection();
     for (const status of ['below', 'met', 'overtime']) {
-      assert.deepEqual(radios(status).map((input) => input.value), ['amber', 'green', 'purple', 'blue', 'red', 'teal', 'grey']);
+      assert.deepEqual(radios(status).map((input) => input.value), ['amber', 'orange', 'green', 'purple', 'blue', 'red', 'teal', 'grey']);
       assert.ok(radios(status).every((input) => input.getAttribute('name') === `workingHoursColor-${status}` && input.getAttribute('type') === 'radio'));
     }
     assert.deepEqual(['below', 'met', 'overtime'].map(checked), ['amber', 'blue', 'green']);
@@ -1302,8 +1302,9 @@ describe('Working Hours & Targets - status colors', () => {
     assert.deepEqual(groups.map((group) => group.getAttribute('aria-label')), ['Below target color', 'Target reached color', 'Overtime color']);
     const swatches = groups[0].querySelectorAll('.status-color');
     assert.deepEqual(swatches.map((swatch) => [swatch.title, swatch.querySelector('.sr-only').textContent]),
-      [['Amber', 'Amber'], ['Green', 'Green'], ['Purple', 'Purple'], ['Blue', 'Blue'], ['Red', 'Red'], ['Teal', 'Teal'], ['Grey', 'Grey']]);
-    assert.equal(swatches[5].querySelector('.status-color-dot').getAttribute('style'), 'background-color: var(--palette-teal)');
+      [['Amber', 'Amber'], ['Orange', 'Orange'], ['Green', 'Green'], ['Purple', 'Purple'], ['Blue', 'Blue'], ['Red', 'Red'], ['Teal', 'Teal'], ['Grey', 'Grey']]);
+    assert.equal(swatches[1].querySelector('.status-color-dot').getAttribute('style'), 'background-color: var(--palette-orange)');
+    assert.equal(swatches[6].querySelector('.status-color-dot').getAttribute('style'), 'background-color: var(--palette-teal)');
   });
 
   it('changes each status\'s color on its own, the same color for several if wanted, and nothing else', () => {
