@@ -936,7 +936,10 @@ const timer = createTimerController({
       updateWorkingIssuesTimer(section, Date.now());
     }
   },
-  onError: (message) => showToast(message, { durationMs: 8000 })
+  onError: (message) => showToast(message, { durationMs: 8000 }),
+  // A stopped timer's worklog, now in the Worklog Queue, gets the same highlight as one saved there
+  // (src/ui/savedHighlight.js); only once it's stored, so never for a stop that failed.
+  onStopped: (entry) => savedHighlight.show('pending', entry.id)
 });
 
 /**

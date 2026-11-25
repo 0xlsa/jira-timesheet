@@ -59,6 +59,8 @@ function createPage(storage, { lock = createSerialLock(), createStore, now = () 
   const states = [];
   const errors = [];
   const logged = [];
+  // Each stopped timer's pending worklog reported, and how many states the page had shown by then.
+  const stopped = [];
   let ticks = 0;
   let listeners = 0;
   const store = createTimeTrackingStore(storage, { lock, now });
@@ -78,13 +80,14 @@ function createPage(storage, { lock = createSerialLock(), createStore, now = () 
     onChange: (state) => states.push(state),
     onTick: () => ticks++,
     onError: (message) => errors.push(message),
+    onStopped: (entry) => stopped.push({ entry, statesBefore: states.length }),
     logError: (err) => logged.push(err),
     setInterval: (fn, ms) => intervals.setInterval(fn, ms),
     clearInterval: (id) => intervals.clearInterval(id)
   });
 
   return {
-    controller, store, intervals, states, errors, logged,
+    controller, store, intervals, states, errors, logged, stopped,
     get ticks() { return ticks; },
     get listeners() { return listeners; },
     get state() { return controller.getState(); }
@@ -533,5 +536,60 @@ describe('Timer controller - pause and resume', () => {
     await settle();
     assert.equal(tabB.state.tracking.running.resumedAt, null);
     assert.equal(tabB.intervals.active.size, 0);
+  });
+});
+
+describe('Timer controller - a stopped timer\'s worklog, for the saved highlight', () => {
+  it('reports the pending worklog a stop leaves, once stored, and the page shows it after', async () => {
+    const storage = createMemoryStorageArea();
+    const page = createPage(storage);
+    await page.controller.init();
+    await page.controller.start(ABC_1);
+    assert.deepEqual(page.stopped, []);
+
+    assert.equal(await page.controller.stop(), true);
+    assert.equal(page.stopped.length, 1);
+    const [{ entry, statesBefore }] = page.stopped;
+    assert.equal(entry.issueKey, 'ABC-1');
+    // A state is shown after the report, with the worklog in it: drawn with the highlight.
+    assert.ok(page.states.length > statesBefore);
+    assert.ok(page.states.at(-1).tracking.pending.some((p) => p.id === entry.id));
+    assert.deepEqual(page.state.tracking.pending.map((p) => p.id), [entry.id], 'the same worklog the queue shows');
+    assert.deepEqual((await storage.get(TIME_TRACKING_KEY))[TIME_TRACKING_KEY].pending.map((p) => p.id), [entry.id], 'stored');
+  });
+
+  it('reports the worklog of a timer stopped by starting another, or continuing a Pending worklog', async () => {
+    const page = createPage(createMemoryStorageArea());
+    await page.controller.init();
+    await page.controller.start(ABC_1);
+    await page.controller.start(ABC_2);
+    assert.deepEqual(page.stopped.map(({ entry }) => entry.issueKey), ['ABC-1']);
+
+    const pendingAbc1 = page.state.tracking.pending[0].id;
+    await page.controller.startFromPending(pendingAbc1, SITE);
+    assert.deepEqual(page.stopped.map(({ entry }) => entry.issueKey), ['ABC-1', 'ABC-2']);
+  });
+
+  it('reports nothing for a pause, a resume, a stop with no timer, or a start with none running', async () => {
+    const page = createPage(createMemoryStorageArea());
+    await page.controller.init();
+    await page.controller.stop();
+    await page.controller.start(ABC_1);
+    await page.controller.pause();
+    await page.controller.resume();
+    assert.deepEqual(page.stopped, []);
+  });
+
+  it('reports nothing when the stop couldn\'t be saved', async () => {
+    const storage = createMemoryStorageArea();
+    const page = createPage(storage);
+    await page.controller.init();
+    await page.controller.start(ABC_1);
+    storage.set = async () => { throw new Error('QUOTA_BYTES quota exceeded'); };
+
+    assert.equal(await page.controller.stop(), false);
+    assert.deepEqual(page.stopped, []);
+    assert.equal(page.state.tracking.running.issueKey, 'ABC-1', 'still running');
+    assert.match(page.errors[0], /Couldn't save the timer/);
   });
 });

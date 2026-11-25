@@ -53,6 +53,9 @@ export function timerErrorMessage(err, operation) {
  * @param {(state: object) => void} options.onChange - Called with each new state (see getState())
  * @param {() => void} options.onTick - Called about once a second while a timer runs and the page is active
  * @param {(message: string) => void} options.onError - Shows a user-facing error message
+ * @param {(entry: object) => void} [options.onStopped] - Called with the pending worklog a stopped
+ *   timer left in the Worklog Queue (by Stop, or by starting a timer on another issue or from a
+ *   Pending worklog), once it's stored and before the change's own onChange(); never after a failure
  * @param {(err: Error) => void} [options.logError=console.error]
  * @param {Function} [options.setInterval=globalThis.setInterval]
  * @param {Function} [options.clearInterval=globalThis.clearInterval]
@@ -64,6 +67,7 @@ export function createTimerController({
   onChange,
   onTick,
   onError,
+  onStopped = () => {},
   logError = (err) => console.error('Timer error:', err),
   setInterval = (fn, ms) => globalThis.setInterval(fn, ms),
   clearInterval = (id) => globalThis.clearInterval(id),
@@ -180,8 +184,16 @@ export function createTimerController({
     return failure ? false : result;
   }
 
-  /** mutate() for start, stop, pause, and resume: true once stored, false after a shown failure. */
-  const act = async (change) => Boolean(await mutate(change));
+  /**
+   * mutate() for start, stop, pause, and resume: true once stored, false after a shown failure. A
+   * timer stopped by the change is reported once it's stored, before the change's new state is
+   * shown, so that render draws its pending worklog highlighted.
+   */
+  const act = async (change) => Boolean(await mutate(async () => {
+    const result = await change();
+    if (result?.stopped) onStopped(result.stopped);
+    return result;
+  }));
 
   function onStorageChange(changes) {
     if (changes && Object.prototype.hasOwnProperty.call(changes, TIME_TRACKING_KEY)) refresh();

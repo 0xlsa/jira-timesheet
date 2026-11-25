@@ -354,7 +354,11 @@ describe('Saved highlight - the page highlights a worklog only once its save is 
 
   it('Submit to Jira: the new worklog in the displayed week, never the pending row that\'s gone', () => {
     after('result = await submitPendingWorklog(', "savedHighlight.show('worklog', result.worklog.id)");
-    assert.equal(options.split("savedHighlight.show('pending'").length - 1, 2, 'only the two Saves highlight a pending worklog');
+    assert.equal(options.split("savedHighlight.show('pending'").length - 1, 3, 'only the two Saves and a stopped timer highlight a pending worklog');
+  });
+
+  it('a stopped timer: its pending worklog in the Worklog Queue, reported by the timer once stored', () => {
+    after('const timer = createTimerController({', "onStopped: (entry) => savedHighlight.show('pending', entry.id)");
   });
 
   it('passes the highlight to both lists on every render', () => {
