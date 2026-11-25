@@ -1355,6 +1355,8 @@ function setDayCardTitle(dayCard, day) {
 }
 
 const formatTotal = (seconds) => formatDuration(seconds, { padZeroMinutes: true, alwaysShowHours: true });
+// The weekly progress footer's target and remaining time: "32h", "10h 15m", "45m", "0h".
+const formatCompact = (seconds) => formatDuration(seconds, { zeroLabel: '0h' });
 
 /**
  * What a day's card says about its target: "3h 00m of 4h 00m · Below target", "Public holiday · No
@@ -1503,9 +1505,10 @@ function renderWeekProgress(targets) {
       h('span', { class: 'week-progress-status' })),
     h('div', { class: 'week-progress-track', role: 'progressbar', 'aria-labelledby': 'weekProgressTitle', 'aria-valuemin': '0', 'aria-valuemax': '100' },
       h('span', { class: 'week-progress-fill' })),
-    // One line: what's logged and the difference from the schedule on the left, the target on the
-    // right. On a narrow window the difference goes under what's logged, its separator with it
-    // (clipped there, options.css), never past the card.
+    // One line: what's logged and the difference from the schedule on the left, the target and
+    // what remains of it on the right (remaining first). On a narrow window the target and remaining time go under
+    // the rest, whole and still on the right, and the difference under what's logged, its separator
+    // with it (clipped there, options.css), never past the card.
     h('div', { class: 'week-progress-details' },
       h('span', { class: 'week-progress-summary' },
         h('span', { class: 'week-progress-logged' }),
@@ -1521,6 +1524,8 @@ function renderWeekProgress(targets) {
  * Shows a week's progress (renderWeekProgress()), or hides it without targets.
  * - The bar: what's logged as a share of the week's target, never past full; its tooltip and
  *   spoken value give the real percentage, over 100% too.
+ * - What remains of the target, then the target ("10h 15m remaining · 32h target"; "0h remaining" once it's
+ *   reached or passed), in the compact style ("32h", not "32h 00m").
  * - The status and difference: what's logged against what's expected so far (the days over, and
  *   today as far as it's logged; the whole week once it's over): "+2h 52m extra time", "−2h 52m behind schedule", or just "On
  *   target" (within the tolerance, the difference is negligible). A week still to come says so
@@ -1544,7 +1549,11 @@ function fillWeekProgress(progress, targets) {
   fillTargetBar(progress.querySelector('.week-progress-track'), targets, hasTarget);
 
   progress.querySelector('.week-progress-logged').textContent = `${formatTotal(loggedSeconds)} logged`;
-  progress.querySelector('.week-progress-target').textContent = hasTarget ? `${formatTotal(expectedSeconds)} target` : '';
+  // The week's target, and what's left to log of it: never less than 0h, once it's reached.
+  const remainingSeconds = Math.max(0, -targets.differenceSeconds);
+  progress.querySelector('.week-progress-target').textContent = hasTarget
+    ? `${formatCompact(remainingSeconds)} remaining \u00b7 ${formatCompact(expectedSeconds)} target`
+    : '';
 
   const difference = progress.querySelector('.week-progress-difference');
   difference.classList.toggle('hidden', !schedule);

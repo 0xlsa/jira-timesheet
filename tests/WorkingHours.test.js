@@ -464,9 +464,9 @@ describe('Working Hours & Targets - weekly progress', () => {
     assert.deepEqual(shown.state, ['schedule-ahead']);
     assert.equal(shown.status, 'Extra time');
     assert.equal(shown.logged, '14h 40m logged');
-    assert.equal(shown.target, '32h 00m target');
+    assert.equal(shown.target, '17h 20m remaining \u00b7 32h target');
     assert.equal(shown.difference, '+1h 52m extra time');
-    // One footer line: logged · difference on the left, the target on the right.
+    // One footer line: logged · difference on the left, the target and remaining time on the right.
     const footer = shown.progress.querySelector('.week-progress-details');
     assert.deepEqual(footer.children.map((el) => el.className), ['week-progress-summary', 'week-progress-target']);
     assert.deepEqual(footer.children[0].children.map((el) => el.className), ['week-progress-logged', 'week-progress-change']);
@@ -502,7 +502,7 @@ describe('Working Hours & Targets - weekly progress', () => {
   it('shows more than the target as it is, with the bar full', () => {
     const week = weekWith(PAST_MONDAY, [8, 8, 8, 8, 8, 0, 0]);
     const shown = progressOf(render(week, evaluate(week, FOUR_DAY_FIVE)));
-    assert.equal(shown.target, '32h 00m target');
+    assert.equal(shown.target, '0h remaining \u00b7 32h target', 'never negative once passed');
     assert.equal(shown.track.title, '40h 00m of 32h 00m · 125%');
     assert.equal(shown.fill, 'width: 100.0%');
     assert.equal(shown.track.getAttribute('aria-valuenow'), '100');
@@ -510,12 +510,31 @@ describe('Working Hours & Targets - weekly progress', () => {
     assert.equal(shown.expected, 'Expected for the week: 32h 00m', 'a past week, against all of it');
   });
 
+  it('shows what remains of the target: never negative, 0h once it\'s reached, minutes alone under an hour', () => {
+    const exact = weekWith(PAST_MONDAY, [8, 8, 8, 8, 0, 0, 0]);
+    assert.equal(progressOf(render(exact, evaluate(exact, FOUR_DAY_FIVE))).target, '0h remaining \u00b7 32h target');
+    const close = weekWith(PAST_MONDAY, [8, 8, 8, hm(7, 15), 0, 0, 0]);
+    assert.equal(progressOf(render(close, evaluate(close, FOUR_DAY_FIVE))).target, '45m remaining \u00b7 32h target');
+    const odd = weekWith(THIS_MONDAY, [hm(8, 10), hm(7, 30), 0, 0, 0, 0, 0]);
+    const shown = progressOf(render(odd, evaluate(odd, schedule([8, 8, 8, 8, hm(6, 24), 0, 0]), { todayKey: TUESDAY })));
+    assert.equal(shown.target, '22h 44m remaining \u00b7 38h 24m target');
+  });
+
+  it('keeps the footer within the card: the target and remaining time go under the rest, whole, when there\'s no room', () => {
+    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+    const block = (selector) => [...css.matchAll(new RegExp(`\\n${selector.replace(/\./g, '\\.')} \\{([^}]*)\\}`, 'g'))].map((m) => m[1]).join('\n');
+    assert.match(block('.week-progress-details'), /flex-wrap: wrap;/);
+    assert.match(block('.week-progress-details'), /overflow: hidden;/);
+    assert.match(block('.week-progress-target'), /margin-left: auto;[^}]*white-space: nowrap;/);
+    assert.doesNotMatch(block('.week-progress-target'), /flex-shrink: 0/);
+  });
+
   it('has no schedule for a week still to come, and no share without a target', () => {
     const future = weekWith(NEXT_MONDAY, [0, 0, 0, 0, 0, 0, 0]);
     const shownFuture = progressOf(render(future, evaluate(future, defaultWorkingHours())));
     assert.deepEqual(shownFuture.state, ['schedule-upcoming']);
     assert.equal(shownFuture.status, 'Upcoming week');
-    assert.equal(shownFuture.target, '40h 00m target');
+    assert.equal(shownFuture.target, '40h remaining \u00b7 40h target');
     assert.equal(shownFuture.difference, null);
     assert.ok(shownFuture.progress.querySelector('.week-progress-change').classList.contains('hidden'), 'no separator either');
 
@@ -542,7 +561,7 @@ describe('Working Hours & Targets - weekly progress', () => {
     assert.deepEqual(progressOf(container).state, ['schedule-on']);
     updateTargets(container, week, evaluate(week, schedule([10, 8, 4, 0, 0, 0, 0])));
     assert.deepEqual(progressOf(container).state, ['schedule-behind']);
-    assert.equal(progressOf(container).target, '22h 00m target');
+    assert.equal(progressOf(container).target, '6h remaining \u00b7 22h target');
     const logged = weekWith(THIS_MONDAY, [10, 8, 9, 0, 0, 0, 0]);
     updateTargets(container, logged, evaluate(logged, schedule([10, 8, 4, 0, 0, 0, 0])));
     assert.equal(progressOf(container).status, 'Extra time', '5 hours past today\'s target');
@@ -730,7 +749,7 @@ describe('Working Hours & Targets - expected so far, through the week', () => {
     assert.equal(progress.querySelector('.week-progress-status').textContent, 'Extra time');
     assert.equal(progress.querySelector('.week-progress-difference').textContent, '+2h 52m extra time');
     assert.equal(progress.querySelector('.week-progress-difference').title, 'Expected so far: 12h 48m');
-    assert.equal(progress.querySelector('.week-progress-target').textContent, '32h 00m target');
+    assert.equal(progress.querySelector('.week-progress-target').textContent, '16h 20m remaining \u00b7 32h target');
   });
 
   it('1-2. Monday: nothing expected before any work, then as it\'s logged, never a shortfall until it\'s over', () => {

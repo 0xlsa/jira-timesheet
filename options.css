@@ -1317,12 +1317,16 @@ body {
   min-width: 0;
 }
 
-/* The footer, on one line where it fits: logged time · difference on the left, the target on the
-   right. On a narrow window the difference wraps under the logged time, never past the card. Each
+/* The footer, on one line where it fits: logged time · difference on the left, the target and
+   remaining time on the right. On a narrow window the target and remaining time go under the rest
+   as a whole, still on the right, and the difference wraps under the logged time, never past the
+   card. Each
    part of the left side starts with a 14px lead, shifted out of view (the footer clips it): the
    separator sits in the difference's lead, so it shows between the two on one line, and is cut
    off when the difference starts a line of its own. */
 .week-progress-details {
+  flex-wrap: wrap;
+  row-gap: 2px;
   overflow: hidden;
 }
 
@@ -1423,8 +1427,9 @@ body {
   white-space: nowrap;
 }
 
+/* Secondary: the footer's plain grey, smaller than the logged time. */
 .week-progress-target {
-  flex-shrink: 0;
+  margin-left: auto;
   text-align: right;
   white-space: nowrap;
 }
