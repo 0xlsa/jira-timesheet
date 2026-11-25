@@ -572,6 +572,31 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
     },
 
     /**
+     * Adds a pending worklog straight from the Log work form (its Save), as a stopped timer would
+     * leave one: filed under Pending, at the end of the list, its stop time following the start and
+     * duration. The running timer and the other pending worklogs stay as they are. Nothing goes to
+     * Jira.
+     *
+     * @param {{ site: string, issueId?: string | number, issueKey: string, issueSummary?: string }} issue
+     * @param {{ startedAt: number, timeSpentSeconds: number, comment?: string }} worklog - Epoch
+     *   milliseconds; whole seconds, more than 0; the work description
+     * @returns {Promise<{ state: object, added: object }>}
+     * @throws {TimeTrackingError} INVALID_ISSUE or INVALID_PENDING
+     */
+    async addPending(issue, worklog) {
+      const timed = toTimedIssue(issue);
+      const { startedAt, timeSpentSeconds, comment = '' } = worklog ?? {};
+      checkPendingChanges({ startedAt, timeSpentSeconds, comment });
+      if (startedAt === undefined || !(timeSpentSeconds > 0)) {
+        throw new TimeTrackingError('Enter a valid date, start time, and duration.', 'INVALID_PENDING');
+      }
+      return transition((state) => {
+        const added = withPendingChanges({ id: newId(), ...timed, startedAt, timeSpentSeconds, comment }, {});
+        return { state: { ...state, pending: [...state.pending, added] }, added };
+      });
+    },
+
+    /**
      * Changes a pending worklog's start, duration, or comment, keeping its ID, issue, and place in
      * the list; the other pending worklogs and the running timer stay as they are. Its stop time
      * follows the start and duration. Nothing goes to Jira.

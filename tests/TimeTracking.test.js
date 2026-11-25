@@ -226,6 +226,40 @@ describe('timeTrackingStore - start and stop', () => {
   });
 });
 
+describe('timeTrackingStore - pending worklogs saved from Log work', () => {
+  it('adds one as a stopped timer would leave it: under Pending, after the others, its stop from the start and duration', async () => {
+    const { store, storage } = setup();
+    await store.start(ABC_1);
+    const { added, state } = await store.addPending(
+      { ...ABC_2, issueStatus: { name: 'Done' } },
+      { startedAt: T0 - 3 * 3600 * 1000, timeSpentSeconds: 5400, comment: 'Wrote the notes' });
+
+    assert.deepEqual(added, {
+      id: 'id-2', ...ABC_2,
+      startedAt: T0 - 3 * 3600 * 1000,
+      stoppedAt: T0 - 3 * 3600 * 1000 + 5400 * 1000,
+      timeSpentSeconds: 5400,
+      comment: 'Wrote the notes'
+    }, 'only the timed issue fields, no classification (Pending), no submission');
+    assert.equal(state.running.issueKey, 'ABC-1', 'the running timer stays as it is');
+    assert.deepEqual(state.pending, [added]);
+    assert.deepEqual(await stored(storage), state);
+
+    const second = (await store.addPending(ABC_1, { startedAt: T0, timeSpentSeconds: 60 })).added;
+    assert.equal(second.comment, '', 'no comment');
+    assert.deepEqual((await store.load()).pending.map((p) => p.id), ['id-2', 'id-3']);
+  });
+
+  it('refuses an issue without a site, or no start or duration, writing nothing', async () => {
+    const { store, storage } = setup();
+    await assert.rejects(store.addPending({ issueKey: 'ABC-1' }, { startedAt: T0, timeSpentSeconds: 60 }), { code: 'INVALID_ISSUE' });
+    for (const worklog of [{ timeSpentSeconds: 60 }, { startedAt: T0 }, { startedAt: T0, timeSpentSeconds: 0 }, { startedAt: T0, timeSpentSeconds: 1.5 }, { startedAt: 'today', timeSpentSeconds: 60 }]) {
+      await assert.rejects(store.addPending(ABC_1, worklog), { code: 'INVALID_PENDING' }, JSON.stringify(worklog));
+    }
+    assert.deepEqual(await storage.get(TIME_TRACKING_KEY), {});
+  });
+});
+
 describe('timeTrackingStore - short sessions', () => {
   it('keeps a session under a minute as a pending worklog, flagged as too short', async () => {
     const { store, clock } = setup();

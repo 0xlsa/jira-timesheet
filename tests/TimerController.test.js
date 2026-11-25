@@ -478,6 +478,30 @@ describe('Timer controller - pending worklogs', () => {
   });
 });
 
+describe('Timer controller - pending worklogs saved from Log work', () => {
+  it('adds one, shows it at once, and returns it', async () => {
+    const page = createPage(createMemoryStorageArea());
+    await page.controller.init();
+    const added = await page.controller.addPending(ABC_1, { startedAt: Date.UTC(2026, 9, 26, 8), timeSpentSeconds: 1800, comment: 'Review' });
+    assert.equal(added.issueKey, 'ABC-1');
+    assert.deepEqual(page.state.tracking.pending, [added]);
+    assert.deepEqual(page.errors, [], 'the panel shows any error itself');
+  });
+
+  it('rejects with a message for the panel when it can\'t be saved', async () => {
+    const page = createPage(createMemoryStorageArea());
+    await page.controller.init();
+    await assert.rejects(page.controller.addPending({ issueKey: 'ABC-1' }, { startedAt: 1, timeSpentSeconds: 60 }), /valid issue key/);
+
+    const unavailable = createPage(createMemoryStorageArea(), { createStore: () => { throw new TimeTrackingError('no locks', 'LOCK_UNAVAILABLE'); } });
+    await unavailable.controller.init();
+    await assert.rejects(unavailable.controller.addPending(ABC_1, { startedAt: 1, timeSpentSeconds: 60 }), /can't coordinate the timer/);
+
+    const notStarted = createPage(createMemoryStorageArea());
+    await assert.rejects(notStarted.controller.addPending(ABC_1, { startedAt: 1, timeSpentSeconds: 60 }), /aren't available right now/);
+  });
+});
+
 describe('Timer controller - pause and resume', () => {
   it('pauses and resumes through the store, stopping the clock while paused', async () => {
     const page = createPage(createMemoryStorageArea());

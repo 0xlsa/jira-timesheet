@@ -1932,6 +1932,17 @@ function openLogWork({ issue, dateKey, returnFocusTo }) {
       updateSelectedDayMetric(enteredDateKey);
       renderDays(currentAggregatedData, currentBaseUrl);
     },
+    // Save: the work goes to the Worklog Queue in this browser, as a stopped timer's would; nothing
+    // goes to Jira until it's submitted from there.
+    onQueue: async (newWorklog, queuedIssue) => {
+      const added = await timer.addPending(timedIssue(queuedIssue), {
+        startedAt: newWorklog.started.getTime(),
+        timeSpentSeconds: newWorklog.timeSpentSeconds,
+        comment: newWorklog.comment ?? ''
+      });
+      savedHighlight.show('pending', added.id);
+      showToast(`Saved ${queuedIssue.issueKey} to Worklog Queue`, { success: true, subtitle: 'Kept in this browser until you submit it' });
+    },
     onSave: async (newWorklog, loggedIssue) => {
       const created = await logWork(client, loggedIssue, newWorklog, currentAggregatedData?.user);
       const startedOn = new Date(created.started);

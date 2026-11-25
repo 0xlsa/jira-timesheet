@@ -19,6 +19,10 @@
             ]
           },
           {
+            "text": "Log work has a Save button beside Log work. It keeps the work in the Worklog Queue, under Pending, without sending it to Jira, so you can submit it later. The form is checked as Log work checks it, and the new pending worklog is highlighted in the queue.",
+            "highlight": false
+          },
+          {
             "text": "Edit pending worklog has a Submit to Jira button beside Save. It sends the form's values, saved or not, and closes the panel once Jira has the worklog. If Jira refuses it, the panel stays open and says why.",
             "highlight": false
           },

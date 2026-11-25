@@ -247,6 +247,19 @@ export function createTimerController({
     resume: () => act(() => store.resume()),
 
     /**
+     * Adds a pending worklog from the Log work form, in this browser only (see timeTrackingStore's
+     * addPending()). Rejects with a user-facing Error, for the panel to show.
+     * @param {{ site: string, issueId?: string, issueKey: string, issueSummary?: string }} issue
+     * @param {{ startedAt: number, timeSpentSeconds: number, comment?: string }} worklog
+     * @returns {Promise<object>} The pending worklog added
+     */
+    addPending: async (issue, worklog) => {
+      const result = await mutate(() => store.addPending(issue, worklog), { rethrow: true });
+      if (!result) throw new Error("Pending worklogs aren't available right now, so nothing was saved. Reload the page and try again.");
+      return result.added;
+    },
+
+    /**
      * Changes a pending worklog in this browser only (see timeTrackingStore's updatePending()).
      * Rejects with a user-facing Error, for the panel to show.
      * @param {string} id

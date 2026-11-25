@@ -104,6 +104,7 @@ The screenshots were taken in Chrome, with demonstration data; the extension loo
 - The circular **+** beside the selected day's total opens the same form on that day, where you find the issue by its key (such as `ABC-123`); matching issues are suggested as you type.
 - The date defaults to the selected day and the start time to the current time. While the form is open, selecting another day in the calendar moves the date to that day, and entering a date in the displayed week selects that day.
 - 15m, 30m, and 1h buttons fill in the duration; **Custom** moves to the hours field. The work description is optional.
+- **Save**, beside **Log work**, keeps the work in this browser instead of sending it to Jira: it's checked as Log work checks it, then added to the Worklog Queue under **Pending**, highlighted there, just as a stopped timer's session would be. Edit, file, or submit it to Jira from there whenever you're ready.
 - The play button beside **Log work** starts a timer on the issue instead of logging the work. The timer keeps what you entered: it uses the date and start time as the worklog's start and counts on from the duration (2h entered starts it at 2:00:00), and its pending worklog keeps the work description. Without a duration, it counts from the start time (20:30 entered at 21:15 starts it at 0:45:00). The start time can't be later than now. With nothing entered, the timer starts now, from zero. Nothing goes to Jira until you submit the pending worklog.
 
 After you save, edit, or delete a worklog, the affected days, the week total, and the counts update from Jira's response without reloading the week.
@@ -241,7 +242,7 @@ Nothing is deleted until you confirm. While the request runs, the buttons are di
 
 1. Click **+** on a worklog card. The **Log work** panel opens for that card's issue. Or select a day and click the circular **+** beside its total, then, in **Issue**, type the issue key with at least one digit of its number (such as `ABC-1`) and choose the issue with the mouse, or with the arrow keys and **Enter**.
 2. Check the date and start time, then enter a duration (or click 15m, 30m, or 1h).
-3. Optionally, describe the work, then click **Log work**.
+3. Optionally, describe the work, then click **Log work**. Or click **Save** to keep it in the Worklog Queue, under Pending, and submit it to Jira later.
 
 The new worklog appears on its day, and the timesheet switches to that day if it's in the displayed week.
 
