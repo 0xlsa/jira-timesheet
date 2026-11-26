@@ -80,7 +80,7 @@ LIGHT = {'jts-theme': 'light', 'jts-day-panel-expanded': 'true'}
 DARK = {'jts-day-panel-expanded': 'true'}
 EXPANDED = {'jts-working-issues-expanded': 'true'}
 # My Work, below the selected day's worklogs, stays collapsed (its default) in the overviews; its
-# header still shows the running timer. timer-and-pending-worklogs shows it expanded, with its
+# Active timer, under its header, still shows the running timer. timer-and-pending-worklogs shows it expanded, with its
 # Issues and Pending Worklogs groups, and the day panel collapsed (its default).
 TUESDAY = [
     {'do': 'wait', 'selector': '.worklog-duration-badge'},
@@ -105,10 +105,10 @@ SCENARIOS = [
     screenshot('weekly-overview-light', storage=CONFIGURED, localStorage=LIGHT, steps=TUESDAY),
     screenshot('weekly-overview-dark', storage=CONFIGURED, localStorage=DARK, steps=TUESDAY),
     # The Weekly Summary view, in place of the weekday cards and the selected day's panel. The whole
-    # page, in a taller window: its time by issue and daily totals don't fit in 800 px.
+    # page, in a taller window: its daily totals and time by issue don't fit in 800 px.
     screenshot('weekly-summary', storage=CONFIGURED, size=(1280, 1420), localStorage=LIGHT, steps=WEEKLY),
     # The same page for the stores, which take 1280x800: cropped from just above the Daily and Weekly
-    # Summary tabs, so the time by issue shows whole and the daily totals start at the bottom.
+    # Summary tabs, so the daily totals show whole and the time by issue starts at the bottom.
     screenshot('weekly-summary-store', storage=CONFIGURED, size=(1280, 1420), crop=(0, 310, 1280, 800),
                localStorage=LIGHT, steps=WEEKLY),
     screenshot('worklog-log-work', storage=CONFIGURED, localStorage=LIGHT, steps=TUESDAY + [

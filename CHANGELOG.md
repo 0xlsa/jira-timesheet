@@ -42,6 +42,8 @@ How to maintain this file (see "Changelog" under "Development and tests" in READ
 
 ### Changed
 
+- The Weekly Summary shows Daily totals before Time distribution.
+- My Work shows a running or paused timer in a container of its own, under its header: Active timer (or Timer paused), then the issue's key and summary with the time, Pause or Resume, and Stop. The header has just My Work's title. The timer still shows while My Work is collapsed.
 - In Settings, Additional Assignment Fields and Public Holidays expand and collapse from their headers, like Jira Connection, and start collapsed. Collapsed, each header sums up its settings: how many fields you chose ("3 fields", or "Not configured"), and how many countries ("2 countries", or "Disabled" while it's off).
 
 ## [1.2.2] - 2026-11-16

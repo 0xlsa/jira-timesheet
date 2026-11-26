@@ -2599,32 +2599,15 @@ body {
 }
 
 .working-issues-heading {
-  grid-column: 1 / -1;
   min-width: 0;
   margin: 0;
   font-size: inherit;
   font-weight: inherit;
 }
 
-/* One line: the header button; then, with a timer, the timed issue and the timer's controls
-   (on the right), both shown while the section is collapsed. The issue takes the space the title
-   and controls leave, so it truncates rather than pushing them out. A click anywhere but the
-   controls and the issue key toggles, so it all looks clickable. */
+/* The header: the button alone (chevron and title). A click anywhere in it toggles. */
 .working-issues-header {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 12px;
   cursor: pointer;
-}
-
-/* With a timer, the title keeps its width, and the issue brings the gap after it */
-.working-issues.has-timer .working-issues-heading {
-  grid-column: 1;
-}
-
-.working-issues.has-timer .working-issues-toggle {
-  padding-right: 0;
 }
 
 .working-issues-toggle {
@@ -2688,40 +2671,89 @@ body {
   display: none;
 }
 
-/* The timer controls, at the header's right: the elapsed time, Pause (or Resume), and Stop, as in
-   the timed issue's row. They never wrap or shrink. */
-.working-issues-timer {
-  grid-column: 3;
-  grid-row: 1;
+/* The Active timer, between the header and the groups (shown while the section is collapsed too):
+   a compact container with a thin border, the inner containers' radius, and no background; its
+   border tinted green while the timer runs, which sets it apart from the groups, neutral while
+   paused. Its label (a dot and "Active timer") on the first line; the timed issue and, on the
+   right, the controls on the second. */
+.working-issues-active-timer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 18px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--success-border);
+  border-radius: var(--radius-md);
+  cursor: default;
+}
+
+.working-issues-active-timer.is-paused {
+  border-color: var(--border-color);
+}
+
+.working-issues-active-timer-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.working-issues-active-timer-label {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 0 18px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--success);
   white-space: nowrap;
-  cursor: default;
+}
+
+.working-issues-active-timer-label::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+.working-issues-active-timer.is-paused .working-issues-active-timer-label {
+  color: var(--text-subtle);
+}
+
+/* The timer controls, on the right: the elapsed time, Pause (or Resume), and Stop, as in the timed
+   issue's row. They never wrap or shrink. */
+.working-issues-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .working-issues-timer.hidden {
   display: none;
 }
 
-/* The header's elapsed time stands out more than a row's */
+/* The Active timer's elapsed time stands out more than a row's */
 .working-issues-timer .working-issue-elapsed {
   margin-right: 4px;
   font-size: 15px;
 }
 
-/* The timed issue, between the title and the controls: its key badge, then its summary in muted
-   text; a long summary truncates (the key never does). */
+/* The timed issue, on the second line before the controls: its key badge, then its summary in
+   muted text; it takes the room left, and a long summary truncates (the key never does). */
 .working-issues-timer-summary {
-  grid-column: 2;
-  grid-row: 1;
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 8px;
   min-width: 0;
   font-size: 13px;
   color: var(--text-subtle);
+}
+
+.working-issues-timer,
+.working-issues-timer-summary .issue-key-badge {
+  flex-shrink: 0;
 }
 
 .working-issues-timer-summary-text {
@@ -3483,34 +3515,6 @@ body {
 
   .working-issue.has-timer {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
-  }
-
-  /* Too narrow for one line: the timed issue (left) and the controls (right) go on a line of their
-     own under the title */
-  .working-issues-header {
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 8px;
-  }
-
-  .working-issues.has-timer .working-issues-heading {
-    grid-column: 1 / -1;
-  }
-
-  .working-issues.has-timer .working-issues-toggle {
-    padding-right: 18px;
-    padding-bottom: 4px;
-  }
-
-  .working-issues-timer-summary {
-    grid-column: 1;
-    grid-row: 2;
-    padding: 0 0 12px 18px;
-  }
-
-  .working-issues-timer {
-    grid-column: 2;
-    grid-row: 2;
-    padding-bottom: 12px;
   }
 
   .working-issues-timer {

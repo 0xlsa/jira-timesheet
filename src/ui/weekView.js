@@ -352,10 +352,10 @@ function renderWorkingIssue(issue, baseUrl, canLogWork, timer, index, scope = ''
 }
 
 /**
- * Fills the header's timer controls: the elapsed time with Pause (Resume while paused) and Stop,
+ * Fills the Active timer's controls: the elapsed time with Pause (Resume while paused) and Stop,
  * the same buttons and handlers as the timed issue's row; or nothing (hidden) when no timer runs.
- * They're beside the header button (after the timed issue), not in it, so they work while the
- * section is collapsed and a click on one doesn't expand or collapse it.
+ * They're outside the header button and the section's body, so they work while the section is
+ * collapsed and a click on one doesn't expand or collapse it.
  * @param {HTMLElement} controls
  * @param {object} [timer]
  */
@@ -385,7 +385,24 @@ function renderHeaderTimer(controls, timer) {
 }
 
 /**
- * Fills the timed issue, running or paused, just before the header's timer controls: its key (a
+ * Fills My Work's Active timer container (renderWorkingIssues()): its label ("Active timer", or
+ * "Timer paused"), the timer's controls (renderHeaderTimer()), and the timed issue
+ * (renderHeaderTimerSummary()); or hides it while no timer is active.
+ * @param {HTMLElement} container
+ * @param {object} [timer]
+ * @param {string} baseUrl
+ */
+function renderActiveTimer(container, timer, baseUrl) {
+  const running = timer?.running;
+  container.classList.toggle('hidden', !running);
+  container.classList.toggle('is-paused', Boolean(running) && isPaused(running));
+  container.querySelector('.working-issues-active-timer-label').textContent = !running ? '' : isPaused(running) ? 'Timer paused' : 'Active timer';
+  renderHeaderTimer(container.querySelector('.working-issues-timer'), timer);
+  renderHeaderTimerSummary(container.querySelector('.working-issues-timer-summary'), timer, baseUrl);
+}
+
+/**
+ * Fills the timed issue, running or paused, under the Active timer's label, before its controls: its key (a
  * link to Jira, on the timer's own site) and its summary beside it, which truncates; or hides it. The line's title gives the issue in full ("KAN-12: Fix the login page").
  * @param {HTMLElement} line
  * @param {object} [timer]
@@ -516,17 +533,21 @@ export function renderWorkingIssues(section, { state, expanded, baseUrl = '', on
       setWorkingIssuesExpanded(section, isExpanded);
       onToggle?.(isExpanded);
     });
-    // The timed issue and the timer controls (at the right), on the title's line, are beside the
-    // header button: buttons can't go in a button. A click elsewhere
-    // in the header, other than on the timer controls or the issue key's link, still toggles.
+    // The header is the button alone; a click elsewhere in it still toggles.
     const header = h('div', { class: 'working-issues-header' },
-      h('h3', { class: 'working-issues-heading' }, toggle),
-      h('span', { class: 'working-issues-timer hidden' }),
-      h('span', { class: 'working-issues-timer-summary hidden' }));
+      h('h3', { class: 'working-issues-heading' }, toggle));
     header.addEventListener('click', (event) => {
-      if (!event.target.closest('button, a, .working-issues-timer')) toggle.click();
+      if (!event.target.closest('button, a')) toggle.click();
     });
-    section.replaceChildren(header, h('div', { id: 'workingIssuesBody', class: 'working-issues-body' }),
+    // The active timer, a container of its own between the header and the groups (outside the
+    // section's body, so it shows while the section is collapsed): what it is and its controls on
+    // the first line, the timed issue on the second. Hidden while no timer is active.
+    const activeTimer = h('div', { class: 'working-issues-active-timer hidden', role: 'group', 'aria-label': 'Active timer' },
+      h('span', { class: 'working-issues-active-timer-label' }),
+      h('div', { class: 'working-issues-active-timer-row' },
+        h('div', { class: 'working-issues-timer-summary hidden' }),
+        h('span', { class: 'working-issues-timer hidden' })));
+    section.replaceChildren(header, activeTimer, h('div', { id: 'workingIssuesBody', class: 'working-issues-body' }),
       // Kept across renders, so what it says (a view moved) is announced once.
       h('span', { id: 'workingIssuesAnnouncer', class: 'sr-only', role: 'status' }));
   }
@@ -550,8 +571,7 @@ export function renderWorkingIssues(section, { state, expanded, baseUrl = '', on
 
   toggle.querySelector('.working-issues-indicator').replaceChildren(fragment(
     state.status === 'loading' && h('span', { class: 'working-issues-spinner', 'aria-hidden': 'true' })));
-  renderHeaderTimer(section.querySelector('.working-issues-timer'), timer);
-  renderHeaderTimerSummary(section.querySelector('.working-issues-timer-summary'), timer, baseUrl);
+  renderActiveTimer(section.querySelector('.working-issues-active-timer'), timer, baseUrl);
   section.classList.toggle('has-timer', Boolean(timer?.running));
 
   const retryButton = state.status === 'error' && onRetry
@@ -1950,10 +1970,10 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
   return h('section', { class: 'week-summary', 'aria-labelledby': 'weekSummaryTitle' },
     h('h3', { id: 'weekSummaryTitle', class: 'week-summary-title' }, heading),
     renderWeekOverview(summary, worklogs.length, targets),
-    h('h4', { class: 'week-summary-heading' }, 'Time distribution'),
-    renderDaySummary(summary, baseUrl, 'No time logged this week.', actions),
     h('h4', { class: 'week-summary-heading' }, 'Daily totals'),
-    dailyTotals);
+    dailyTotals,
+    h('h4', { class: 'week-summary-heading' }, 'Time distribution'),
+    renderDaySummary(summary, baseUrl, 'No time logged this week.', actions));
 }
 
 /**

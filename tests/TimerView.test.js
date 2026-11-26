@@ -247,14 +247,43 @@ describe('Timer - header controls', () => {
       [['pause', 'Pause the timer on KAN-12'], ['stop', 'Stop the timer on KAN-12']]);
   });
 
-  it('sits beside the header button, not in it, with the timed issue just before the controls', () => {
+  it('is a container of its own under a header that holds only the button: its label, then the timed issue and controls', () => {
     const { section } = render(RUNNING_KAN_12);
     const header = section.querySelector('.working-issues-header');
-    assert.deepEqual(header.childNodes.map((n) => n.className),
-      ['working-issues-heading', 'working-issues-timer', 'working-issues-timer-summary']);
+    assert.deepEqual(header.childNodes.map((n) => n.className), ['working-issues-heading'], 'the header: the button alone');
     assert.equal(section.querySelector('.working-issues-toggle').querySelector('button'), null, 'no button in the button');
-    assert.equal(header.parentNode, section);
+    // My Work: the header, the Active timer, then the body (the groups), and the announcer.
+    assert.deepEqual(section.children.map((n) => n.className.split(' ')[0]),
+      ['working-issues-header', 'working-issues-active-timer', 'working-issues-body', 'sr-only']);
+    const container = section.querySelector('.working-issues-active-timer');
+    assert.ok(!container.classList.contains('hidden'));
+    assert.equal(container.getAttribute('role'), 'group');
+    assert.equal(container.getAttribute('aria-label'), 'Active timer');
+    assert.deepEqual(container.children.map((n) => n.className), ['working-issues-active-timer-label', 'working-issues-active-timer-row']);
+    assert.deepEqual(container.children[1].children.map((n) => n.className.split(' ')[0]), ['working-issues-timer-summary', 'working-issues-timer']);
+    assert.equal(container.querySelector('.working-issues-active-timer-label').textContent, 'Active timer');
     assert.ok(section.classList.contains('has-timer'));
+  });
+
+  it('says when the timer is paused, and is hidden, empty, without a timer', () => {
+    const { section, rerender } = render({ ...RUNNING_KAN_12, accumulatedMs: 300_000, resumedAt: null });
+    const container = section.querySelector('.working-issues-active-timer');
+    assert.equal(container.querySelector('.working-issues-active-timer-label').textContent, 'Timer paused');
+    assert.ok(container.classList.contains('is-paused'));
+    rerender(RUNNING_KAN_12);
+    assert.ok(!container.classList.contains('is-paused'));
+    rerender(null);
+    assert.ok(container.classList.contains('hidden'));
+    assert.equal(container.querySelector('.working-issues-active-timer-label').textContent, '');
+  });
+
+  it('stays shown while My Work and its groups are collapsed, outside the section\'s body', () => {
+    const { section } = render(RUNNING_KAN_12, { expanded: false });
+    assert.ok(section.classList.contains('is-collapsed'));
+    const container = section.querySelector('.working-issues-active-timer');
+    assert.equal(container.parentNode, section);
+    assert.ok(!container.classList.contains('hidden'));
+    assert.equal(section.querySelector('.working-issues-body').querySelector('.working-issues-active-timer'), null);
   });
 
   it('shows Resume and Stop while paused, with the time standing still', () => {
@@ -348,12 +377,14 @@ describe('Timer - header controls', () => {
     assert.deepEqual(off.calls, ['stop']);
   });
 
-  it('toggles from a click elsewhere in the header, but not from the time between the buttons or the issue key', () => {
+  it('toggles from a click in the header, never from the Active timer', () => {
     const { section, toggles } = render(RUNNING_KAN_12);
     headerTimerOf(section).querySelector('.working-issue-elapsed').dispatchEvent({ type: 'click', bubbles: true });
     summaryOf(section).querySelector('.issue-key-badge').dispatchEvent({ type: 'click', bubbles: true });
-    assert.deepEqual(toggles, []);
     summaryOf(section).dispatchEvent({ type: 'click', bubbles: true });
+    section.querySelector('.working-issues-active-timer').dispatchEvent({ type: 'click', bubbles: true });
+    assert.deepEqual(toggles, []);
+    section.querySelector('.working-issues-header').dispatchEvent({ type: 'click', bubbles: true });
     assert.deepEqual(toggles, [true]);
     assert.ok(!section.classList.contains('is-collapsed'));
   });
@@ -380,28 +411,38 @@ describe('Timer - header controls', () => {
     assert.ok(!controls.classList.contains('hidden'));
   });
 
-  it('is laid out on one line: the title, the timed issue truncating, then the controls on the right', () => {
+  it('is laid out compactly: the label on one line, the timed issue (truncating) and controls on the next', () => {
     const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
     const rule = (selector) => css.match(new RegExp(`\\n${selector.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`))[1];
-    assert.match(rule('.working-issues-header'), /display: grid;\s*grid-template-columns: max-content minmax\(0, 1fr\) auto;\s*align-items: center;/);
-    assert.ok(rule('.working-issues-heading').includes('grid-column: 1 / -1;'), 'the whole line without a timer');
-    assert.ok(rule('.working-issues.has-timer .working-issues-heading').includes('grid-column: 1;'));
+    assert.doesNotMatch(rule('.working-issues-header'), /grid/, 'the header: the button alone');
+    const container = rule('.working-issues-active-timer');
+    for (const declaration of ['display: flex;', 'flex-direction: column;', 'border: 1px solid var(--success-border);', 'border-radius: var(--radius-md);']) {
+      assert.ok(container.includes(declaration), declaration);
+    }
+    assert.doesNotMatch(container, /background|shadow/, 'no decoration beyond the border');
+    assert.match(rule('.working-issues-active-timer.is-paused'), /border-color: var\(--border-color\);/);
+    const row = rule('.working-issues-active-timer-row');
+    for (const declaration of ['display: flex;', 'align-items: center;']) {
+      assert.ok(row.includes(declaration), declaration);
+    }
+    assert.doesNotMatch(row, /flex-wrap/, 'never wraps: the issue truncates instead');
     const controls = rule('.working-issues-timer');
-    for (const declaration of ['grid-column: 3;', 'grid-row: 1;', 'white-space: nowrap;']) {
+    for (const declaration of ['display: inline-flex;', 'margin-left: auto;', 'white-space: nowrap;']) {
       assert.ok(controls.includes(declaration), declaration);
     }
     const summary = rule('.working-issues-timer-summary');
-    for (const declaration of ['grid-column: 2;', 'grid-row: 1;', 'display: flex;', 'min-width: 0;']) {
+    for (const declaration of ['display: flex;', 'flex: 1 1 auto;', 'min-width: 0;']) {
       assert.ok(summary.includes(declaration), declaration);
     }
+    assert.match(css, /\n\.working-issues-timer,\n\.working-issues-timer-summary \.issue-key-badge \{\n  flex-shrink: 0;/,
+      'the controls and key never shrink');
     assert.doesNotMatch(summary, /justify-content/, 'the issue starts on the left');
     const text = rule('.working-issues-timer-summary-text');
     for (const declaration of ['min-width: 0;', 'overflow: hidden;', 'text-overflow: ellipsis;', 'white-space: nowrap;']) {
       assert.ok(text.includes(declaration), declaration);
     }
-    // Narrow: the issue and controls on a line of their own, under the title.
-    assert.match(css, /@media \(max-width: 600px\) \{[^@]*\.working-issues-timer-summary \{\s*grid-column: 1;\s*grid-row: 2;/);
     assert.doesNotMatch(css, /working-issues-timer[^{]*\{[^}]*position: absolute/);
+    assert.doesNotMatch(css, /\.working-issues\.has-timer \.working-issues-(heading|toggle)/, 'the header never makes room for the timer');
   });
 
   it('colors the time green while running and muted while paused, Stop red, and Pause and Resume neutral', () => {

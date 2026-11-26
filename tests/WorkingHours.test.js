@@ -633,9 +633,10 @@ describe('Working Hours & Targets - Weekly Summary overview', () => {
     const week = weekWith(THIS_MONDAY, [8, hm(6, 40), 0, 0, 0, 0, 0]);
     const container = render(week, evaluate(week, FOUR_DAY_FIVE, { todayKey: TUESDAY }));
     const summary = container.querySelector('.week-summary');
-    // The dates above the block; in it, the hours, the bar, and the counts; Time distribution and
-    // Daily totals after it.
-    assert.deepEqual(summary.children.map((el) => el.className.split(' ')[0]).slice(0, 4), ['week-summary-title', 'week-overview', 'week-summary-heading', 'day-summary']);
+    // The dates above the block; in it, the hours, the bar, and the counts; Daily totals, then
+    // Time distribution, after it.
+    assert.deepEqual(summary.children.map((el) => el.className.split(' ')[0]),
+      ['week-summary-title', 'week-overview', 'week-summary-heading', 'week-daily-totals', 'week-summary-heading', 'day-summary']);
     assert.equal(summary.querySelector('#weekSummaryTitle').textContent, 'Week 48 \u00b7 23\u201329 November 2026');
     assert.equal(summary.getAttribute('aria-labelledby'), 'weekSummaryTitle');
     const shown = overviewOf(container);

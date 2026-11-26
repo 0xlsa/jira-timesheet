@@ -136,7 +136,7 @@ describe('Week views - Daily and Weekly Summary', () => {
     // The same bar and rows as the selected day's Summary.
     const bar = page.weekly().querySelector('.day-summary-bar');
     assert.deepEqual(bar.querySelectorAll('.day-summary-segment').map((s) => s.getAttribute('style')), ['flex-grow: 21600', 'flex-grow: 9000', 'flex-grow: 1800', 'flex-grow: 1800']);
-    assert.deepEqual(page.weekly().querySelectorAll('.week-summary-heading').map((el) => el.textContent), ['Time distribution', 'Daily totals']);
+    assert.deepEqual(page.weekly().querySelectorAll('.week-summary-heading').map((el) => el.textContent), ['Daily totals', 'Time distribution']);
   });
 
   it('shows all seven days\' totals on one scale, the days without time set apart', () => {
