@@ -731,6 +731,46 @@ describe('Working Hours & Targets - Weekly Summary overview', () => {
     assert.match(overviewOf(container).loggedClass, /is-time/);
   });
 
+  it('colors the daily totals\' bars by each day\'s status, as the weekday cards are, and follows the targets in place', () => {
+    const rowsOf = (container) => container.querySelector('#weeklySummaryView').querySelectorAll('.week-daily-row');
+    const statusOf = (row) => row.className.split(/\s+/).find((c) => c.startsWith('target-')) ?? null;
+    const spokenOf = (row) => row.querySelector('.week-daily-status').textContent;
+    const past = weekWith(PAST_MONDAY, [6, 8, 11, 0, 0, 0, 0]);
+    const container = render(past, evaluate(past, defaultWorkingHours()));
+    assert.deepEqual(rowsOf(container).map(statusOf),
+      ['target-below', 'target-met', 'target-overtime', 'target-below', 'target-below', 'target-off', 'target-off']);
+    // The same status as the day's card.
+    const cards = container.querySelectorAll('.day-card');
+    rowsOf(container).forEach((row, index) => assert.equal(statusOf(row), statusOf(cards[index])));
+    assert.deepEqual(rowsOf(container).map(spokenOf),
+      [', Below target', ', Target reached', ', Overtime', ', Below target', ', Below target', '', '']);
+    // The bars' scale is unchanged: the longest day fills its bar.
+    assert.equal(rowsOf(container)[2].querySelector('.week-daily-fill').getAttribute('style'), 'width: 100.0%');
+
+    // This week: today in progress and the days ahead upcoming, in the usual color.
+    const current = weekWith(THIS_MONDAY, [6, 8, 2, 0, 0, 0, 0]);
+    assert.deepEqual(rowsOf(render(current, evaluate(current, defaultWorkingHours()))).map(statusOf),
+      ['target-below', 'target-met', 'target-in-progress', 'target-upcoming', 'target-upcoming', 'target-off', 'target-off']);
+
+    // Without targets: no status, and in place when they change.
+    const plain = render(past, null);
+    assert.ok(rowsOf(plain).every((row) => statusOf(row) === null && spokenOf(row) === ''));
+    updateTargets(plain, past, evaluate(past, schedule([4, 4, 4, 4, 4, 0, 0])));
+    assert.deepEqual(rowsOf(plain).map(statusOf).slice(0, 3), ['target-overtime', 'target-overtime', 'target-overtime']);
+    updateTargets(plain, past, null);
+    assert.ok(rowsOf(plain).every((row) => statusOf(row) === null && spokenOf(row) === ''));
+  });
+
+  it('colors the daily totals\' bars in the status colors chosen in Settings', () => {
+    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+    for (const [status, color] of [['below', '--status-below'], ['met', '--status-met'], ['overtime', '--status-overtime'], ['off', '--text-muted']]) {
+      assert.match(css, new RegExp(`\\n\\.week-daily-row\\.target-${status} \\.week-daily-fill \\{\\s*background-color: var\\(${color}\\);`), status);
+    }
+    // In progress and upcoming keep the bar's usual color.
+    assert.doesNotMatch(css, /\.week-daily-row\.target-(in-progress|upcoming)/);
+    assert.match(css, /\n\.week-daily-fill \{[^}]*background-color: var\(--primary\);/);
+  });
+
   it('is one lightweight block: a thin border, the inner containers\' radius, no background or shadow', () => {
     const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
     const rule = [...css.matchAll(/\n\.week-overview \{([^}]*)\}/g)].map((m) => m[1]).join('\n');

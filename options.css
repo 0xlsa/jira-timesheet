@@ -1747,6 +1747,25 @@ body {
   background-color: var(--primary);
 }
 
+/* A day's standing against its target, as on the weekday cards: below target, reached, and
+   overtime in their status colors; a non-working day or public holiday neutral grey; today and the
+   days ahead (in progress, upcoming) keep the usual blue. */
+.week-daily-row.target-below .week-daily-fill {
+  background-color: var(--status-below);
+}
+
+.week-daily-row.target-met .week-daily-fill {
+  background-color: var(--status-met);
+}
+
+.week-daily-row.target-overtime .week-daily-fill {
+  background-color: var(--status-overtime);
+}
+
+.week-daily-row.target-off .week-daily-fill {
+  background-color: var(--text-muted);
+}
+
 .week-daily-total {
   font-weight: 600;
   color: var(--text-main);

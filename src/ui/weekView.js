@@ -29,6 +29,8 @@ const TARGET_STATUS_LABELS = {
   upcoming: 'Upcoming'
 };
 const TARGET_STATUSES = ['off', ...Object.keys(TARGET_STATUS_LABELS)];
+// The statuses shown in the status colors chosen in Settings
+const TARGET_COLORED_STATUSES = ['below', 'met', 'overtime'];
 
 const LONG_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
@@ -1452,6 +1454,26 @@ export function updateTargets(container, week, targets) {
   if (overview) fillWeekOverview(overview, targets);
   const progress = container.querySelector('.week-progress');
   if (progress) fillWeekProgress(progress, targets);
+  const dailyTotals = container.querySelector('.week-daily-totals');
+  if (dailyTotals) showDailyTotalTargets(dailyTotals, targets);
+}
+
+/**
+ * Colors the Weekly Summary's daily totals' bars by each day's standing against its target, as the
+ * weekday cards color theirs (a `target-<status>` class on each row: below target, target reached,
+ * and overtime in the status colors chosen in Settings), and says it for assistive technology.
+ * Without targets, the bars keep their usual color. The bars' scale (the week's longest day) is
+ * unchanged.
+ * @param {HTMLElement} list - The `.week-daily-totals` list
+ * @param {object | null} [targets] - The week's targets (evaluateWeek())
+ */
+function showDailyTotalTargets(list, targets) {
+  for (const row of list.querySelectorAll('.week-daily-row')) {
+    const status = targets?.days.get(row.dataset.dateKey)?.status;
+    setTargetStatusClass(row, status);
+    const spoken = row.querySelector('.week-daily-status');
+    if (spoken) spoken.textContent = TARGET_COLORED_STATUSES.includes(status) ? `, ${TARGET_STATUS_LABELS[status]}` : '';
+  }
 }
 
 // The week's standing against its schedule (evaluateWeek()'s `schedule`), as the weekly progress
@@ -1964,8 +1986,10 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
       h('span', { class: 'week-daily-date' }, SHORT_DATE_FORMAT.format(day.date)),
       h('span', { class: 'week-daily-track', 'aria-hidden': 'true' },
         seconds > 0 && h('span', { class: 'week-daily-fill', style: `width: ${width.toFixed(1)}%` })),
-      h('span', { class: 'week-daily-total' }, formatTotal(seconds)));
+      h('span', { class: 'week-daily-total' }, formatTotal(seconds)),
+      h('span', { class: 'week-daily-status sr-only' }));
   }));
+  showDailyTotalTargets(dailyTotals, targets);
 
   return h('section', { class: 'week-summary', 'aria-labelledby': 'weekSummaryTitle' },
     h('h3', { id: 'weekSummaryTitle', class: 'week-summary-title' }, heading),
