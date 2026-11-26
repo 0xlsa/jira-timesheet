@@ -6,6 +6,11 @@
  * name, the holiday's name and festive icon, and its date, and is a button that goes to the
  * holiday's week.
  *
+ * A small green check before the flag marks the countries whose public holidays Working Hours &
+ * Targets counts as days off (its public holidays choice): one country's, or every selected
+ * country's; none while it's off or counts none. Its column, before the flags, is kept on every
+ * entry while any entry has the check, so the flags stay lined up.
+ *
  * The header is the expand/collapse control: a chevron first (down while collapsed, up while
  * expanded), then "🎉 Upcoming public holidays (3)", and, while collapsed, "· Next: Dec 16". Collapsed,
  * the entries are hidden (and inert); the state is the user's, saved by the page, and rendering
@@ -66,8 +71,10 @@ export function setUpcomingHolidaysExpanded(banner, expanded) {
  * @param {object} [options]
  * @param {(countryCode: string) => string} [options.countryName] - A country's name (publicHolidays.countryName())
  * @param {boolean} [options.expanded=false]
+ * @param {Array<string>} [options.targetCountryCodes=[]] - The countries whose holidays Working Hours &
+ *   Targets counts as days off, which get the check
  */
-export function renderUpcomingHolidaysBanner(banner, holidays, todayKey, { countryName = (code) => code, expanded = false } = {}) {
+export function renderUpcomingHolidaysBanner(banner, holidays, todayKey, { countryName = (code) => code, expanded = false, targetCountryCodes = [] } = {}) {
   if (!holidays?.length) {
     banner.classList.add('hidden');
     banner.replaceChildren();
@@ -75,6 +82,8 @@ export function renderUpcomingHolidaysBanner(banner, holidays, todayKey, { count
   }
   const count = holidays.length;
   const next = formatHolidayDate(holidays[0].dateKey, todayKey);
+  const counts = (countryCode) => targetCountryCodes.includes(countryCode);
+  const checkColumn = holidays.some(({ countryCode }) => counts(countryCode));
 
   banner.replaceChildren(
     h('button', {
@@ -90,15 +99,19 @@ export function renderUpcomingHolidaysBanner(banner, holidays, todayKey, { count
         h('span', { class: 'upcoming-holidays-next' }, ` · Next: ${next}`))),
     // The entries' height animates through the grid row (0fr to 1fr) around this wrapper.
     h('div', { id: 'upcomingHolidaysList', class: 'upcoming-holidays-body' },
-      h('ul', { class: 'upcoming-holidays-list', 'aria-label': BANNER_TITLE },
+      h('ul', { class: `upcoming-holidays-list${checkColumn ? ' has-target-column' : ''}`, 'aria-label': BANNER_TITLE },
         ...holidays.map(({ dateKey, countryCode, name, icon }) => {
           const country = countryName(countryCode);
           const date = formatHolidayDate(dateKey, todayKey);
+          const target = counts(countryCode);
           return h('li', { class: 'upcoming-holidays-item' },
             h('button', {
-              type: 'button', class: 'upcoming-holiday', 'data-action': 'show-holiday-week', 'data-date': dateKey, 'data-country-code': countryCode,
-              'aria-label': `${country}, ${name}, ${date}. Show its week`
+              type: 'button', class: `upcoming-holiday${target ? ' is-target' : ''}`, 'data-action': 'show-holiday-week', 'data-date': dateKey, 'data-country-code': countryCode,
+              'aria-label': `${country}, ${name}, ${date}${target ? ', counted in Working Hours & Targets' : ''}. Show its week`
             },
+              checkColumn && h('span', { class: 'upcoming-holiday-target', 'aria-hidden': 'true', title: target ? 'Counted in Working Hours & Targets' : null },
+                target && svg('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+                  svg('polyline', { points: '20 6 9 17 4 12' }))),
               h('span', { class: 'upcoming-holiday-flag', 'aria-hidden': 'true' }, countryFlag(countryCode)),
               h('span', { class: 'upcoming-holiday-text' },
                 h('span', { class: 'upcoming-holiday-country' }, country),

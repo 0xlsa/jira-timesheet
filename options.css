@@ -584,6 +584,25 @@ body {
   cursor: default;
 }
 
+/* Before the flag, a column kept on every entry while any has its check (the countries whose
+   holidays Working Hours & Targets counts as days off), so the flags stay lined up: a small check
+   in the success green, nothing else. */
+.upcoming-holiday-target {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  margin-right: -4px;
+  color: var(--success);
+}
+
+.upcoming-holiday-target svg {
+  width: 12px;
+  height: 12px;
+}
+
 .upcoming-holiday-flag {
   flex-shrink: 0;
   width: 16px;

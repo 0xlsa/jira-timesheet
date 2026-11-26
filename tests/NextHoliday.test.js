@@ -250,6 +250,59 @@ describe('Upcoming public holidays - banner', () => {
     assert.equal(first.getAttribute('type'), 'button');
   });
 
+  it('marks the countries Working Hours & Targets counts with a check before the flag, in a column kept on every entry', () => {
+    const banner = newBanner();
+    const checks = () => banner.querySelectorAll('.upcoming-holiday').map((row) => {
+      const column = row.querySelector('.upcoming-holiday-target');
+      return column ? Boolean(column.querySelector('svg')) : null;
+    });
+    // Italy's: only its entry has the check; every entry keeps the column, before the flag.
+    render(banner, UPCOMING, { expanded: true, targetCountryCodes: ['IT'] });
+    assert.deepEqual(checks(), [false, true, false]);
+    assert.ok(banner.querySelector('.upcoming-holidays-list').classList.contains('has-target-column'));
+    for (const row of banner.querySelectorAll('.upcoming-holiday')) {
+      assert.deepEqual(row.children.map((el) => el.getAttribute('class')).slice(0, 2), ['upcoming-holiday-target', 'upcoming-holiday-flag']);
+      assert.equal(row.querySelector('.upcoming-holiday-target').getAttribute('aria-hidden'), 'true');
+    }
+    const italy = banner.querySelectorAll('.upcoming-holiday')[1];
+    assert.ok(italy.classList.contains('is-target'));
+    assert.equal(italy.querySelector('.upcoming-holiday-target').getAttribute('title'), 'Counted in Working Hours & Targets');
+    assert.equal(italy.getAttribute('aria-label'), 'Italy, Christmas Day, Dec 25, counted in Working Hours & Targets. Show its week');
+    assert.equal(banner.querySelector('.upcoming-holiday').getAttribute('aria-label'), 'South Africa, Day of Reconciliation, Dec 16. Show its week');
+    // No visible label: the text is as before.
+    assert.deepEqual(rows(banner)[1], ['🇮🇹', 'Italy · Christmas Day 🎄 · Dec 25']);
+
+    // Another country chosen: the check moves.
+    render(banner, UPCOMING, { expanded: true, targetCountryCodes: ['GB'] });
+    assert.deepEqual(checks(), [false, false, true]);
+    // Every selected country's: every entry.
+    render(banner, UPCOMING, { expanded: true, targetCountryCodes: ['ZA', 'IT', 'GB'] });
+    assert.deepEqual(checks(), [true, true, true]);
+    // None counted, or the counted country without a holiday listed: no check, and no column.
+    for (const targetCountryCodes of [[], ['FR']]) {
+      render(banner, UPCOMING, { expanded: true, targetCountryCodes });
+      assert.deepEqual(checks(), [null, null, null]);
+      assert.equal(banner.querySelector('.upcoming-holidays-list').classList.contains('has-target-column'), false);
+    }
+  });
+
+  it('draws the check small, in the success green, in a fixed-width column', () => {
+    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+    const rule = css.match(/\n\.upcoming-holiday-target \{([^}]*)\}/)[1];
+    for (const declaration of ['flex-shrink: 0;', 'width: 12px;', 'color: var(--success);']) assert.ok(rule.includes(declaration), declaration);
+    assert.doesNotMatch(css, /\.upcoming-holiday\.is-target[^{]*\{[^}]*background/, 'the entry itself isn\'t highlighted');
+  });
+
+  it('takes the counted countries from Working Hours & Targets\' public holidays choice, and follows it', () => {
+    const options = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
+    assert.match(options, /targetCountryCodes: holidayTargetCountries\(\)/);
+    const fn = options.slice(options.indexOf('function holidayTargetCountries()'));
+    assert.match(fn, /if \(!hours\?\.enabled\) return \[\];/);
+    assert.match(fn, /effectiveHolidayDaysOff\(hours\.holidayDaysOff, countryCodes\)/);
+    // A change of Working Hours & Targets, here or in another tab, moves it.
+    assert.equal(options.match(/showTargets\(\);\n\s*showUpcomingHolidays\(\);/g)?.length, 2);
+  });
+
   it('has a header that expands and collapses it, with the count, and the next date while collapsed', () => {
     const banner = newBanner();
     render(banner);

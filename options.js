@@ -65,7 +65,7 @@ import { createHolidayCache } from './src/holidays/holidayCache.js';
 import { createPublicHolidays } from './src/holidays/publicHolidays.js';
 import { createPublicHolidaysSettings } from './src/ui/publicHolidaysSettings.js';
 import { createWorkingHoursSettings, applyStatusColors } from './src/ui/workingHoursSettings.js';
-import { evaluateWeek, effectiveHolidayDaysOff, normalizeWorkingHours } from './src/worklog/workingHours.js';
+import { evaluateWeek, effectiveHolidayDaysOff, normalizeWorkingHours, HOLIDAYS_ALL, HOLIDAYS_NONE } from './src/worklog/workingHours.js';
 import { createAssignmentFieldsSettings } from './src/ui/assignmentFieldsSettings.js';
 import { createCollapsibleSection, createConnectionSection, shouldCollapseConnection } from './src/ui/connectionSection.js';
 import { createWeekPicker } from './src/ui/weekPicker.js';
@@ -417,8 +417,23 @@ function showUpcomingHolidays() {
   const holidays = savedSettings?.publicHolidays.showNext ? publicHolidays.upcomingHolidays(todayKey) : null;
   renderUpcomingHolidaysBanner(upcomingHolidaysBanner, holidays, todayKey, {
     countryName: holidayCountryName,
-    expanded: Boolean(savedSettings?.upcomingHolidaysExpanded)
+    expanded: Boolean(savedSettings?.upcomingHolidaysExpanded),
+    targetCountryCodes: holidayTargetCountries()
   });
+}
+
+/**
+ * The selected countries whose public holidays Working Hours & Targets counts as days off (its
+ * public holidays choice): one of them, every one, or none; none while it's off.
+ * @returns {Array<string>}
+ */
+function holidayTargetCountries() {
+  const hours = savedSettings?.workingHours;
+  const countryCodes = savedSettings?.publicHolidays.countryCodes ?? [];
+  if (!hours?.enabled) return [];
+  const choice = effectiveHolidayDaysOff(hours.holidayDaysOff, countryCodes);
+  if (choice === HOLIDAYS_NONE) return [];
+  return choice === HOLIDAYS_ALL ? countryCodes : [choice];
 }
 
 /**
@@ -478,6 +493,7 @@ const workingHoursSettings = createWorkingHoursSettings({
       return;
     }
     showTargets();
+    showUpcomingHolidays();
   }
 });
 
@@ -538,6 +554,7 @@ platform.watchStorage((changes) => {
       workingHoursSettings.fill(settings.workingHours);
     }
     showTargets();
+    showUpcomingHolidays();
   }, (err) => console.warn('Could not read the Working Hours & Targets settings:', err));
 });
 
