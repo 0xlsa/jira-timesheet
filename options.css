@@ -584,9 +584,11 @@ body {
   cursor: default;
 }
 
-/* Before the flag, a column kept on every entry while any has its check (the countries whose
-   holidays Working Hours & Targets counts as days off), so the flags stay lined up: a small check
-   in the success green, nothing else. */
+/* Before the flag, a column kept on every entry while any has its mark (the countries whose
+   holidays Working Hours & Targets counts as days off), so the flags stay lined up: the Primary
+   country indicator, a green circle (the default), a small check in the success green, or a star.
+   The column is the same fixed size whichever mark it holds, so changing it never moves the flags,
+   names, or dates; an emoji is drawn small inside it, never widening it. */
 .upcoming-holiday-target {
   display: inline-flex;
   flex-shrink: 0;
@@ -595,7 +597,10 @@ body {
   width: 12px;
   height: 12px;
   margin-right: -4px;
+  overflow: visible;
   color: var(--success);
+  font-size: 10px;
+  line-height: 1;
 }
 
 .upcoming-holiday-target svg {
@@ -5457,8 +5462,8 @@ select.is-invalid:focus {
 
 /* Calendar Preferences: a collapsible section, styled as Jira Connection (.connection-*). In its
    body, Week starts on, then Time format, each its label and a compact segmented control (Monday
-   and Sunday; 24-hour and 12-hour), styled as the Daily / Weekly Summary control (.view-tabs), with
-   its hint below. Native radio buttons, visually hidden, so the arrow keys move between them. */
+   and Sunday; 24-hour and 12-hour), styled as the Daily / Weekly Summary control (.view-tabs), then
+   Primary country indicator, its label and a compact list; each with its hint below. Native radio buttons, visually hidden, so the arrow keys move between them. */
 .calendar-preferences-row {
   display: flex;
   flex-wrap: wrap;
@@ -5475,6 +5480,14 @@ select.is-invalid:focus {
 
 .calendar-preferences-row-next {
   margin-top: 12px;
+}
+
+/* Primary country indicator: a compact list, as wide as its options (each mark and its name). */
+.calendar-preferences-select {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 60%;
+  padding: 6px 8px;
 }
 
 .week-start-control {

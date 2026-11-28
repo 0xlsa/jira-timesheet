@@ -225,10 +225,11 @@ describe('Week start - Calendar Preferences section', () => {
   function createSection() {
     const radios = [h('input', { type: 'radio', name: 'firstDayOfWeek', value: 'monday' }), h('input', { type: 'radio', name: 'firstDayOfWeek', value: 'sunday' })];
     const timeFormatRadios = [h('input', { type: 'radio', name: 'timeFormat', value: '24h' }), h('input', { type: 'radio', name: 'timeFormat', value: '12h' })];
+    const primaryCountryIndicatorSelect = h('select', {});
     const summary = h('span', {});
     const changes = [];
     const timeFormatChanges = [];
-    const section = createCalendarPreferences({ weekStartRadios: radios, timeFormatRadios, summary }, {
+    const section = createCalendarPreferences({ weekStartRadios: radios, timeFormatRadios, primaryCountryIndicatorSelect, summary }, {
       onFirstDayOfWeekChange: (value) => changes.push(value),
       onTimeFormatChange: (value) => timeFormatChanges.push(value)
     });
@@ -437,7 +438,7 @@ describe('Week start - page wiring', () => {
     assert.ok(load.indexOf('applyFirstDayOfWeek(') < load.indexOf('await loadWeek(client, { monday, sunday })'), 'before the week is fetched');
     assert.match(load, /if \(isReloadAfterBusy\) \{\s*isReloadAfterBusy = false;\s*loadAndRenderWorklogs\(\);/);
     assert.match(options, /if \(!\('firstDayOfWeek' in changes\)\) return;[\s\S]{0,300}if \(applyFirstDayOfWeek\(day\)\) loadAndRenderWorklogs\(\{ afterBusy: true \}\);/);
-    assert.match(fn('fillSettingsForm'), /calendarPreferences\.fill\(\{ firstDayOfWeek: settings\.firstDayOfWeek, timeFormat: settings\.timeFormat \}\);/);
+    assert.match(fn('fillSettingsForm'), /calendarPreferences\.fill\(\{ firstDayOfWeek: settings\.firstDayOfWeek, timeFormat: settings\.timeFormat, primaryCountryIndicator: settings\.primaryCountryIndicator \}\);/);
   });
 
   it('saves a new choice, then shows its week at once', () => {

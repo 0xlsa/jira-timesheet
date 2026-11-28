@@ -51,6 +51,12 @@
  *   'sunday' (Sunday to Saturday), for every week the timesheet shows, navigates, and totals; ISO
  *   8601 week numbers don't change with it. Saved on its own, by saveFirstDayOfWeek(). Missing
  *   (saved before it existed) or anything else: Monday.
+ * - primaryCountryIndicator: Calendar Preferences' Primary country indicator, the mark before the
+ *   primary holiday country's flag in Upcoming Public Holidays: 'check' (a green checkmark),
+ *   'circle' (a green circle), or 'star' (a favorite star); PRIMARY_COUNTRY_INDICATORS in
+ *   src/holidays/holidayIcons.js. Only how that country is marked, never which it is. Saved on its
+ *   own, by savePrimaryCountryIndicator(). Missing (saved before it existed) or anything else: the
+ *   green circle, the default.
  * - timeFormat: Calendar Preferences' Time format, '24h' or '12h', for every clock time the
  *   timesheet shows; only how they're shown (src/worklog/worklogUtils.js formatClockTime()). Saved
  *   on its own, by saveTimeFormat(). Missing (saved before it existed) or anything else: 24-hour.
@@ -66,6 +72,7 @@
  */
 
 import { normalizeCountryCode } from '../holidays/nagerDateClient.js';
+import { normalizePrimaryCountryIndicator } from '../holidays/holidayIcons.js';
 import { normalizeAssignmentFields, normalizeAssignmentFieldsBySite } from '../jira/assignmentFields.js';
 import {
   normalizeCustomViewsBySite, normalizeSiteViews, normalizeView, normalizeCustomViewOrderBySite, normalizeViewOrder, CUSTOM_VIEWS_VERSION, MAX_CUSTOM_VIEWS
@@ -99,6 +106,7 @@ const STORAGE_KEYS = [
   'worklogGroupsBySite',
   'firstDayOfWeek',
   'timeFormat',
+  'primaryCountryIndicator',
   'workingHours'
 ];
 
@@ -155,6 +163,7 @@ function normalizeWorkingIssuesGroupOrderBySite(raw) {
  *   worklogGroupsBySite: Record<string, { version: number, groups: Array<{ id: string, name: string }>, unsupported?: true }>,
  *   firstDayOfWeek: 'monday' | 'sunday',
  *   timeFormat: '24h' | '12h',
+ *   primaryCountryIndicator: 'check' | 'circle' | 'star',
  *   workingHours: ReturnType<typeof normalizeWorkingHours>
  * }}
  */
@@ -185,6 +194,7 @@ export function normalizeSettings(raw = {}) {
     worklogGroupsBySite: normalizeWorklogGroupsBySite(raw.worklogGroupsBySite),
     firstDayOfWeek: normalizeFirstDayOfWeek(raw.firstDayOfWeek),
     timeFormat: normalizeTimeFormat(raw.timeFormat),
+    primaryCountryIndicator: normalizePrimaryCountryIndicator(raw.primaryCountryIndicator),
     workingHours: normalizeWorkingHours(raw.workingHours)
   };
 }
@@ -366,6 +376,15 @@ export function createSettingsStore(storageArea) {
      */
     async saveTimeFormat(timeFormat) {
       await storageArea.set({ timeFormat: normalizeTimeFormat(timeFormat) });
+    },
+
+    /**
+     * Saves Calendar Preferences' Primary country indicator, on its own, as it changes; the other
+     * settings are kept.
+     * @param {'check' | 'circle' | 'star'} indicator - Anything else is saved as the green circle
+     */
+    async savePrimaryCountryIndicator(indicator) {
+      await storageArea.set({ primaryCountryIndicator: normalizePrimaryCountryIndicator(indicator) });
     },
 
     /**

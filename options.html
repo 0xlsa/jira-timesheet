@@ -483,8 +483,9 @@
             <hr class="settings-divider">
 
             <!-- Calendar Preferences (src/ui/calendarPreferences.js): Week starts on, Monday or Sunday, the first day
-                 of every week the timesheet shows, navigates, and totals; and Time format, 24-hour or 12-hour, how
-                 every clock time is shown. Saved as they change. Collapsible like the other sections, with the same
+                 of every week the timesheet shows, navigates, and totals; Time format, 24-hour or 12-hour, how
+                 every clock time is shown; and Primary country indicator, the mark before the primary holiday
+                 country's flag in Upcoming Public Holidays. Saved as they change. Collapsible like the other sections, with the same
                  styles (createCollapsibleSection() in src/ui/connectionSection.js), collapsed when the page opens.
                  Collapsed, the header shows both ("Mon–Sun · 24-hour"). -->
             <section id="calendarPreferencesSection" class="connection-section calendar-preferences-section is-collapsed" aria-labelledby="calendarPreferencesToggle">
@@ -546,6 +547,15 @@
                 </div>
                 <p id="timeFormatHint" class="field-hint calendar-preferences-hint">
                   Choose how times are displayed throughout the timesheet.
+                </p>
+                <!-- Its options (each mark and its name) are added by the script. -->
+                <div class="calendar-preferences-row calendar-preferences-row-next">
+                  <label for="primaryCountryIndicator" class="calendar-preferences-label">Primary country indicator</label>
+                  <select id="primaryCountryIndicator" class="calendar-preferences-select"
+                    aria-describedby="primaryCountryIndicatorHint"></select>
+                </div>
+                <p id="primaryCountryIndicatorHint" class="field-hint calendar-preferences-hint">
+                  Marks the country counted in Working Hours &amp; Targets in Upcoming Public Holidays.
                 </p>
               </div>
             </section>

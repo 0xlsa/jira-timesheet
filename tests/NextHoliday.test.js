@@ -250,18 +250,20 @@ describe('Upcoming public holidays - banner', () => {
     assert.equal(first.getAttribute('type'), 'button');
   });
 
-  it('marks the countries Working Hours & Targets counts with a check before the flag, in a column kept on every entry', () => {
+  it('marks the countries Working Hours & Targets counts before the flag, in a column kept on every entry', () => {
     const banner = newBanner();
+    // Whether each entry's column has the mark (the green circle, by default); null without a column.
     const checks = () => banner.querySelectorAll('.upcoming-holiday').map((row) => {
       const column = row.querySelector('.upcoming-holiday-target');
-      return column ? Boolean(column.querySelector('svg')) : null;
+      return column ? column.textContent !== '' || Boolean(column.querySelector('svg')) : null;
     });
     // Italy's: only its entry has the check; every entry keeps the column, before the flag.
     render(banner, UPCOMING, { expanded: true, targetCountryCodes: ['IT'] });
     assert.deepEqual(checks(), [false, true, false]);
     assert.ok(banner.querySelector('.upcoming-holidays-list').classList.contains('has-target-column'));
     for (const row of banner.querySelectorAll('.upcoming-holiday')) {
-      assert.deepEqual(row.children.map((el) => el.getAttribute('class')).slice(0, 2), ['upcoming-holiday-target', 'upcoming-holiday-flag']);
+      // The default mark, the green circle.
+      assert.deepEqual(row.children.map((el) => el.getAttribute('class')).slice(0, 2), ['upcoming-holiday-target is-circle', 'upcoming-holiday-flag']);
       assert.equal(row.querySelector('.upcoming-holiday-target').getAttribute('aria-hidden'), 'true');
     }
     const italy = banner.querySelectorAll('.upcoming-holiday')[1];

@@ -12,6 +12,30 @@
  * never in the country list in Settings.
  */
 
+/**
+ * The marks that can stand before the primary holiday country's flag in the Upcoming Public
+ * Holidays banner (the country, or countries, whose holidays Working Hours & Targets counts as
+ * days off): Calendar Preferences' Primary country indicator, as stored. The green circle is the
+ * default; the green checkmark is the drawn check shown before the choice existed.
+ */
+export const PRIMARY_COUNTRY_INDICATORS = Object.freeze([
+  Object.freeze({ id: 'check', name: 'Green checkmark', symbol: '\u2705' }),
+  Object.freeze({ id: 'circle', name: 'Green circle', symbol: '\u{1F7E2}' }),
+  Object.freeze({ id: 'star', name: 'Favorite star', symbol: '\u2B50' })
+]);
+export const DEFAULT_PRIMARY_COUNTRY_INDICATOR = 'circle';
+
+/**
+ * A stored primary country indicator, checked: one of PRIMARY_COUNTRY_INDICATORS' IDs, else the
+ * green circle, the default (also when it's missing, for settings saved before the choice existed).
+ *
+ * @param {unknown} value
+ * @returns {'check' | 'circle' | 'star'}
+ */
+export function normalizePrimaryCountryIndicator(value) {
+  return PRIMARY_COUNTRY_INDICATORS.some(({ id }) => id === value) ? value : DEFAULT_PRIMARY_COUNTRY_INDICATOR;
+}
+
 export const HOLIDAY_ICONS = {
   christmas: '🎄',
   boxingDay: '🎁',

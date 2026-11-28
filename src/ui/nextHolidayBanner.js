@@ -6,10 +6,12 @@
  * name, the holiday's name and festive icon, and its date, and is a button that goes to the
  * holiday's week.
  *
- * A small green check before the flag marks the countries whose public holidays Working Hours &
- * Targets counts as days off (its public holidays choice): one country's, or every selected
- * country's; none while it's off or counts none. Its column, before the flags, is kept on every
- * entry while any entry has the check, so the flags stay lined up.
+ * A small mark before the flag marks the primary holiday countries: those whose public holidays
+ * Working Hours & Targets counts as days off (its public holidays choice), one country's, or every
+ * selected country's; none while it's off or counts none. The mark is Calendar Preferences'
+ * Primary country indicator: a green circle (the default), a small green check (as it was before
+ * the choice existed), or a star. Its column, before the flags, is the same fixed width whichever mark it is, and kept
+ * on every entry while any entry has the mark, so the flags, names, and dates stay lined up.
  *
  * The header is the expand/collapse control: a chevron first (down while collapsed, up while
  * expanded), then "🎉 Upcoming public holidays (3)", and, while collapsed, "· Next: Dec 16". Collapsed,
@@ -20,7 +22,7 @@
  */
 
 import { h, svg } from './dom.js';
-import { countryFlag } from '../holidays/holidayIcons.js';
+import { countryFlag, normalizePrimaryCountryIndicator, PRIMARY_COUNTRY_INDICATORS } from '../holidays/holidayIcons.js';
 
 export const BANNER_ICON = '🎉';
 export const BANNER_TITLE = 'Upcoming public holidays';
@@ -62,6 +64,23 @@ export function setUpcomingHolidaysExpanded(banner, expanded) {
 }
 
 /**
+ * The mark before a primary holiday country's flag, for the Primary country indicator: the green
+ * checkmark as it was before the choice existed (a small drawn check in the success green), or the
+ * green circle (the default) or star as their emoji.
+ * @param {unknown} indicator
+ * @returns {() => Node | string} A new mark each time
+ */
+function primaryCountryMark(indicator) {
+  const id = normalizePrimaryCountryIndicator(indicator);
+  if (id === 'check') {
+    return () => svg('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+      svg('polyline', { points: '20 6 9 17 4 12' }));
+  }
+  const { symbol } = PRIMARY_COUNTRY_INDICATORS.find((option) => option.id === id);
+  return () => symbol;
+}
+
+/**
  * Shows the upcoming holidays, or hides the banner.
  *
  * @param {HTMLElement} banner
@@ -72,9 +91,10 @@ export function setUpcomingHolidaysExpanded(banner, expanded) {
  * @param {(countryCode: string) => string} [options.countryName] - A country's name (publicHolidays.countryName())
  * @param {boolean} [options.expanded=false]
  * @param {Array<string>} [options.targetCountryCodes=[]] - The countries whose holidays Working Hours &
- *   Targets counts as days off, which get the check
+ *   Targets counts as days off (the primary holiday countries), which get the mark
+ * @param {'check' | 'circle' | 'star'} [options.indicator='circle'] - Their mark (Primary country indicator)
  */
-export function renderUpcomingHolidaysBanner(banner, holidays, todayKey, { countryName = (code) => code, expanded = false, targetCountryCodes = [] } = {}) {
+export function renderUpcomingHolidaysBanner(banner, holidays, todayKey, { countryName = (code) => code, expanded = false, targetCountryCodes = [], indicator } = {}) {
   if (!holidays?.length) {
     banner.classList.add('hidden');
     banner.replaceChildren();
@@ -84,6 +104,7 @@ export function renderUpcomingHolidaysBanner(banner, holidays, todayKey, { count
   const next = formatHolidayDate(holidays[0].dateKey, todayKey);
   const counts = (countryCode) => targetCountryCodes.includes(countryCode);
   const checkColumn = holidays.some(({ countryCode }) => counts(countryCode));
+  const mark = primaryCountryMark(indicator);
 
   banner.replaceChildren(
     h('button', {
@@ -109,9 +130,10 @@ export function renderUpcomingHolidaysBanner(banner, holidays, todayKey, { count
               type: 'button', class: `upcoming-holiday${target ? ' is-target' : ''}`, 'data-action': 'show-holiday-week', 'data-date': dateKey, 'data-country-code': countryCode,
               'aria-label': `${country}, ${name}, ${date}${target ? ', counted in Working Hours & Targets' : ''}. Show its week`
             },
-              checkColumn && h('span', { class: 'upcoming-holiday-target', 'aria-hidden': 'true', title: target ? 'Counted in Working Hours & Targets' : null },
-                target && svg('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
-                  svg('polyline', { points: '20 6 9 17 4 12' }))),
+              checkColumn && h('span', {
+                class: `upcoming-holiday-target is-${normalizePrimaryCountryIndicator(indicator)}`, 'aria-hidden': 'true',
+                title: target ? 'Counted in Working Hours & Targets' : null
+              }, target && mark()),
               h('span', { class: 'upcoming-holiday-flag', 'aria-hidden': 'true' }, countryFlag(countryCode)),
               h('span', { class: 'upcoming-holiday-text' },
                 h('span', { class: 'upcoming-holiday-country' }, country),

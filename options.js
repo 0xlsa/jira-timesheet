@@ -65,6 +65,7 @@ import { loadAboutInfo, renderAboutSection, renderSettingsVersion } from './src/
 import { createNagerDateClient } from './src/holidays/nagerDateClient.js';
 import { createHolidayCache } from './src/holidays/holidayCache.js';
 import { createPublicHolidays } from './src/holidays/publicHolidays.js';
+import { normalizePrimaryCountryIndicator } from './src/holidays/holidayIcons.js';
 import { createPublicHolidaysSettings } from './src/ui/publicHolidaysSettings.js';
 import { createWorkingHoursSettings, applyStatusColors } from './src/ui/workingHoursSettings.js';
 import { createCalendarPreferences } from './src/ui/calendarPreferences.js';
@@ -211,6 +212,7 @@ const weekStartMonday = document.getElementById('weekStartMonday');
 const weekStartSunday = document.getElementById('weekStartSunday');
 const timeFormat24h = document.getElementById('timeFormat24h');
 const timeFormat12h = document.getElementById('timeFormat12h');
+const primaryCountryIndicatorSelect = document.getElementById('primaryCountryIndicator');
 
 // Working Hours & Targets section of the Settings form
 const workingHoursSection = document.getElementById('workingHoursSection');
@@ -443,7 +445,8 @@ function showUpcomingHolidays() {
   renderUpcomingHolidaysBanner(upcomingHolidaysBanner, holidays, todayKey, {
     countryName: holidayCountryName,
     expanded: Boolean(savedSettings?.upcomingHolidaysExpanded),
-    targetCountryCodes: holidayTargetCountries()
+    targetCountryCodes: holidayTargetCountries(),
+    indicator: savedSettings?.primaryCountryIndicator
   });
 }
 
@@ -485,14 +488,16 @@ platform.watchStorage((changes) => {
 });
 
 // Calendar Preferences (src/ui/calendarPreferences.js): Week starts on, Monday or Sunday, for every
-// week the timesheet shows, navigates, and totals; and Time format, 24-hour or 12-hour, for every
-// clock time shown. One choice each for every Jira site. Saved as they change; the page follows at
+// week the timesheet shows, navigates, and totals; Time format, 24-hour or 12-hour, for every
+// clock time shown; and Primary country indicator, the mark before the primary holiday country's
+// flag in Upcoming Public Holidays. One choice each for every Jira site. Saved as they change; the page follows at
 // once. Collapsible like the other sections, independently of them: collapsed when the page opens,
 // then as the user leaves it.
 createCollapsibleSection({ section: calendarPreferencesSection, toggle: calendarPreferencesToggle, body: calendarPreferencesBody }, { expanded: false });
 const calendarPreferences = createCalendarPreferences({
   weekStartRadios: [weekStartMonday, weekStartSunday],
   timeFormatRadios: [timeFormat24h, timeFormat12h],
+  primaryCountryIndicatorSelect,
   summary: calendarPreferencesSummary
 }, {
   async onFirstDayOfWeekChange(day) {
@@ -516,6 +521,18 @@ const calendarPreferences = createCalendarPreferences({
       return;
     }
     applyTimeFormat(format);
+  },
+  async onPrimaryCountryIndicatorChange(indicator) {
+    try {
+      await settingsStore.savePrimaryCountryIndicator(indicator);
+      savedSettings = await settingsStore.load();
+    } catch (err) {
+      console.warn('Could not save the Calendar Preferences settings:', err);
+      calendarPreferences.fill({ primaryCountryIndicator: savedSettings?.primaryCountryIndicator });
+      return;
+    }
+    // Only the mark changes: which countries have it, and the holidays, are as they were.
+    showUpcomingHolidays();
   }
 });
 
@@ -582,6 +599,16 @@ platform.watchStorage((changes) => {
   if (savedSettings) savedSettings = { ...savedSettings, timeFormat: format };
   calendarPreferences.fill({ timeFormat: format });
   applyTimeFormat(format);
+});
+
+// The primary country indicator changed in another tab or window: mark the primary holiday
+// country with it here too.
+platform.watchStorage((changes) => {
+  if (!('primaryCountryIndicator' in changes)) return;
+  const indicator = normalizePrimaryCountryIndicator(changes.primaryCountryIndicator.newValue);
+  if (savedSettings) savedSettings = { ...savedSettings, primaryCountryIndicator: indicator };
+  calendarPreferences.fill({ primaryCountryIndicator: indicator });
+  showUpcomingHolidays();
 });
 
 // Working Hours & Targets (src/worklog/workingHours.js): the expected hours for each weekday, which
@@ -2900,7 +2927,7 @@ function fillSettingsForm(settings) {
   jiraEmailInput.value = settingsDraft.email;
   jiraTokenInput.value = settingsDraft.tokensByType[deploymentType];
   publicHolidaysSettings.fill(settings.publicHolidays);
-  calendarPreferences.fill({ firstDayOfWeek: settings.firstDayOfWeek, timeFormat: settings.timeFormat });
+  calendarPreferences.fill({ firstDayOfWeek: settings.firstDayOfWeek, timeFormat: settings.timeFormat, primaryCountryIndicator: settings.primaryCountryIndicator });
   workingHoursSettings.fill(settings.workingHours);
   applyStatusColors(document.documentElement, settings.workingHours.colors);
   showWorkingHoursHolidays(settings);
