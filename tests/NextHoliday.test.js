@@ -299,10 +299,11 @@ describe('Upcoming public holidays - banner', () => {
     const options = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
     assert.match(options, /targetCountryCodes: holidayTargetCountries\(\)/);
     const fn = options.slice(options.indexOf('function holidayTargetCountries()'));
-    assert.match(fn, /if \(!hours\?\.enabled\) return \[\];/);
+    assert.match(fn, /return savedSettings\?\.workingHours\?\.enabled \? primaryHolidayCountries\(savedSettings\) : \[\];/);
     assert.match(fn, /effectiveHolidayDaysOff\(hours\.holidayDaysOff, countryCodes\)/);
-    // A change of Working Hours & Targets, here or in another tab, moves it.
-    assert.equal(options.match(/showTargets\(\);\n\s*showUpcomingHolidays\(\);/g)?.length, 2);
+    // A change of Working Hours & Targets, here or in another tab, or of the primary country in
+    // Public Holidays' Countries list, moves it.
+    assert.equal(options.match(/showTargets\(\);\n\s*showUpcomingHolidays\(\);/g)?.length, 3);
   });
 
   it('has a header that expands and collapses it, with the count, and the next date while collapsed', () => {

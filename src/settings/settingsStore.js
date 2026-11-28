@@ -51,7 +51,7 @@
  *   'sunday' (Sunday to Saturday), for every week the timesheet shows, navigates, and totals; ISO
  *   8601 week numbers don't change with it. Saved on its own, by saveFirstDayOfWeek(). Missing
  *   (saved before it existed) or anything else: Monday.
- * - primaryCountryIndicator: Calendar Preferences' Primary country indicator, the mark before the
+ * - primaryCountryIndicator: Public Holidays' Primary country indicator, the mark before the
  *   primary holiday country's flag in Upcoming Public Holidays: 'check' (a green checkmark),
  *   'circle' (a green circle), or 'star' (a favorite star); PRIMARY_COUNTRY_INDICATORS in
  *   src/holidays/holidayIcons.js. Only how that country is marked, never which it is. Saved on its
@@ -379,7 +379,7 @@ export function createSettingsStore(storageArea) {
     },
 
     /**
-     * Saves Calendar Preferences' Primary country indicator, on its own, as it changes; the other
+     * Saves Public Holidays' Primary country indicator, on its own, as it changes; the other
      * settings are kept.
      * @param {'check' | 'circle' | 'star'} indicator - Anything else is saved as the green circle
      */

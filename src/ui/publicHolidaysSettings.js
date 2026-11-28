@@ -7,8 +7,28 @@
  * Any number of countries can be selected. Each is listed with a remove (✕) button; choosing a
  * country in the list adds it, and it then leaves the list. Both are in alphabetical order by
  * country name, whatever order the countries were added in (that order is only how they're
- * displayed: they're saved in the order they were added, as before). Countries are shown by name
- * only: no flags here (flags mark holidays, on the timesheet and the banner).
+ * displayed: they're saved in the order they were added, as before). The selected countries show
+ * their flag before their name, as Upcoming Public Holidays does; the country list to add one
+ * shows names only.
+ *
+ * Below the countries, two settings of the primary holiday country: the country whose public
+ * holidays Working Hours & Targets counts as days off (that setting's public holidays choice, which
+ * is all the primary country is), and its mark in Upcoming Public Holidays.
+ *
+ * - Primary country indicator: which mark it is (a green circle, a green checkmark, or a favorite
+ *   star), the three side by side, each a small button of the same size showing only the mark
+ *   itself, drawn as in the banner, named in a tooltip and for assistive technology (radio
+ *   buttons, so the arrow keys move between them; through `onIndicatorChange`). Only the mark:
+ *   never which country is primary.
+ * - Primary holiday country: a list of the selected countries (flag and name, in the countries'
+ *   order) to choose the one (through `onPrimaryChange`). The page says which it is (setPrimary()).
+ *   A choice saved before the list existed, of every selected country or of none, shows as such
+ *   until a country is chosen. Adding a country leaves the choice as it is, unless there's no
+ *   primary country, when the country added becomes it. Removing the chosen country passes it to
+ *   the first country left, or to none when no country is left (the list is then empty).
+ *
+ * The country rows themselves have no mark: their flag, name, and remove button only. Like the
+ * rest of the section, both settings can only be changed while the feature is on.
  *
  * Everything applies as soon as it changes, without Save Settings (which saves it too): the
  * feature switch and the countries through `onChange`, once they're valid, and the banner switch
@@ -30,6 +50,8 @@
 
 import { h } from './dom.js';
 import { normalizeCountryCode } from '../holidays/nagerDateClient.js';
+import { countryFlag, normalizePrimaryCountryIndicator, PRIMARY_COUNTRY_INDICATORS } from '../holidays/holidayIcons.js';
+import { renderPrimaryCountryMark } from './nextHolidayBanner.js';
 
 export const SELECT_COUNTRY_LABEL = 'Select a country…';
 export const ADD_COUNTRY_LABEL = 'Add another country…';
@@ -72,13 +94,22 @@ export function validatePublicHolidays({ enabled, countryCodes = [], showNext = 
  * @param {HTMLElement} elements.error - Validation errors (`.field-error`)
  * @param {HTMLInputElement} [elements.showNext] - Show Upcoming Public Holidays checkbox (role="switch")
  * @param {HTMLElement} [elements.summary] - The section header's summary
+ * @param {HTMLElement} [elements.indicator] - Primary country indicator: its radio group, filled here
+ * @param {HTMLSelectElement} [elements.primarySelect] - Primary holiday country: the selected
+ *   countries, filled here
  * @param {{ getCountries: Function, peekCountries: Function }} cache - From createHolidayCache()
  * @param {object} [options]
  * @param {(value: { enabled: boolean, countryCodes: string[], showNext: boolean }) => void} [options.onChange] -
  *   Called when the feature switch or the countries change to a valid value
  * @param {(showNext: boolean) => void} [options.onShowNextChange] - Called when the banner switch changes
+ * @param {(countryCode: string | null) => void} [options.onPrimaryChange] - Called with the country
+ *   to make the primary holiday country (Working Hours & Targets' public holidays choice): one
+ *   chosen in Primary holiday country, the one added when there was none, the next one when the
+ *   chosen country is removed, or null when no country is left. Shown as chosen at once.
+ * @param {(indicator: 'check' | 'circle' | 'star') => void} [options.onIndicatorChange] - Called when
+ *   another primary country indicator is chosen
  */
-export function createPublicHolidaysSettings({ toggle, select, list, status, error, showNext, summary }, cache, { onChange = () => {}, onShowNextChange = () => {} } = {}) {
+export function createPublicHolidaysSettings({ toggle, select, list, status, error, showNext, summary, indicator, primarySelect }, cache, { onChange = () => {}, onShowNextChange = () => {}, onPrimaryChange = () => {}, onIndicatorChange = () => {} } = {}) {
   let countries = null;
   // Known while the list is unavailable: the cached names, if any.
   let cachedCountries = null;
@@ -87,12 +118,49 @@ export function createPublicHolidaysSettings({ toggle, select, list, status, err
   let selected = [];
   // Bumped by fill(), so a list arriving for an earlier visit doesn't change this one.
   let visit = 0;
+  // The primary countries (Working Hours & Targets' public holidays choice), and their mark.
+  let primary = { countryCodes: [], indicator: undefined };
 
   const known = () => countries ?? cachedCountries;
   const nameOf = (code) => known()?.find((country) => country.countryCode === code)?.name ?? code;
   const byName = (a, b) => COLLATOR.compare(a.name, b.name);
   /** The selected countries' codes, as listed: alphabetically by name. */
   const listedCodes = () => selected.map((code) => ({ code, name: nameOf(code) })).sort(byName).map(({ code }) => code);
+  // Each mark alone, as it's drawn everywhere else; the radio button itself is hidden, its card
+  // showing it, and the mark is named in a tooltip and for assistive technology ("Green circle").
+  indicator?.replaceChildren(...PRIMARY_COUNTRY_INDICATORS.map(({ id, name }) => h('label', { class: 'holidays-indicator-option', title: name },
+    h('input', { type: 'radio', name: 'primaryCountryIndicator', value: id, class: 'holidays-indicator-input', 'aria-label': name }),
+    h('span', { class: 'holidays-indicator-card' },
+      h('span', { class: 'holidays-indicator-mark', 'aria-hidden': 'true' }, renderPrimaryCountryMark(id))))));
+  const indicatorInputs = () => indicator?.querySelectorAll('.holidays-indicator-input') ?? [];
+
+  /** The selected countries that are primary: the one chosen, every one, or none. */
+  const primaryCodes = () => selected.filter((code) => primary.countryCodes.includes(code));
+
+  // A choice saved before Primary holiday country existed, of more than one country (every
+  // selected country) or none: shown as such, first in the list, until a country is chosen.
+  const EVERY_COUNTRY = 'Every selected country';
+  const NO_COUNTRY = 'None';
+
+  /** Primary holiday country: the selected countries, in their order, the primary one chosen. */
+  function renderPrimarySelect() {
+    if (!primarySelect) return;
+    const chosen = primaryCodes();
+    const legacy = selected.length === 0 ? null : chosen.length > 1 ? EVERY_COUNTRY : chosen.length === 0 ? NO_COUNTRY : null;
+    primarySelect.replaceChildren(
+      ...(legacy ? [h('option', { value: '' }, legacy)] : []),
+      ...listedCodes().map((code) => h('option', { value: code }, `${countryFlag(code)} ${nameOf(code)}`)));
+    primarySelect.value = chosen.length === 1 ? chosen[0] : '';
+  }
+
+  /** Makes a selected country the primary one, at once, unless it's already the only one. */
+  function choosePrimary(code) {
+    if (!selected.includes(code) || (primaryCodes().length === 1 && primaryCodes()[0] === code)) return;
+    primary = { ...primary, countryCodes: [code] };
+    render();
+    updateEnabled();
+    onPrimaryChange(code);
+  }
 
   function render() {
     // Selected countries leave the list; a saved country stays listed while the list is unavailable.
@@ -106,19 +174,26 @@ export function createPublicHolidaysSettings({ toggle, select, list, status, err
     list.replaceChildren(...listedCodes().map((code) => {
       const name = nameOf(code);
       return h('li', { class: 'holidays-country', 'data-country-code': code },
-        h('span', { class: 'holidays-country-name' }, name),
+        // The country: its flag and name.
+        h('span', { class: 'holidays-country-content' },
+          h('span', { class: 'holidays-country-flag', 'aria-hidden': 'true' }, countryFlag(code)),
+          h('span', { class: 'holidays-country-name' }, name)),
         h('button', {
           type: 'button', class: 'holidays-country-remove', 'data-action': 'remove-country', 'data-country-code': code,
           'aria-label': `Remove ${name}`, title: 'Remove', disabled: !toggle.checked
         }, '✕'));
     }));
     list.classList.toggle('hidden', selected.length === 0);
+    renderPrimarySelect();
+    for (const input of indicatorInputs()) input.checked = input.value === normalizePrimaryCountryIndicator(primary.indicator);
   }
 
   function updateEnabled() {
     select.disabled = !toggle.checked;
     for (const button of list.querySelectorAll('[data-action="remove-country"]')) button.disabled = !toggle.checked;
+    if (primarySelect) primarySelect.disabled = !toggle.checked || selected.length === 0;
     if (showNext) showNext.disabled = !toggle.checked;
+    for (const input of indicatorInputs()) input.disabled = !toggle.checked;
     renderSummary();
   }
 
@@ -188,10 +263,16 @@ export function createPublicHolidaysSettings({ toggle, select, list, status, err
     const code = select.value;
     if (!code) return;
     clearError();
+    // No primary country yet: the one added becomes it.
+    const hadPrimary = primaryCodes().length > 0;
     if (!selected.includes(code)) selected = [...selected, code];
     render();
     updateEnabled();
     applyChange();
+    if (!hadPrimary) choosePrimary(code);
+  });
+  primarySelect?.addEventListener('change', () => {
+    if (primarySelect.value) choosePrimary(primarySelect.value);
   });
   list.addEventListener('click', (event) => {
     const button = event.target?.closest?.('[data-action="remove-country"]');
@@ -209,6 +290,24 @@ export function createPublicHolidaysSettings({ toggle, select, list, status, err
     const nextCode = listed[index] ?? listed[index - 1];
     (nextCode ? list.querySelector(`[data-action="remove-country"][data-country-code="${nextCode}"]`) : select)?.focus();
     applyChange();
+    // The chosen country removed: the first country left takes its place, or none is chosen.
+    if (primary.countryCodes.length === 1 && primary.countryCodes[0] === code) {
+      const next = listed[0] ?? null;
+      primary = { ...primary, countryCodes: next ? [next] : [] };
+      render();
+      updateEnabled();
+      onPrimaryChange(next);
+    }
+  });
+  indicator?.addEventListener('change', (event) => {
+    const input = event.target;
+    if (!input?.classList?.contains('holidays-indicator-input') || !input.checked) return;
+    const next = normalizePrimaryCountryIndicator(input.value);
+    if (next === normalizePrimaryCountryIndicator(primary.indicator)) return;
+    primary = { ...primary, indicator: next };
+    render();
+    updateEnabled();
+    onIndicatorChange(next);
   });
   showNext?.addEventListener('change', () => {
     saved = { ...saved, showNext: showNext.checked };
@@ -242,6 +341,19 @@ export function createPublicHolidaysSettings({ toggle, select, list, status, err
       render();
       updateEnabled();
       if (saved.enabled) await loadCountries();
+    },
+
+    /**
+     * Shows which countries are primary (Working Hours & Targets' public holidays choice), in
+     * Primary holiday country, and their mark, in Primary country indicator.
+     * @param {{ countryCodes?: string[], indicator?: string }} options - The primary countries: the
+     *   one chosen, every selected one, or none
+     */
+    setPrimary({ countryCodes = [], indicator } = {}) {
+      if (countryCodes.join() === primary.countryCodes.join() && indicator === primary.indicator) return;
+      primary = { countryCodes: [...countryCodes], indicator };
+      render();
+      updateEnabled();
     },
 
     /**

@@ -890,8 +890,6 @@ describe('Working Hours & Targets - Settings section', () => {
       overtimePreview: h('ul', {}),
       legend: h('ul', {}),
       colorsReset: h('button', { type: 'button' }),
-      holidaysRow: h('div', { class: 'hidden' }),
-      holidays: h('select', {}),
       error: h('div', { class: 'field-error' })
     };
     const changes = [];
@@ -1124,19 +1122,18 @@ describe('Working Hours & Targets - Settings section', () => {
     assert.deepEqual(text(), ['Below target', 'Target reached', 'Overtime']);
   });
 
-  it('offers the public holidays choice only while Public Holidays is on, with each country when there are several', () => {
-    const { section, holidaysRow, holidays, changes } = createSection();
-    assert.ok(holidaysRow.classList.contains('hidden'));
-    section.setPublicHolidays({ enabled: true, countryCodes: ['IT'], countryName: () => 'Italy' });
-    assert.ok(!holidaysRow.classList.contains('hidden'));
-    assert.deepEqual(holidays.querySelectorAll('option').map((o) => [o.getAttribute('value'), o.textContent]), [['all', 'Yes'], ['none', 'No']]);
-    section.setPublicHolidays({ enabled: true, countryCodes: ['IT', 'PT'], countryName: (code) => ({ IT: 'Italy', PT: 'Portugal' })[code] });
-    assert.deepEqual(holidays.querySelectorAll('option').map((o) => o.textContent), ['Every selected country', 'Italy only', 'Portugal only', 'None']);
-    holidays.value = 'PT';
-    holidays.dispatchEvent({ type: 'change' });
-    assert.equal(changes.at(-1).holidayDaysOff, 'PT');
-    section.setPublicHolidays({ enabled: false, countryCodes: ['IT', 'PT'] });
-    assert.ok(holidaysRow.classList.contains('hidden'));
+  it('has no public holidays choice of its own, and keeps the saved one through every change', () => {
+    // The primary holiday country is chosen in Public Holidays' Countries list.
+    const { section, inputs, threshold, changes, type } = createSection(normalizeWorkingHours({ ...defaultWorkingHours(), holidayDaysOff: 'PT' }));
+    assert.equal(section.setPublicHolidays, undefined);
+    type(inputs[0], '6');
+    type(threshold, '45');
+    assert.ok(changes.length > 0 && changes.every((hours) => hours.holidayDaysOff === 'PT'));
+    for (const choice of ['all', 'none', 'IT']) {
+      section.fill(normalizeWorkingHours({ ...defaultWorkingHours(), holidayDaysOff: choice }));
+      type(inputs[1], '7');
+      assert.equal(changes.at(-1).holidayDaysOff, choice, choice);
+    }
   });
 
   it('says the weekly target in the header summary, following the schedule as it changes', () => {
@@ -1250,7 +1247,7 @@ describe('Working Hours & Targets - stylesheet and page', () => {
     assert.ok(html.indexOf('id="publicHolidaysSection"') < html.indexOf('id="workingHoursSection"'));
     assert.ok(html.indexOf('id="workingHoursSection"') < html.indexOf('</form>'));
     assert.doesNotMatch(html.slice(html.indexOf('id="workingHoursSection"'), html.indexOf('</form>')), /<section /, 'nothing after it');
-    for (const id of ['workingHoursDays', 'workingHoursWeekly', 'workingHoursThreshold', 'workingHoursLegend', 'workingHoursHolidays', 'workingHoursError']) {
+    for (const id of ['workingHoursDays', 'workingHoursWeekly', 'workingHoursThreshold', 'workingHoursLegend', 'workingHoursError']) {
       assert.match(html, new RegExp(`id="${id}"`));
     }
     // Named for what it does, never for a color (the overtime color can be any).
@@ -1315,7 +1312,7 @@ describe('Working Hours & Targets - collapsible section', () => {
     assert.match(markup, /Enable Working Hours &amp; Targets/);
     const body = markup.slice(bodyAt);
     assert.match(body, /<fieldset id="workingHoursControls" class="working-hours-group">/);
-    for (const id of ['workingHoursDays', 'workingHoursWeekly', 'workingHoursThreshold', 'workingHoursLegend', 'workingHoursHolidays', 'workingHoursError']) {
+    for (const id of ['workingHoursDays', 'workingHoursWeekly', 'workingHoursThreshold', 'workingHoursLegend', 'workingHoursError']) {
       assert.ok(body.includes(`id="${id}"`), id);
     }
   });
@@ -1369,8 +1366,6 @@ describe('Working Hours & Targets - status colors', () => {
       overtimePreview: h('ul', {}),
       legend: h('ul', {}),
       colorsReset: h('button', { type: 'button' }),
-      holidaysRow: h('div', { class: 'hidden' }),
-      holidays: h('select', {}),
       error: h('div', { class: 'field-error' })
     };
     const changes = [];
@@ -1546,8 +1541,6 @@ describe('Working Hours & Targets - linked percentage and additional time', () =
         overtimePreview: h('ul', {}),
         legend: h('ul', {}),
         colorsReset: h('button', { type: 'button' }),
-        holidaysRow: h('div', { class: 'hidden' }),
-        holidays: h('select', {}),
         error: h('div', { class: 'field-error' })
       };
       const changes = [];

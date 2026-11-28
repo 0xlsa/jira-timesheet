@@ -15,7 +15,7 @@
 /**
  * The marks that can stand before the primary holiday country's flag in the Upcoming Public
  * Holidays banner (the country, or countries, whose holidays Working Hours & Targets counts as
- * days off): Calendar Preferences' Primary country indicator, as stored. The green circle is the
+ * days off): Public Holidays' Primary country indicator, as stored. The green circle is the
  * default; the green checkmark is the drawn check shown before the choice existed.
  */
 export const PRIMARY_COUNTRY_INDICATORS = Object.freeze([

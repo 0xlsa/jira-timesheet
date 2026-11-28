@@ -274,15 +274,16 @@ describe('Public Holidays settings', () => {
     assert.deepEqual(page.applied.at(-1), { enabled: true, countryCodes: ['ZA'], showNext: true });
   });
 
-  it('shows no flags in the country list or the selected countries', async () => {
+  it('shows each selected country\'s flag before its name, and no flags in the country list to add one', async () => {
     const page = setup(fakeCache({ cached: COUNTRIES }));
     await page.section.fill({ enabled: true, countryCodes: ['IT', 'ZA'] });
     await flush();
     // Regional indicator symbols (U+1F1E6 to U+1F1FF) make up every flag emoji.
     const flags = /[\u{1F1E6}-\u{1F1FF}]/u;
     assert.doesNotMatch(page.select.textContent, flags);
-    assert.doesNotMatch(page.list.textContent, flags);
-    assert.doesNotMatch(read('../src/ui/publicHolidaysSettings.js'), /countryFlag|holidayIcons/);
+    assert.deepEqual(page.list.querySelectorAll('.holidays-country').map((row) => [row.querySelector('.holidays-country-flag').textContent, row.querySelector('.holidays-country-name').textContent]),
+      [['\u{1F1EE}\u{1F1F9}', 'Italy'], ['\u{1F1FF}\u{1F1E6}', 'South Africa']]);
+    assert.equal(page.list.querySelector('.holidays-country-flag').getAttribute('aria-hidden'), 'true', 'the name says it');
   });
 });
 

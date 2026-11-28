@@ -1,7 +1,7 @@
 /**
  * The Working Hours & Targets section of Settings: the expected hours for each weekday, their
- * weekly total, how far over a day's target counts as overtime, and whose public holidays are days
- * off. The calculations are in src/worklog/workingHours.js.
+ * weekly total, and how far over a day's target counts as overtime. The calculations are in
+ * src/worklog/workingHours.js.
  *
  * Each weekday is a column: its name, a button that turns it on or off as a working day, above its
  * hours, from the first day of the week (Monday or Sunday, as Calendar Preferences has it;
@@ -33,8 +33,9 @@
  * and overtime, a preview (its color and name only) and the colors to choose from (STATUS_COLORS,
  * as radio buttons, so the arrow keys move between them). Choosing one applies it at once; Reset to
  * defaults brings back amber, blue, and green, and nothing else. The colors themselves are set
- * on the page by applyStatusColors(). The public holidays choice shows only while Public
- * Holidays is on.
+ * on the page by applyStatusColors(). Whose public holidays are days off (the schedule's
+ * `holidayDaysOff`) isn't chosen here: it's the primary holiday country, chosen in Public
+ * Holidays' Countries list (src/ui/publicHolidaysSettings.js); this section keeps it as saved.
  *
  * The Enable Working Hours & Targets switch turns the whole feature on or off. Off, the settings
  * are kept as they are but can't be changed (`controls`, a fieldset, is disabled), and turning it
@@ -49,9 +50,9 @@
 import { h } from './dom.js';
 import { formatDuration } from '../worklog/worklogUtils.js';
 import {
-  WEEKDAYS, STATUS_COLORS, COLORED_STATUSES, DEFAULT_STATUS_COLORS, DEFAULT_DAY_MINUTES, MAX_DAY_MINUTES, MAX_OVERTIME_PERCENT, HOLIDAYS_ALL, HOLIDAYS_NONE,
+  WEEKDAYS, STATUS_COLORS, COLORED_STATUSES, DEFAULT_STATUS_COLORS, DEFAULT_DAY_MINUTES, MAX_DAY_MINUTES, MAX_OVERTIME_PERCENT,
   defaultWorkingHours, normalizeWorkingHours, isWorkingDay, weekdayOrder, weeklyMinutes, spreadWeeklyMinutes, formatHoursInput,
-  parseHoursInput, effectiveHolidayDaysOff, overtimeLimitSeconds, isOvertimePercent, overtimeMinutesFor, percentForMinutes
+  parseHoursInput, overtimeLimitSeconds, isOvertimePercent, overtimeMinutesFor, percentForMinutes
 } from '../worklog/workingHours.js';
 
 export const DAY_HOURS_MESSAGE = 'Enter up to 24 hours for a day, such as 8, 7.5, or 7:30.';
@@ -122,17 +123,14 @@ export function applyStatusColors(root, colors) {
  * @param {HTMLElement} elements.overtimePreview - When overtime starts, one line for each daily target (`ul`)
  * @param {HTMLElement} elements.legend - Status Colors: each status's preview and colors (`ul`)
  * @param {HTMLButtonElement} elements.colorsReset - Reset to defaults (the status colors only)
- * @param {HTMLElement} elements.holidaysRow - The public holidays choice's row, shown while Public Holidays is on
- * @param {HTMLSelectElement} elements.holidays - Whose public holidays are days off
  * @param {HTMLElement} elements.error - Validation errors (`.field-error`)
  * @param {object} [options]
  * @param {(hours: ReturnType<typeof defaultWorkingHours>) => void} [options.onChange] - Called with
  *   the whole schedule when it changes to a valid value
  */
-export function createWorkingHoursSettings({ enabled, controls, summary, days, weekly, threshold, overtimeHours, overtimeMinutes, timeReference, overtimePreview, legend, colorsReset, holidaysRow, holidays, error }, { onChange = () => {} } = {}) {
+export function createWorkingHoursSettings({ enabled, controls, summary, days, weekly, threshold, overtimeHours, overtimeMinutes, timeReference, overtimePreview, legend, colorsReset, error }, { onChange = () => {} } = {}) {
   // The schedule shown: the saved one, and any valid change since (saved through onChange).
   let current = defaultWorkingHours();
-  let holidayContext = { enabled: false, countryCodes: [], countryName: (code) => code };
   // The weekdays' order, from the first day of the week (Monday until told otherwise).
   let order = weekdayOrder();
 
@@ -279,17 +277,6 @@ export function createWorkingHoursSettings({ enabled, controls, summary, days, w
     }
   }
 
-  function renderHolidays() {
-    const { enabled, countryCodes, countryName } = holidayContext;
-    holidaysRow.classList.toggle('hidden', !enabled || countryCodes.length === 0);
-    const choice = effectiveHolidayDaysOff(current.holidayDaysOff, countryCodes);
-    holidays.replaceChildren(
-      h('option', { value: HOLIDAYS_ALL }, countryCodes.length > 1 ? 'Every selected country' : 'Yes'),
-      ...(countryCodes.length > 1 ? countryCodes.map((code) => h('option', { value: code }, `${countryName(code)} only`)) : []),
-      h('option', { value: HOLIDAYS_NONE }, countryCodes.length > 1 ? 'None' : 'No'));
-    holidays.value = choice;
-  }
-
   /** The header's summary: "40h/week" or "37h 30m/week"; Disabled while the feature is off. */
   function renderSummary() {
     summary.textContent = current.enabled ? `${formatDuration(weeklyMinutes(current) * 60, { zeroLabel: '0h' })}/week` : 'Disabled';
@@ -308,7 +295,6 @@ export function createWorkingHoursSettings({ enabled, controls, summary, days, w
     threshold.value = formatPercent(current.overtimePercent);
     showWeeklyTotal();
     renderColors();
-    renderHolidays();
   }
 
   function apply(next) {
@@ -440,8 +426,6 @@ export function createWorkingHoursSettings({ enabled, controls, summary, days, w
     apply({ ...current, overtimePercent: percent });
   });
 
-  holidays.addEventListener('change', () => apply({ ...current, holidayDaysOff: holidays.value }));
-
   legend.addEventListener('change', (event) => {
     const input = event.target.closest('.status-color-input');
     if (input) apply({ ...current, colors: { ...current.colors, [input.dataset.status]: input.value } });
@@ -478,16 +462,6 @@ export function createWorkingHoursSettings({ enabled, controls, summary, days, w
       days.replaceChildren(...order.map((index) => dayColumns[index]));
       showTimeFor(shownPercent());
       showOvertimePreview();
-    },
-
-    /**
-     * Follows the Public Holidays settings: the choice shows while they're on, and lists the
-     * selected countries.
-     * @param {{ enabled: boolean, countryCodes: string[], countryName?: (code: string) => string }} context
-     */
-    setPublicHolidays({ enabled, countryCodes, countryName = holidayContext.countryName }) {
-      holidayContext = { enabled: Boolean(enabled), countryCodes: [...countryCodes], countryName };
-      renderHolidays();
     },
 
     /** The schedule shown. */

@@ -5517,8 +5517,8 @@ select.is-invalid:focus {
 
 /* Calendar Preferences: a collapsible section, styled as Jira Connection (.connection-*). In its
    body, Week starts on, then Time format, each its label and a compact segmented control (Monday
-   and Sunday; 24-hour and 12-hour), styled as the Daily / Weekly Summary control (.view-tabs), then
-   Primary country indicator, its label and a compact list; each with its hint below. Native radio buttons, visually hidden, so the arrow keys move between them. */
+   and Sunday; 24-hour and 12-hour), styled as the Daily / Weekly Summary control (.view-tabs), with
+   its hint below. Native radio buttons, visually hidden, so the arrow keys move between them. */
 .calendar-preferences-row {
   display: flex;
   flex-wrap: wrap;
@@ -5535,14 +5535,6 @@ select.is-invalid:focus {
 
 .calendar-preferences-row-next {
   margin-top: 12px;
-}
-
-/* Primary country indicator: a compact list, as wide as its options (each mark and its name). */
-.calendar-preferences-select {
-  flex: 0 1 auto;
-  width: auto;
-  max-width: 60%;
-  padding: 6px 8px;
 }
 
 .week-start-control {
@@ -5741,13 +5733,6 @@ select.is-invalid:focus {
 .working-hours-unit {
   flex: 0 0 12px;
   color: var(--text-subtle);
-}
-
-.working-hours-row .working-hours-select {
-  flex: 0 1 auto;
-  width: auto;
-  max-width: 55%;
-  padding: 6px 8px;
 }
 
 .working-hours-hint {
@@ -6029,16 +6014,135 @@ select.is-invalid:focus {
 }
 
 /* The selected countries, above the country list, are drawn like the Additional Assignment Fields
-   (below); their remove buttons are disabled, like the list, while the feature is off. */
+   (below), each its flag and name, then its remove button; their remove buttons are disabled,
+   like the list, while the feature is off. */
 .holidays-country-remove:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.holidays-country-content {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.holidays-country-flag {
+  flex-shrink: 0;
+  width: 16px;
+  font-size: 16px;
+  line-height: 1;
+  text-align: center;
 }
 
 select:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+/* Primary country indicator, below the countries: on one line, its label on the left and the three
+   marks on the right, side by side, each alone in a compact button of the same size, centred (named
+   in a tooltip); its hint below. On a window too narrow for both, the buttons wrap under the label.
+   The button chosen is drawn as selected elsewhere (the Jira edition's cards): the primary border
+   and a light tint, and a thicker border, so it isn't color alone. */
+.holidays-indicator-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: 10px;
+}
+
+.holidays-indicator-label {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.holidays-indicator-options {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.holidays-indicator-option {
+  position: relative;
+}
+
+.holidays-indicator-input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.holidays-indicator-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 34px;
+  background-color: var(--bg-card-highlight);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: border-color var(--transition), background-color var(--transition);
+}
+
+.holidays-indicator-card:hover {
+  border-color: var(--border-focus);
+}
+
+.holidays-indicator-input:checked + .holidays-indicator-card {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  background-color: rgba(47, 129, 247, 0.08);
+}
+
+.holidays-indicator-input:focus-visible + .holidays-indicator-card {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.holidays-indicator-input:disabled + .holidays-indicator-card {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.holidays-indicator-input:disabled + .holidays-indicator-card:hover {
+  border-color: var(--border-color);
+}
+
+/* The mark at the size it's easiest to compare: the drawn check in the success green, as in the
+   banner, and the emoji. */
+.holidays-indicator-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--success);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.holidays-indicator-mark svg {
+  width: 16px;
+  height: 16px;
+}
+
+.holidays-indicator-hint {
+  margin: 6px 0 10px;
+}
+
+/* Primary holiday country: the selected countries, under their label, as wide as the country list
+   above. */
+.holidays-primary-select {
+  margin-bottom: 10px;
+}
+
 
 /* Additional Assignment Fields: the chosen fields as a list (name, the field ID when names repeat,
    and a remove button), then Add field with its menu of the site's fields. */
@@ -6068,6 +6172,7 @@ select:disabled {
   font-size: 13px;
   color: var(--text-main);
 }
+
 
 .assignment-field-name,
 .holidays-country-name {

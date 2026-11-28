@@ -8,7 +8,7 @@
  *
  * A small mark before the flag marks the primary holiday countries: those whose public holidays
  * Working Hours & Targets counts as days off (its public holidays choice), one country's, or every
- * selected country's; none while it's off or counts none. The mark is Calendar Preferences'
+ * selected country's; none while it's off or counts none. The mark is Public Holidays'
  * Primary country indicator: a green circle (the default), a small green check (as it was before
  * the choice existed), or a star. Its column, before the flags, is the same fixed width whichever mark it is, and kept
  * on every entry while any entry has the mark, so the flags, names, and dates stay lined up.
@@ -64,20 +64,20 @@ export function setUpcomingHolidaysExpanded(banner, expanded) {
 }
 
 /**
- * The mark before a primary holiday country's flag, for the Primary country indicator: the green
- * checkmark as it was before the choice existed (a small drawn check in the success green), or the
- * green circle (the default) or star as their emoji.
+ * The mark of a primary holiday country, for the Primary country indicator: the green checkmark as
+ * it was before the choice existed (a small drawn check in the success green), or the green circle
+ * (the default) or star as their emoji. The same mark everywhere it's shown: before the flag here,
+ * and before the country's name in Public Holidays' Countries list in Settings.
  * @param {unknown} indicator
- * @returns {() => Node | string} A new mark each time
+ * @returns {Node | string} A new mark each time
  */
-function primaryCountryMark(indicator) {
+export function renderPrimaryCountryMark(indicator) {
   const id = normalizePrimaryCountryIndicator(indicator);
   if (id === 'check') {
-    return () => svg('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+    return svg('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
       svg('polyline', { points: '20 6 9 17 4 12' }));
   }
-  const { symbol } = PRIMARY_COUNTRY_INDICATORS.find((option) => option.id === id);
-  return () => symbol;
+  return PRIMARY_COUNTRY_INDICATORS.find((option) => option.id === id).symbol;
 }
 
 /**
@@ -104,7 +104,6 @@ export function renderUpcomingHolidaysBanner(banner, holidays, todayKey, { count
   const next = formatHolidayDate(holidays[0].dateKey, todayKey);
   const counts = (countryCode) => targetCountryCodes.includes(countryCode);
   const checkColumn = holidays.some(({ countryCode }) => counts(countryCode));
-  const mark = primaryCountryMark(indicator);
 
   banner.replaceChildren(
     h('button', {
@@ -133,7 +132,7 @@ export function renderUpcomingHolidaysBanner(banner, holidays, todayKey, { count
               checkColumn && h('span', {
                 class: `upcoming-holiday-target is-${normalizePrimaryCountryIndicator(indicator)}`, 'aria-hidden': 'true',
                 title: target ? 'Counted in Working Hours & Targets' : null
-              }, target && mark()),
+              }, target && renderPrimaryCountryMark(indicator)),
               h('span', { class: 'upcoming-holiday-flag', 'aria-hidden': 'true' }, countryFlag(countryCode)),
               h('span', { class: 'upcoming-holiday-text' },
                 h('span', { class: 'upcoming-holiday-country' }, country),

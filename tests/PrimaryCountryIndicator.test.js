@@ -9,7 +9,7 @@ import {
 import { createSettingsStore, normalizeSettings } from '../src/settings/settingsStore.js';
 import { createMemoryStorageArea } from '../src/compat/browser-api.js';
 import { renderUpcomingHolidaysBanner } from '../src/ui/nextHolidayBanner.js';
-import { createCalendarPreferences } from '../src/ui/calendarPreferences.js';
+import { createPublicHolidaysSettings } from '../src/ui/publicHolidaysSettings.js';
 
 const UPCOMING = [
   { dateKey: '2026-12-16', countryCode: 'ZA', name: 'Day of Reconciliation', icon: '🎉' },
@@ -116,70 +116,119 @@ describe('Primary country indicator - Upcoming Public Holidays', () => {
   });
 });
 
-describe('Primary country indicator - Calendar Preferences', () => {
+describe('Primary country indicator - Public Holidays settings', () => {
   let restoreDocument;
   before(() => { restoreDocument = installFakeDocument(); });
   after(() => restoreDocument());
 
-  function createSection() {
-    const radio = (name, value) => h('input', { type: 'radio', name, value });
-    const select = h('select', {});
+  const COUNTRIES = [{ countryCode: 'IT', name: 'Italy' }, { countryCode: 'GB', name: 'United Kingdom' }];
+  const cache = { async getCountries() { return { countries: COUNTRIES }; }, async peekCountries() { return COUNTRIES; } };
+
+  async function createSection({ enabled = true } = {}) {
+    const indicator = h('div', { role: 'radiogroup' });
+    const list = h('ul', { class: 'holidays-country-list hidden' });
     const changes = [];
-    const section = createCalendarPreferences({
-      weekStartRadios: [radio('firstDayOfWeek', 'monday'), radio('firstDayOfWeek', 'sunday')],
-      timeFormatRadios: [radio('timeFormat', '24h'), radio('timeFormat', '12h')],
-      primaryCountryIndicatorSelect: select,
-      summary: h('span', {})
-    }, { onPrimaryCountryIndicatorChange: (value) => changes.push(value) });
+    const section = createPublicHolidaysSettings({
+      toggle: h('input', { type: 'checkbox', role: 'switch' }), select: h('select'), list,
+      status: h('div', { class: 'field-hint hidden' }), error: h('div', { class: 'field-error' }), indicator
+    }, cache, { onIndicatorChange: (value) => changes.push(value) });
+    section.setPrimary({ countryCodes: ['GB'] });
+    await section.fill({ enabled, countryCodes: ['IT', 'GB'], showNext: true });
+    const inputs = () => indicator.querySelectorAll('.holidays-indicator-input');
+    const checked = () => inputs().filter((input) => input.checked).map((input) => input.value);
+    // As a click or an arrow key does: the radio button checked, then its change.
     const choose = (value) => {
-      select.value = value;
-      select.dispatchEvent({ type: 'change' });
+      for (const input of inputs()) input.checked = input.value === value;
+      inputs().find((input) => input.value === value).dispatchEvent({ type: 'change' });
     };
-    return { select, section, changes, choose };
+    const markOf = (el) => (el.querySelector('svg') ? 'svg' : el.textContent);
+    return { indicator, section, changes, inputs, checked, choose, markOf };
   }
 
-  it('lists each mark with its name, the green circle chosen by default', () => {
-    const { select, section } = createSection();
-    assert.deepEqual(select.querySelectorAll('option').map((option) => [option.getAttribute('value'), option.textContent]), [
-      ['check', '✅ Green checkmark'],
-      ['circle', '\u{1F7E2} Green circle'],
-      ['star', '⭐ Favorite star']
+  it('shows the three marks side by side, each alone and drawn as everywhere else, named in a tooltip and for assistive technology, the green circle chosen by default', async () => {
+    const { indicator, inputs, checked, markOf } = await createSection();
+    const options = indicator.querySelectorAll('.holidays-indicator-option');
+    assert.deepEqual(options.map((option) => [
+      option.querySelector('.holidays-indicator-input').value,
+      option.getAttribute('title'),
+      option.querySelector('.holidays-indicator-input').getAttribute('aria-label'),
+      markOf(option.querySelector('.holidays-indicator-mark'))
+    ]), [
+      ['check', 'Green checkmark', 'Green checkmark', 'svg'],
+      ['circle', 'Green circle', 'Green circle', '\u{1F7E2}'],
+      ['star', 'Favorite star', 'Favorite star', '\u2B50']
     ]);
-    assert.equal(select.value, 'circle');
-    assert.equal(section.primaryCountryIndicator, 'circle');
+    // The very mark the banner and the list draw: the drawn check, not an emoji approximation.
+    assert.equal(options[0].querySelector('polyline').getAttribute('points'), '20 6 9 17 4 12');
+    for (const option of options) {
+      assert.deepEqual(option.querySelector('.holidays-indicator-card').children.map((el) => el.getAttribute('class')), ['holidays-indicator-mark'], 'the mark alone, no text label');
+      assert.equal(option.querySelector('.holidays-indicator-mark').getAttribute('aria-hidden'), 'true');
+      assert.equal(option.localName, 'label', 'the whole button selects it');
+    }
+    assert.equal(indicator.textContent.replace(/[\u2705\u{1F7E2}\u2B50]/gu, '').trim(), '', 'no visible text');
+    assert.ok(inputs().every((input) => input.getAttribute('type') === 'radio' && input.getAttribute('name') === 'primaryCountryIndicator'), 'radio buttons: the arrow keys move between them');
+    assert.deepEqual(checked(), ['circle']);
   });
 
-  it('shows the saved choice without reporting a change, and reports each new one', () => {
-    const { select, section, changes, choose } = createSection();
-    section.fill({ primaryCountryIndicator: 'star' });
-    assert.equal(select.value, 'star');
-    section.fill({ primaryCountryIndicator: undefined });
-    assert.equal(select.value, 'circle', 'missing reads as the green circle');
-    section.fill({ timeFormat: '12h' });
-    assert.equal(select.value, 'circle', 'kept when left out');
+  it('shows the saved choice without reporting a change, and reports each new one at once', async () => {
+    const { section, changes, checked, choose } = await createSection();
+    section.setPrimary({ countryCodes: ['GB'], indicator: 'check' });
+    assert.deepEqual(checked(), ['check'], 'an existing user\'s choice');
+    section.setPrimary({ countryCodes: ['GB'], indicator: undefined });
+    assert.deepEqual(checked(), ['circle'], 'missing reads as the green circle');
     assert.deepEqual(changes, []);
-    choose('check');
-    choose('check');
     choose('star');
-    assert.deepEqual(changes, ['check', 'star']);
-    assert.equal(section.primaryCountryIndicator, 'star');
+    assert.deepEqual(checked(), ['star'], 'chosen at once');
+    choose('star');
+    choose('check');
+    assert.deepEqual(changes, ['star', 'check']);
+    assert.deepEqual(checked(), ['check']);
   });
 
-  it('is a labeled list below Time format, with its hint', () => {
+  it('can only be changed while Public Holidays is on, like the rest of the section', async () => {
+    const { inputs } = await createSection({ enabled: false });
+    assert.ok(inputs().every((input) => input.disabled));
+  });
+
+  it('is a labeled group of three cards below the countries in Public Holidays, with its hint, and no dropdown', () => {
     const html = readFileSync(new URL('../options.html', import.meta.url), 'utf8');
-    const section = html.slice(html.indexOf('<section id="calendarPreferencesSection"'), html.indexOf('</section>', html.indexOf('<section id="calendarPreferencesSection"')));
-    assert.ok(section.indexOf('id="timeFormatHint"') < section.indexOf('id="primaryCountryIndicator"'), 'below Time format');
-    assert.match(section, /<label for="primaryCountryIndicator" class="calendar-preferences-label">Primary country indicator<\/label>/);
-    assert.match(section, /<select id="primaryCountryIndicator" class="calendar-preferences-select"\s+aria-describedby="primaryCountryIndicatorHint"><\/select>/);
-    assert.match(section, /<p id="primaryCountryIndicatorHint" class="field-hint calendar-preferences-hint">\s*Marks the country counted in Working Hours &amp; Targets in Upcoming Public Holidays\.\s*<\/p>/);
+    const sectionOf = (id) => html.slice(html.indexOf(`<section id="${id}"`), html.indexOf('</section>', html.indexOf(`<section id="${id}"`)));
+    const holidays = sectionOf('publicHolidaysSection');
+    assert.doesNotMatch(sectionOf('calendarPreferencesSection'), /primaryCountryIndicator|Primary country indicator/);
+    assert.ok(holidays.indexOf('id="publicHolidaysCountry"') < holidays.indexOf('id="primaryCountryIndicator"'), 'below the countries');
+    assert.ok(holidays.indexOf('id="primaryCountryIndicator"') < holidays.indexOf('id="publicHolidaysShowNext"'), 'before Show Upcoming Public Holidays');
+    // The label and the options on one line.
+    assert.match(holidays, /<div class="holidays-indicator-row">\s*<span id="primaryCountryIndicatorLabel" class="holidays-indicator-label">Primary country indicator<\/span>\s*<div id="primaryCountryIndicator"[^>]*><\/div>\s*<\/div>/);
+    assert.match(holidays, /<div id="primaryCountryIndicator" class="holidays-indicator-options" role="radiogroup"\s+aria-labelledby="primaryCountryIndicatorLabel" aria-describedby="primaryCountryIndicatorHint"><\/div>/);
+    assert.doesNotMatch(holidays, /<select id="primaryCountryIndicator"/);
+    assert.match(holidays, /<p id="primaryCountryIndicatorHint" class="field-hint holidays-indicator-hint">\s*Marks your primary holiday country, here and in Upcoming Public Holidays\.\s*<\/p>/);
+  });
+
+  it('draws three same-sized buttons on the same line as the label, the mark centred, the chosen one selected by more than its color', () => {
+    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+    const rule = (selector) => css.match(new RegExp(`\\n${selector.replace(/[.+:]/g, (c) => `\\${c}`)} \\{([^}]*)\\}`))[1];
+    assert.match(rule('.holidays-indicator-options'), /display: flex;/);
+    const row = rule('.holidays-indicator-row');
+    for (const declaration of ['display: flex;', 'flex-wrap: wrap;', 'align-items: center;', 'justify-content: space-between;']) assert.ok(row.includes(declaration), `row: ${declaration}`);
+    const card = rule('.holidays-indicator-card');
+    for (const declaration of ['align-items: center;', 'justify-content: center;', 'width: 48px;', 'height: 34px;']) assert.ok(card.includes(declaration), declaration);
+    const selected = css.match(/\n\.holidays-indicator-input:checked \+ \.holidays-indicator-card \{([^}]*)\}/)[1];
+    assert.match(selected, /border-color: var\(--primary\);/);
+    assert.match(selected, /box-shadow: inset 0 0 0 1px var\(--primary\);/, 'a thicker border');
+    assert.match(selected, /background-color: rgba\(47, 129, 247, 0\.08\);/);
+    assert.match(css, /\.holidays-indicator-input:focus-visible \+ \.holidays-indicator-card \{\s*outline: 2px solid var\(--border-focus\);/);
+    assert.doesNotMatch(css, /holidays-indicator-name/);
   });
 
   it('saves a new choice and marks the banner with it at once, here and from other tabs', () => {
     const options = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
-    assert.match(options, /async onPrimaryCountryIndicatorChange\(indicator\) \{\s*try \{\s*await settingsStore\.savePrimaryCountryIndicator\(indicator\);[\s\S]*?showUpcomingHolidays\(\);\s*\}/);
+    const wiring = options.slice(options.indexOf('const publicHolidaysSettings = createPublicHolidaysSettings({'));
+    assert.match(wiring, /indicator: primaryCountryIndicatorOptions,\s*primarySelect: primaryHolidayCountrySelect\n\}, holidayCache, \{/);
+    assert.match(wiring, /async onIndicatorChange\(indicator\) \{\s*try \{\s*await settingsStore\.savePrimaryCountryIndicator\(indicator\);[\s\S]*?showUpcomingHolidays\(\);\s*\}/);
     assert.match(options, /if \(!\('primaryCountryIndicator' in changes\)\) return;[\s\S]{0,300}showUpcomingHolidays\(\);/);
     const show = options.slice(options.indexOf('function showUpcomingHolidays('), options.indexOf('\n}\n', options.indexOf('function showUpcomingHolidays(')));
     assert.match(show, /targetCountryCodes: holidayTargetCountries\(\),\s*indicator: savedSettings\?\.primaryCountryIndicator/);
-    assert.match(options, /calendarPreferences\.fill\(\{ firstDayOfWeek: settings\.firstDayOfWeek, timeFormat: settings\.timeFormat, primaryCountryIndicator: settings\.primaryCountryIndicator \}\);/);
+    assert.match(show, /showPrimaryCountry\(\);/);
+    assert.doesNotMatch(options, /onPrimaryCountryIndicatorChange|calendarPreferences\.fill\(\{[^}]*primaryCountryIndicator/);
   });
 });

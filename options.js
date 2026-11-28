@@ -204,6 +204,8 @@ const publicHolidaysSection = document.getElementById('publicHolidaysSection');
 const publicHolidaysSectionToggle = document.getElementById('publicHolidaysToggle');
 const publicHolidaysBody = document.getElementById('publicHolidaysBody');
 const publicHolidaysSummary = document.getElementById('publicHolidaysSummary');
+const primaryCountryIndicatorOptions = document.getElementById('primaryCountryIndicator');
+const primaryHolidayCountrySelect = document.getElementById('primaryHolidayCountry');
 
 // Calendar Preferences section of the Settings form
 const calendarPreferencesSection = document.getElementById('calendarPreferencesSection');
@@ -214,7 +216,6 @@ const weekStartMonday = document.getElementById('weekStartMonday');
 const weekStartSunday = document.getElementById('weekStartSunday');
 const timeFormat24h = document.getElementById('timeFormat24h');
 const timeFormat12h = document.getElementById('timeFormat12h');
-const primaryCountryIndicatorSelect = document.getElementById('primaryCountryIndicator');
 
 // Working Hours & Targets section of the Settings form
 const workingHoursSection = document.getElementById('workingHoursSection');
@@ -232,8 +233,6 @@ const workingHoursTimeReference = document.getElementById('workingHoursTimeRefer
 const workingHoursOvertimePreview = document.getElementById('workingHoursOvertimePreview');
 const workingHoursColorsReset = document.getElementById('workingHoursColorsReset');
 const workingHoursLegend = document.getElementById('workingHoursLegend');
-const workingHoursHolidaysRow = document.getElementById('workingHoursHolidaysRow');
-const workingHoursHolidays = document.getElementById('workingHoursHolidays');
 const workingHoursError = document.getElementById('workingHoursError');
 
 // Additional Assignment Fields section of the Settings form
@@ -409,7 +408,9 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
   status: publicHolidaysStatus,
   error: publicHolidaysError,
   showNext: publicHolidaysShowNext,
-  summary: publicHolidaysSummary
+  summary: publicHolidaysSummary,
+  indicator: primaryCountryIndicatorOptions,
+  primarySelect: primaryHolidayCountrySelect
 }, holidayCache, {
   // The section applies at once, without Save Settings: saved on its own, then the weekday cards'
   // holidays and the banner follow (configure() loads what's needed and calls their onChange).
@@ -421,8 +422,40 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
       console.warn('Could not save the Public Holidays settings:', err);
       return;
     }
-    showWorkingHoursHolidays();
+    showPrimaryCountry();
     publicHolidays.configure(savedSettings.publicHolidays);
+  },
+  // A country chosen in Primary holiday country (or the one added when there was none, or the next
+  // one when the chosen one is removed) becomes the primary holiday country: Working Hours &
+  // Targets' public holidays choice, saved with its schedule, so its targets, weekly progress, and
+  // the banner's mark follow at once. None left: every selected country's again (there are none),
+  // the choice's default.
+  async onPrimaryChange(countryCode) {
+    const hours = { ...workingHoursSettings.value, holidayDaysOff: countryCode ?? HOLIDAYS_ALL };
+    try {
+      await settingsStore.saveWorkingHours(hours);
+      savedSettings = await settingsStore.load();
+    } catch (err) {
+      console.warn('Could not save the primary holiday country:', err);
+      showPrimaryCountry();
+      return;
+    }
+    workingHoursSettings.fill(savedSettings.workingHours);
+    showTargets();
+    showUpcomingHolidays();
+  },
+  // Primary country indicator: only the mark changes, on the countries that had it, in the list
+  // (already) and the banner; the holidays, and which country is primary, are as they were.
+  async onIndicatorChange(indicator) {
+    try {
+      await settingsStore.savePrimaryCountryIndicator(indicator);
+      savedSettings = await settingsStore.load();
+    } catch (err) {
+      console.warn('Could not save the primary country indicator:', err);
+      showPrimaryCountry();
+      return;
+    }
+    showUpcomingHolidays();
   },
   async onShowNextChange(showNext) {
     try {
@@ -450,6 +483,8 @@ function showUpcomingHolidays() {
     targetCountryCodes: holidayTargetCountries(),
     indicator: savedSettings?.primaryCountryIndicator
   });
+  // The same primary country, and its mark, in Public Holidays' settings.
+  showPrimaryCountry();
 }
 
 /**
@@ -458,9 +493,20 @@ function showUpcomingHolidays() {
  * @returns {Array<string>}
  */
 function holidayTargetCountries() {
-  const hours = savedSettings?.workingHours;
-  const countryCodes = savedSettings?.publicHolidays.countryCodes ?? [];
-  if (!hours?.enabled) return [];
+  return savedSettings?.workingHours?.enabled ? primaryHolidayCountries(savedSettings) : [];
+}
+
+/**
+ * The primary holiday countries, chosen in Public Holidays' Countries list: Working Hours &
+ * Targets' public holidays choice, whether or not the feature is on. One of the selected
+ * countries, every one (a choice saved before the list chose it), or none.
+ * @param {object | null} settings - From settingsStore.load()
+ * @returns {Array<string>}
+ */
+function primaryHolidayCountries(settings) {
+  const hours = settings?.workingHours;
+  const countryCodes = settings?.publicHolidays.countryCodes ?? [];
+  if (!hours) return [];
   const choice = effectiveHolidayDaysOff(hours.holidayDaysOff, countryCodes);
   if (choice === HOLIDAYS_NONE) return [];
   return choice === HOLIDAYS_ALL ? countryCodes : [choice];
@@ -490,16 +536,14 @@ platform.watchStorage((changes) => {
 });
 
 // Calendar Preferences (src/ui/calendarPreferences.js): Week starts on, Monday or Sunday, for every
-// week the timesheet shows, navigates, and totals; Time format, 24-hour or 12-hour, for every
-// clock time shown; and Primary country indicator, the mark before the primary holiday country's
-// flag in Upcoming Public Holidays. One choice each for every Jira site. Saved as they change; the page follows at
+// week the timesheet shows, navigates, and totals; and Time format, 24-hour or 12-hour, for every
+// clock time shown. One choice each for every Jira site. Saved as they change; the page follows at
 // once. Collapsible like the other sections, independently of them: collapsed when the page opens,
 // then as the user leaves it.
 createCollapsibleSection({ section: calendarPreferencesSection, toggle: calendarPreferencesToggle, body: calendarPreferencesBody }, { expanded: false });
 const calendarPreferences = createCalendarPreferences({
   weekStartRadios: [weekStartMonday, weekStartSunday],
   timeFormatRadios: [timeFormat24h, timeFormat12h],
-  primaryCountryIndicatorSelect,
   summary: calendarPreferencesSummary
 }, {
   async onFirstDayOfWeekChange(day) {
@@ -523,18 +567,6 @@ const calendarPreferences = createCalendarPreferences({
       return;
     }
     applyTimeFormat(format);
-  },
-  async onPrimaryCountryIndicatorChange(indicator) {
-    try {
-      await settingsStore.savePrimaryCountryIndicator(indicator);
-      savedSettings = await settingsStore.load();
-    } catch (err) {
-      console.warn('Could not save the Calendar Preferences settings:', err);
-      calendarPreferences.fill({ primaryCountryIndicator: savedSettings?.primaryCountryIndicator });
-      return;
-    }
-    // Only the mark changes: which countries have it, and the holidays, are as they were.
-    showUpcomingHolidays();
   }
 });
 
@@ -609,7 +641,7 @@ platform.watchStorage((changes) => {
   if (!('primaryCountryIndicator' in changes)) return;
   const indicator = normalizePrimaryCountryIndicator(changes.primaryCountryIndicator.newValue);
   if (savedSettings) savedSettings = { ...savedSettings, primaryCountryIndicator: indicator };
-  calendarPreferences.fill({ primaryCountryIndicator: indicator });
+  // The banner, and the Countries list and its Primary country indicator in Settings.
   showUpcomingHolidays();
 });
 
@@ -632,8 +664,6 @@ const workingHoursSettings = createWorkingHoursSettings({
   overtimePreview: workingHoursOvertimePreview,
   legend: workingHoursLegend,
   colorsReset: workingHoursColorsReset,
-  holidaysRow: workingHoursHolidaysRow,
-  holidays: workingHoursHolidays,
   error: workingHoursError
 }, {
   async onChange(hours) {
@@ -651,9 +681,12 @@ const workingHoursSettings = createWorkingHoursSettings({
   }
 });
 
-/** Lists the selected countries in Working Hours & Targets' public holidays choice. */
-function showWorkingHoursHolidays(settings = savedSettings) {
-  workingHoursSettings.setPublicHolidays({ ...(settings?.publicHolidays ?? { enabled: false, countryCodes: [] }), countryName: holidayCountryName });
+/**
+ * Shows the primary holiday country in Public Holidays' settings (Primary holiday country), and its
+ * mark (Primary country indicator): Working Hours & Targets' public holidays choice.
+ */
+function showPrimaryCountry(settings = savedSettings) {
+  publicHolidaysSettings.setPrimary({ countryCodes: primaryHolidayCountries(settings), indicator: settings?.primaryCountryIndicator });
 }
 
 /**
@@ -2880,7 +2913,7 @@ async function onSaveSettings(event) {
     // next opens.
     savedSettings = await settingsStore.load();
     // Turning the feature on loads the current year's holidays now; turning it off hides them.
-    showWorkingHoursHolidays();
+    showPrimaryCountry();
     publicHolidays.configure(savedSettings.publicHolidays);
 
     await removeUnusedSiteAccess([baseUrlsByType.cloud, baseUrlsByType.server]);
@@ -2943,10 +2976,10 @@ function fillSettingsForm(settings) {
   jiraEmailInput.value = settingsDraft.email;
   jiraTokenInput.value = settingsDraft.tokensByType[deploymentType];
   publicHolidaysSettings.fill(settings.publicHolidays);
-  calendarPreferences.fill({ firstDayOfWeek: settings.firstDayOfWeek, timeFormat: settings.timeFormat, primaryCountryIndicator: settings.primaryCountryIndicator });
+  calendarPreferences.fill({ firstDayOfWeek: settings.firstDayOfWeek, timeFormat: settings.timeFormat });
   workingHoursSettings.fill(settings.workingHours);
   applyStatusColors(document.documentElement, settings.workingHours.colors);
-  showWorkingHoursHolidays(settings);
+  showPrimaryCountry(settings);
 
   // The connection status starts hidden: a test result shows only during the visit that ran it.
   invalidateConnectionStatus();

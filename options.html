@@ -484,8 +484,7 @@
 
             <!-- Calendar Preferences (src/ui/calendarPreferences.js): Week starts on, Monday or Sunday, the first day
                  of every week the timesheet shows, navigates, and totals; Time format, 24-hour or 12-hour, how
-                 every clock time is shown; and Primary country indicator, the mark before the primary holiday
-                 country's flag in Upcoming Public Holidays. Saved as they change. Collapsible like the other sections, with the same
+                 every clock time is shown. Saved as they change. Collapsible like the other sections, with the same
                  styles (createCollapsibleSection() in src/ui/connectionSection.js), collapsed when the page opens.
                  Collapsed, the header shows both ("Mon–Sun · 24-hour"). -->
             <section id="calendarPreferencesSection" class="connection-section calendar-preferences-section is-collapsed" aria-labelledby="calendarPreferencesToggle">
@@ -548,15 +547,6 @@
                 <p id="timeFormatHint" class="field-hint calendar-preferences-hint">
                   Choose how times are displayed throughout the timesheet.
                 </p>
-                <!-- Its options (each mark and its name) are added by the script. -->
-                <div class="calendar-preferences-row calendar-preferences-row-next">
-                  <label for="primaryCountryIndicator" class="calendar-preferences-label">Primary country indicator</label>
-                  <select id="primaryCountryIndicator" class="calendar-preferences-select"
-                    aria-describedby="primaryCountryIndicatorHint"></select>
-                </div>
-                <p id="primaryCountryIndicatorHint" class="field-hint calendar-preferences-hint">
-                  Marks the country counted in Working Hours &amp; Targets in Upcoming Public Holidays.
-                </p>
               </div>
             </section>
 
@@ -597,13 +587,28 @@
                     <span>Show public holidays on the timesheet</span>
                   </label>
                   <label for="publicHolidaysCountry" id="publicHolidaysCountryLabel" class="holidays-country-label">Countries</label>
-                  <!-- The selected countries, each with a remove button; names only, no flags -->
+                  <!-- The selected countries, each its flag, name, and remove button -->
                   <ul id="publicHolidaysCountries" class="holidays-country-list hidden" aria-labelledby="publicHolidaysCountryLabel"></ul>
                   <select id="publicHolidaysCountry" aria-describedby="publicHolidaysError publicHolidaysHint" disabled>
                     <option value="">Select a country…</option>
                   </select>
                   <div id="publicHolidaysStatus" class="field-hint hidden" role="status"></div>
                   <div id="publicHolidaysError" class="field-error" role="alert"></div>
+                  <!-- Primary country indicator: the mark on the primary holiday country, in the Countries list above and
+                       in Upcoming Public Holidays. Its label on the left and, on the same line, its three options on the right
+                       (each its mark alone, as radio buttons), added by the script. -->
+                  <div class="holidays-indicator-row">
+                    <span id="primaryCountryIndicatorLabel" class="holidays-indicator-label">Primary country indicator</span>
+                    <div id="primaryCountryIndicator" class="holidays-indicator-options" role="radiogroup"
+                      aria-labelledby="primaryCountryIndicatorLabel" aria-describedby="primaryCountryIndicatorHint"></div>
+                  </div>
+                  <p id="primaryCountryIndicatorHint" class="field-hint holidays-indicator-hint">
+                    Marks your primary holiday country, here and in Upcoming Public Holidays.
+                  </p>
+                  <!-- Primary holiday country: the selected countries (flag and name), added by the script; the one chosen
+                       is Working Hours & Targets' public holidays choice. Empty while no country is selected. -->
+                  <label for="primaryHolidayCountry" id="primaryHolidayCountryLabel" class="holidays-country-label">Primary holiday country</label>
+                  <select id="primaryHolidayCountry" class="holidays-primary-select" disabled></select>
                   <!-- The Upcoming Public Holidays banner (src/ui/nextHolidayBanner.js); only with the switch above on -->
                   <label class="switch-row holidays-show-next" for="publicHolidaysShowNext">
                     <input type="checkbox" id="publicHolidaysShowNext" class="switch-input" role="switch"
@@ -711,11 +716,6 @@
                     <button type="button" id="workingHoursColorsReset" class="btn btn-secondary btn-sm">Reset to defaults</button>
                   </div>
                   <ul id="workingHoursLegend" class="working-hours-legend" aria-labelledby="workingHoursColorsTitle"></ul>
-                  <!-- Shown while Public Holidays (below) is on -->
-                  <div id="workingHoursHolidaysRow" class="working-hours-row hidden">
-                    <label for="workingHoursHolidays" class="working-hours-row-label">Public holidays are days off</label>
-                    <select id="workingHoursHolidays" class="working-hours-select"></select>
-                  </div>
                   <div id="workingHoursError" class="field-error" role="alert"></div>
                 </fieldset>
               </div>
