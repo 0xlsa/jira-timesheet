@@ -57,6 +57,10 @@
               "Choose the time format in the same section: 24-hour (the default, such as 13:45) or 12-hour (such as 1:45 PM). It applies to every time shown: worklog start times, the Worklog Queue, the delete confirmation, the connection test, and the start time field in Log work and Edit worklog, where you can type a time either way. Only how times are shown changes: durations and what's sent to Jira stay the same. Collapsed, the section shows both choices (\"Mon–Sun · 24-hour\").",
               "Choose how Upcoming Public Holidays marks the country whose holidays count in Working Hours & Targets, with Primary country indicator in the same section: a green circle (the default), a green checkmark, or a favorite star. The flags, names, and dates stay lined up whichever you choose."
             ]
+          },
+          {
+            "text": "The week navigation shows the week's ISO 8601 number after its dates, on the same line: \"Nov 23 – 29, 2026 · Week 48\". It follows ISO 8601 whichever day your weeks start on, also around New Year.",
+            "highlight": false
           }
         ]
       },

@@ -427,6 +427,13 @@ body {
   letter-spacing: inherit;
   cursor: pointer;
   transition: background-color var(--transition);
+  /* Never wider than the space between the week buttons: the week number gives way first. */
+  max-width: 100%;
+  min-width: 0;
+}
+
+#weekDateRangeText {
+  flex-shrink: 0;
 }
 
 .week-range-btn:hover:not(:disabled),
@@ -441,6 +448,28 @@ body {
 
 .week-range-btn:disabled {
   cursor: default;
+}
+
+/* After the dates, on the same line: "· Week 48" (ISO 8601), quieter than the dates, a little
+   smaller and in the secondary text color, so the dates stay the main information. Where the
+   window is too narrow for both (a week across New Year on a phone-width window), it's cut short
+   with an ellipsis rather than running under the next week button; the dates never are. */
+.week-number-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-subtle);
+}
+
+.week-number-text:empty {
+  display: none;
+}
+
+.week-number-separator {
+  margin-right: 2px;
 }
 
 /* Same 16px, stroke and neutral grey as the other toolbar icons (the nav and group chevrons). */
@@ -766,6 +795,32 @@ body {
     grid-column: 1 / -1;
     grid-row: 1;
     justify-content: center;
+  }
+}
+
+/* Phone-width windows: a little tighter and smaller, so the dates and the week number stay on one
+   line even for a week across New Year ("Dec 28, 2026 – Jan 3, 2027 · Week 53"). */
+@media (max-width: 480px) {
+  .week-nav-bar {
+    padding: 10px 8px;
+  }
+
+  .week-range-nav {
+    gap: 4px;
+  }
+
+  .week-date-range {
+    min-width: 0;
+    font-size: 13px;
+  }
+
+  .week-range-btn {
+    gap: 4px;
+    padding: 4px 2px;
+  }
+
+  .week-number-text {
+    font-size: 11px;
   }
 }
 

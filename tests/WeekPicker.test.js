@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { installFakeDocument } from './support/fakeDom.js';
 import { h } from '../src/ui/dom.js';
 import { addMonths, createWeekPicker, getMonthWeeks, placePopover } from '../src/ui/weekPicker.js';
-import { getLocalDateKey, getWeekStart } from '../src/worklog/worklogUtils.js';
+import { getLocalDateKey, getWeekStart, getIsoWeekOfWeek, getWeekRange, formatWeekRange } from '../src/worklog/worklogUtils.js';
 
 const key = getLocalDateKey;
 const date = (dateKey) => new Date(`${dateKey}T00:00:00`);
@@ -453,5 +453,65 @@ describe('Week picker - page wiring', () => {
     assert.match(busy, /if \(isBusy\) weekPicker\.close\(\);/);
     // Created before anything can load a week.
     assert.ok(options.indexOf('const weekPicker = createWeekPicker({') < options.indexOf('function loadAndRenderWorklogs('));
+  });
+});
+
+describe('Week navigation - week number', () => {
+  const html = readFileSync(new URL('../options.html', import.meta.url), 'utf8');
+  const options = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+  const fn = (name) => {
+    const start = options.indexOf(`function ${name}(`);
+    return options.slice(start, options.indexOf('\n}\n', start));
+  };
+  /** The heading as showWeekHeading() writes it, for a week's first day. */
+  const heading = (start) => {
+    const { monday, sunday } = getWeekRange(start);
+    return `${formatWeekRange(monday, sunday)} \u00b7 Week ${getIsoWeekOfWeek(start).week}`;
+  };
+  const day = (y, m, d) => new Date(y, m - 1, d);
+
+  it('follows the dates on the same line, inside the date range button, before what the button does', () => {
+    assert.match(html, /<span id="weekDateRangeText">Loading week\.\.\.<\/span><span id="weekNumberText" class="week-number-text"><\/span><span class="sr-only">, choose a week<\/span>/);
+  });
+
+  it('is the ISO 8601 number of the week shown, with its dates', () => {
+    assert.equal(heading(day(2026, 11, 23)), 'Nov 23 \u2013 29, 2026 \u00b7 Week 48');
+    assert.equal(heading(day(2026, 11, 22)), 'Nov 22 \u2013 28, 2026 \u00b7 Week 48', 'a week starting on Sunday: its Monday\'s number');
+  });
+
+  it('follows ISO 8601 around New Year, whichever day weeks start on', () => {
+    assert.equal(heading(day(2025, 12, 29)), 'Dec 29, 2025 \u2013 Jan 4, 2026 \u00b7 Week 1', 'week 1 of the next ISO year');
+    assert.equal(heading(day(2025, 12, 28)), 'Dec 28, 2025 \u2013 Jan 3, 2026 \u00b7 Week 1', 'from Sunday too');
+    assert.equal(heading(day(2026, 12, 28)), 'Dec 28, 2026 \u2013 Jan 3, 2027 \u00b7 Week 53', 'week 53 of the previous ISO year');
+    assert.equal(heading(day(2026, 12, 27)), 'Dec 27, 2026 \u2013 Jan 2, 2027 \u00b7 Week 53', 'from Sunday too');
+    assert.equal(heading(day(2027, 1, 3)), 'Jan 3 \u2013 9, 2027 \u00b7 Week 1');
+    assert.equal(heading(day(2021, 1, 4)), 'Jan 4 \u2013 10, 2021 \u00b7 Week 1');
+    assert.equal(heading(day(2020, 12, 28)), 'Dec 28, 2020 \u2013 Jan 3, 2021 \u00b7 Week 53');
+  });
+
+  it('is written with the dates, for the week shown, whenever a week is shown', () => {
+    const show = fn('showWeekHeading');
+    assert.match(show, /const \{ monday, sunday \} = getWeekRange\(currentWeekStart\);\s*weekDateRangeText\.textContent = formatWeekRange\(monday, sunday\);/);
+    assert.match(show, /h\('span', \{ class: 'week-number-separator', 'aria-hidden': 'true' \}, '\\u00b7'\),\s*` Week \$\{getIsoWeekOfWeek\(currentWeekStart\)\.week\}`/);
+    // Every heading goes through it: when a week loads, and when the first day of the week changes.
+    assert.equal([...options.matchAll(/weekDateRangeText\.textContent =/g)].length, 1);
+    assert.equal([...fn('loadAndRenderWorklogs').matchAll(/showWeekHeading\(\);/g)].length, 2);
+  });
+
+  it('is quieter than the dates: smaller, in the secondary color, with no badge', () => {
+    const rule = css.match(/\n\.week-number-text \{([^}]*)\}/)[1];
+    assert.match(rule, /font-size: 13px;/);
+    assert.match(rule, /color: var\(--text-subtle\);/);
+    assert.doesNotMatch(rule, /background|border|padding|display: block/);
+    assert.match(css, /\.week-date-range \{[^}]*white-space: nowrap;/, 'one line');
+  });
+
+  it('stays on one line in a narrow window: tighter there, and the week number gives way before the dates', () => {
+    assert.match(css, /\n#weekDateRangeText \{\s*flex-shrink: 0;\s*\}/);
+    assert.match(css.match(/\n\.week-number-text \{([^}]*)\}/)[1], /min-width: 0;\s*overflow: hidden;\s*text-overflow: ellipsis;/);
+    assert.match(css.match(/\n\.week-range-btn \{([^}]*)\}/)[1], /max-width: 100%;\s*min-width: 0;/);
+    const narrow = css.slice(css.indexOf('@media (max-width: 480px) {'));
+    assert.match(narrow, /^@media \(max-width: 480px\) \{\s*\.week-nav-bar \{\s*padding: 10px 8px;\s*\}[\s\S]*?\.week-date-range \{\s*min-width: 0;\s*font-size: 13px;\s*\}[\s\S]*?\.week-number-text \{\s*font-size: 11px;\s*\}\s*\}/);
   });
 });

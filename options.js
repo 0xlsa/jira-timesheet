@@ -15,6 +15,7 @@ import { EMAIL_REGEX } from './src/auth/JiraCloudTokenProvider.js';
 import { createJiraClient } from './src/jira/createJiraClient.js';
 import {
   getWeekStart,
+  getIsoWeekOfWeek,
   normalizeFirstDayOfWeek,
   normalizeTimeFormat,
   getLocalDateKey,
@@ -123,6 +124,7 @@ const prevWeekBtn = document.getElementById('prevWeekBtn');
 const thisWeekBtn = document.getElementById('thisWeekBtn');
 const nextWeekBtn = document.getElementById('nextWeekBtn');
 const weekDateRangeText = document.getElementById('weekDateRangeText');
+const weekNumberText = document.getElementById('weekNumberText');
 const weekPickerBtn = document.getElementById('weekPickerBtn');
 const upcomingHolidaysBanner = document.getElementById('upcomingHolidaysBanner');
 const refreshWorklogsBtn = document.getElementById('refreshWorklogsBtn');
@@ -2408,6 +2410,20 @@ function showSiteAccessNeeded(baseUrl) {
   renderDays(emptyAggregated);
 }
 
+/**
+ * The week shown, in the navigation bar: its dates, then its ISO 8601 week number, on one line
+ * ("Nov 23 – 29, 2026 · Week 48"). A week starting on Sunday takes its Monday's number
+ * (getIsoWeekOfWeek()), as the Weekly Summary does, so the number is ISO 8601's whatever day weeks
+ * start on, also around New Year ("Dec 28, 2026 – Jan 3, 2027 · Week 53").
+ */
+function showWeekHeading() {
+  const { monday, sunday } = getWeekRange(currentWeekStart);
+  weekDateRangeText.textContent = formatWeekRange(monday, sunday);
+  weekNumberText.replaceChildren(
+    h('span', { class: 'week-number-separator', 'aria-hidden': 'true' }, '\u00b7'),
+    ` Week ${getIsoWeekOfWeek(currentWeekStart).week}`);
+}
+
 // A week asked for with `afterBusy` while another was loading: loaded as soon as that one is done.
 let isReloadAfterBusy = false;
 
@@ -2428,7 +2444,7 @@ async function loadAndRenderWorklogs(options = {}) {
   let { monday, sunday } = getWeekRange(currentWeekStart);
 
   // Update date range heading immediately
-  weekDateRangeText.textContent = formatWeekRange(monday, sunday);
+  showWeekHeading();
 
   let settings;
   try {
@@ -2439,7 +2455,7 @@ async function loadAndRenderWorklogs(options = {}) {
     // The first day of the week may have changed since (in another tab): the week follows it.
     if (applyFirstDayOfWeek(settings.firstDayOfWeek)) {
       ({ monday, sunday } = getWeekRange(currentWeekStart));
-      weekDateRangeText.textContent = formatWeekRange(monday, sunday);
+      showWeekHeading();
     }
   } catch (err) {
     console.error('Storage access error:', err);
