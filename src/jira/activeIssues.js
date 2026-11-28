@@ -62,8 +62,8 @@ export function isInProgress(issueStatus) {
 }
 
 /**
- * Checks whether any worklog started between two instants, both included. A whole week is Monday
- * 00:00 to Sunday 23:59:59.999 local time (getWeekRange()), as the weekly view groups worklogs;
+ * Checks whether any worklog started between two instants, both included. A whole week is its first
+ * day 00:00 to its last day 23:59:59.999 local time (getWeekRange()), as the weekly view groups worklogs;
  * the recently logged window is recentlyLoggedWindow().
  *
  * @param {Array<{ started?: string }>} worklogs

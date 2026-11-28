@@ -482,6 +482,58 @@
 
             <hr class="settings-divider">
 
+            <!-- Calendar Preferences (src/ui/calendarPreferences.js): Week starts on, Monday or Sunday, the first day
+                 of every week the timesheet shows, navigates, and totals. Saved as it changes. Collapsible like the
+                 other sections, with the same styles (createCollapsibleSection() in src/ui/connectionSection.js),
+                 collapsed when the page opens. Collapsed, the header shows the week ("Mon–Sun" or "Sun–Sat"). -->
+            <section id="calendarPreferencesSection" class="connection-section calendar-preferences-section is-collapsed" aria-labelledby="calendarPreferencesToggle">
+              <h3 class="connection-heading">
+                <button type="button" id="calendarPreferencesToggle" class="connection-toggle" aria-expanded="false"
+                  aria-controls="calendarPreferencesBody">
+                  <svg class="connection-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="18" rx="2" />
+                    <line x1="16" y1="2" x2="16" y2="6" />
+                    <line x1="8" y1="2" x2="8" y2="6" />
+                    <line x1="3" y1="10" x2="21" y2="10" />
+                    <path d="M17 14h-6" />
+                    <path d="M13 18H7" />
+                    <path d="M7 14h.01" />
+                    <path d="M17 18h.01" />
+                  </svg>
+                  <span class="connection-toggle-text">
+                    <span class="connection-title">Calendar Preferences</span>
+                  </span>
+                  <span id="calendarPreferencesSummary" class="settings-section-summary"></span>
+                  <svg class="connection-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </button>
+              </h3>
+              <div id="calendarPreferencesBody" class="connection-body hidden">
+                <div class="calendar-preferences-row">
+                  <span id="weekStartLabel" class="calendar-preferences-label">Week starts on</span>
+                  <div class="week-start-control" role="radiogroup" aria-labelledby="weekStartLabel"
+                    aria-describedby="weekStartHint">
+                    <label class="week-start-option">
+                      <input type="radio" name="firstDayOfWeek" id="weekStartMonday" value="monday" checked>
+                      <span class="week-start-btn">Monday</span>
+                    </label>
+                    <label class="week-start-option">
+                      <input type="radio" name="firstDayOfWeek" id="weekStartSunday" value="sunday">
+                      <span class="week-start-btn">Sunday</span>
+                    </label>
+                  </div>
+                </div>
+                <p id="weekStartHint" class="field-hint calendar-preferences-hint">
+                  The first day of each week in the timesheet. Week numbers always follow ISO 8601.
+                </p>
+              </div>
+            </section>
+
+            <hr class="settings-divider">
+
             <!-- Working Hours & Targets (src/ui/workingHoursSettings.js): collapsible like Jira Connection,
                  with its styles (createCollapsibleSection() in src/ui/connectionSection.js), collapsed when
                  the page opens. Collapsed, the header shows the weekly target ("40h/week"), or Disabled while
@@ -528,13 +580,17 @@
                     <span class="working-hours-unit" aria-hidden="true">h</span>
                   </div>
                   <div id="workingHoursWeeklyHint" class="field-hint working-hours-hint">
-                    Set your weekly hours to distribute them evenly across your working days.
+                    Weekly hours are distributed evenly across your working days.
                   </div>
                   <!-- Overtime threshold: a percentage of each day's target (what's saved), and the same threshold as
-                       the time it adds to the first working day; editing either updates the other. Then when overtime
-                       starts for each daily target (filled by the script). -->
-                  <div class="working-hours-overtime" role="group" aria-labelledby="workingHoursOvertimeLabel">
-                    <span id="workingHoursOvertimeLabel" class="working-hours-row-label">Consider overtime when a day exceeds its target by</span>
+                       the time it adds to the first working day; editing either updates the other. Then, one line for
+                       each daily target, when overtime starts (filled by the script). -->
+                  <div class="working-hours-overtime" role="group" aria-labelledby="workingHoursOvertimeLabel"
+                    aria-describedby="workingHoursOvertimeDescription">
+                    <span id="workingHoursOvertimeLabel" class="working-hours-subtitle">Overtime threshold</span>
+                    <p id="workingHoursOvertimeDescription" class="field-hint working-hours-overtime-description">
+                      Consider overtime when a day exceeds its target by:
+                    </p>
                     <div class="working-hours-overtime-controls">
                       <label class="working-hours-amount-field" for="workingHoursThreshold">
                         <span class="working-hours-amount-label">Percentage</span>
@@ -558,7 +614,7 @@
                         </span>
                       </div>
                     </div>
-                    <table id="workingHoursOvertimePreview" class="working-hours-overtime-preview"></table>
+                    <ul id="workingHoursOvertimePreview" class="working-hours-overtime-summary"></ul>
                   </div>
                   <!-- Status Colors: each status's preview and colors, filled by the script -->
                   <div class="working-hours-colors-header">

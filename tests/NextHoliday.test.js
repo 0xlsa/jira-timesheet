@@ -9,7 +9,7 @@ import { dateFromKey, formatHolidayDate, renderUpcomingHolidaysBanner, setUpcomi
 import { createPublicHolidaysSettings } from '../src/ui/publicHolidaysSettings.js';
 import { createSettingsStore, normalizeSettings } from '../src/settings/settingsStore.js';
 import { createMemoryStorageArea } from '../src/compat/browser-api.js';
-import { getLocalDateKey, getMondayOfWeek } from '../src/worklog/worklogUtils.js';
+import { getLocalDateKey, getMondayOfWeek, getWeekStart } from '../src/worklog/worklogUtils.js';
 
 const NOW = Date.UTC(2026, 9, 30, 12);
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -382,6 +382,14 @@ describe('Upcoming public holidays - banner', () => {
     assert.equal(weekOf('2026-11-01'), '2026-10-26', 'a Sunday');
     assert.equal(weekOf('2028-02-29'), '2028-02-28', 'a leap day');
   });
+
+  it('goes to the holiday\'s week, starting on Sunday when weeks start on Sunday', () => {
+    const weekOf = (dateKey) => getLocalDateKey(getWeekStart(dateFromKey(dateKey), 'sunday'));
+    assert.equal(weekOf('2026-12-25'), '2026-12-20');
+    assert.equal(weekOf('2027-01-01'), '2026-12-27', 'a week across the new year');
+    assert.equal(weekOf('2026-11-01'), '2026-11-01', 'a Sunday starts its own week');
+    assert.equal(weekOf('2028-02-29'), '2028-02-27', 'a leap day');
+  });
 });
 
 describe('Upcoming public holidays - expanded or collapsed', () => {
@@ -636,7 +644,7 @@ describe('Next public holiday - page', () => {
     assert.match(show, /const todayKey = getLocalDateKey\(new Date\(\)\);/);
     assert.match(show, /savedSettings\?\.publicHolidays\.showNext \? publicHolidays\.upcomingHolidays\(todayKey\) : null/);
     assert.match(show, /expanded: Boolean\(savedSettings\?\.upcomingHolidaysExpanded\)/);
-    assert.doesNotMatch(show, /currentMonday|selectedDateKey/);
+    assert.doesNotMatch(show, /currentWeekStart|selectedDateKey/);
     // Whenever the holidays or their settings change (configure() calls onChange too).
     const onChange = options.slice(options.indexOf('const publicHolidays = createPublicHolidays({'), options.indexOf('const publicHolidaysSettings'));
     assert.match(onChange, /showUpcomingHolidays\(\);/);
@@ -674,7 +682,7 @@ describe('Next public holiday - page', () => {
     const start = options.indexOf("upcomingHolidaysBanner.addEventListener('click'");
     const click = options.slice(start, options.indexOf('\n});', start));
     assert.match(click, /\[data-action="show-holiday-week"\]'\)\?\.dataset\.date;\s*if \(!date \|\| isBusyFetching\) return;/);
-    assert.match(click, /weekPicker\.close\(\);\s*currentMonday = getMondayOfWeek\(dateFromKey\(date\)\);\s*selectedDateKey = date;\s*loadAndRenderWorklogs\(\);/);
+    assert.match(click, /weekPicker\.close\(\);\s*currentWeekStart = weekStartOf\(dateFromKey\(date\)\);\s*selectedDateKey = date;\s*loadAndRenderWorklogs\(\);/);
     assert.doesNotMatch(click, /closeSettings|timer|force/);
     assert.match(fn('setWorklogBusy'), /upcomingHolidaysBanner\.classList\.toggle\('is-busy', isBusy\);/);
   });

@@ -4,8 +4,9 @@
  * off. The calculations are in src/worklog/workingHours.js.
  *
  * Each weekday is a column: its name, a button that turns it on or off as a working day, above its
- * hours. A day turned off keeps its hours for when it's turned on again (one that never had any
- * starts with the first working day's, else 8). Hours can be typed as "8", "7.5", "7:30", or
+ * hours, from the first day of the week (Monday or Sunday, as Calendar Preferences has it;
+ * setFirstDayOfWeek()). A day turned off keeps its hours for when it's turned on again (one that
+ * never had any starts with the first working day's, else 8). Hours can be typed as "8", "7.5", "7:30", or
  * "7h 30m"; 0 turns the day off.
  *
  * The weekly total is always the sum of the days, updated as they're typed. Typing a total
@@ -21,12 +22,13 @@
  *
  * Below, the overtime threshold (its label names no color, whichever overtime is shown in), in two
  * linked fields: a percentage of each day's own target, which is what's saved and what each day is
- * compared with, and the same threshold as the time it adds to the first working day (the
- * reference, named beside it), in hours and minutes. Typing in either updates the other at once
+ * compared with, and the same threshold as the time it adds to the first working day, in the
+ * days' order (the reference, named beside it), in hours and minutes. Typing in either updates the other at once
  * (only the other, so nothing typed is lost), rounded to the minute or the hundredth of a
  * percent; leaving it (or Enter) saves the percentage, from which both are shown again. A change of
- * the reference day shows a new time for the same percentage. Under them, when overtime starts for
- * each daily target ("Mon–Thu · 8h 00m · 10h 24m"), worked out as the days or the threshold are
+ * the reference day shows a new time for the same percentage. Under them, one compact line for
+ * each daily target, with the working days that have it and when overtime starts ("Mon–Thu ·
+ * Daily target: 8h 00m · Overtime after: 10h 24m"), worked out as the days or the threshold are
  * typed or changed. Then Status Colors: for each of below target, target reached,
  * and overtime, a preview (its color and name only) and the colors to choose from (STATUS_COLORS,
  * as radio buttons, so the arrow keys move between them). Choosing one applies it at once; Reset to
@@ -48,7 +50,7 @@ import { h } from './dom.js';
 import { formatDuration } from '../worklog/worklogUtils.js';
 import {
   WEEKDAYS, STATUS_COLORS, COLORED_STATUSES, DEFAULT_STATUS_COLORS, DEFAULT_DAY_MINUTES, MAX_DAY_MINUTES, MAX_OVERTIME_PERCENT, HOLIDAYS_ALL, HOLIDAYS_NONE,
-  defaultWorkingHours, normalizeWorkingHours, isWorkingDay, weeklyMinutes, spreadWeeklyMinutes, formatHoursInput,
+  defaultWorkingHours, normalizeWorkingHours, isWorkingDay, weekdayOrder, weeklyMinutes, spreadWeeklyMinutes, formatHoursInput,
   parseHoursInput, effectiveHolidayDaysOff, overtimeLimitSeconds, isOvertimePercent, overtimeMinutesFor, percentForMinutes
 } from '../worklog/workingHours.js';
 
@@ -60,16 +62,20 @@ export const OVERTIME_TIME_MESSAGE = `Enter the additional time in whole hours a
 const formatTotal = (seconds) => formatDuration(seconds, { padZeroMinutes: true, alwaysShowHours: true });
 
 /**
- * Weekdays as a short list: consecutive days as a range ("Mon–Thu"), others by name ("Mon, Wed").
- * @param {number[]} indexes - Weekday positions (Monday 0), in order
+ * Weekdays as a short list, in the days' order: consecutive days as a range ("Mon–Thu", or
+ * "Sun–Thu" when weeks start on Sunday), others by name ("Mon, Wed").
+ * @param {number[]} indexes - Weekday positions (Monday 0)
+ * @param {number[]} order - Every weekday position, in the order shown (weekdayOrder())
  */
-function weekdayList(indexes) {
+function weekdayList(indexes, order) {
   const runs = [];
-  for (const index of indexes) {
-    const run = runs[runs.length - 1];
-    if (run && index === run[run.length - 1] + 1) run.push(index);
+  let previous = -2;
+  order.forEach((index, position) => {
+    if (!indexes.includes(index)) return;
+    if (position === previous + 1) runs[runs.length - 1].push(index);
     else runs.push([index]);
-  }
+    previous = position;
+  });
   return runs.map((run) => (run.length > 2
     ? `${WEEKDAYS[run[0]].short}\u2013${WEEKDAYS[run[run.length - 1]].short}`
     : run.map((index) => WEEKDAYS[index].short).join(', '))).join(', ');
@@ -113,7 +119,7 @@ export function applyStatusColors(root, colors) {
  * @param {HTMLInputElement} elements.overtimeHours - The same threshold's hours, on the reference day
  * @param {HTMLInputElement} elements.overtimeMinutes - Its minutes
  * @param {HTMLElement} elements.timeReference - The reference day and its target, beside the time's label
- * @param {HTMLElement} elements.overtimePreview - When overtime starts, for each daily target (`table`)
+ * @param {HTMLElement} elements.overtimePreview - When overtime starts, one line for each daily target (`ul`)
  * @param {HTMLElement} elements.legend - Status Colors: each status's preview and colors (`ul`)
  * @param {HTMLButtonElement} elements.colorsReset - Reset to defaults (the status colors only)
  * @param {HTMLElement} elements.holidaysRow - The public holidays choice's row, shown while Public Holidays is on
@@ -127,10 +133,13 @@ export function createWorkingHoursSettings({ enabled, controls, summary, days, w
   // The schedule shown: the saved one, and any valid change since (saved through onChange).
   let current = defaultWorkingHours();
   let holidayContext = { enabled: false, countryCodes: [], countryName: (code) => code };
+  // The weekdays' order, from the first day of the week (Monday until told otherwise).
+  let order = weekdayOrder();
 
   const dayInputs = [];
   const dayToggles = [];
-  days.replaceChildren(...WEEKDAYS.map((weekday, index) => {
+  // Each weekday's column, by its position in the schedule (Monday 0), added in the days' order.
+  const dayColumns = WEEKDAYS.map((weekday, index) => {
     const toggle = h('button', {
       type: 'button', class: 'working-hours-day-toggle', 'data-day': String(index), 'aria-pressed': 'false',
       'aria-label': `${weekday.name}, working day`, title: `${weekday.name}: working day`
@@ -142,7 +151,8 @@ export function createWorkingHoursSettings({ enabled, controls, summary, days, w
     dayToggles.push(toggle);
     dayInputs.push(input);
     return h('div', { class: 'working-hours-day' }, toggle, input);
-  }));
+  });
+  days.replaceChildren(...order.map((index) => dayColumns[index]));
 
   function showError(message, field) {
     const fields = Array.isArray(field) ? field : [field];
@@ -184,10 +194,11 @@ export function createWorkingHoursSettings({ enabled, controls, summary, days, w
     return parsePercent(threshold.value) ?? current.overtimePercent;
   }
 
-  /** The reference day: the first working day as shown, with its target in minutes; null without one. */
+  /** The reference day: the first working day as shown, in the days' order, with its target in minutes; null without one. */
   function referenceDay() {
-    const index = shownDayMinutes().findIndex((minutes) => minutes > 0);
-    return index < 0 ? null : { index, minutes: shownDayMinutes()[index] };
+    const minutes = shownDayMinutes();
+    const index = order.find((i) => minutes[i] > 0);
+    return index === undefined ? null : { index, minutes: minutes[index] };
   }
 
   /** The time typed, in whole minutes, when it's more than 0; null otherwise. */
@@ -219,26 +230,28 @@ export function createWorkingHoursSettings({ enabled, controls, summary, days, w
   }
 
   /**
-   * When overtime starts, for each daily target: the working days with that target, the target,
-   * and the most they may log before it's overtime. Nothing without working days.
+   * When overtime starts, one line for each daily target: the working days with that target, the
+   * target, and the most they may log before it's overtime ("Mon–Fri · Daily target: 6h 24m ·
+   * Overtime after: 7h 24m"). Nothing without working days.
    */
   function showOvertimePreview() {
     const byTarget = new Map();
-    shownDayMinutes().forEach((minutes, index) => {
+    const dayMinutes = shownDayMinutes();
+    for (const index of order) {
+      const minutes = dayMinutes[index];
       if (minutes > 0) byTarget.set(minutes, [...(byTarget.get(minutes) ?? []), index]);
-    });
+    }
     const percent = shownPercent();
     overtimePreview.classList.toggle('hidden', byTarget.size === 0);
-    overtimePreview.replaceChildren(...(byTarget.size === 0 ? [] : [
-      h('thead', {}, h('tr', {},
-        h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Days')),
-        h('th', { scope: 'col' }, 'Daily target'),
-        h('th', { scope: 'col' }, 'Overtime starts above'))),
-      h('tbody', {}, [...byTarget].map(([minutes, indexes]) => h('tr', {},
-        h('th', { scope: 'row' }, weekdayList(indexes)),
-        h('td', {}, formatTotal(minutes * 60)),
-        h('td', {}, formatTotal(overtimeLimitSeconds(minutes * 60, percent))))))
-    ]));
+    const separator = () => h('span', { class: 'working-hours-overtime-summary-separator', 'aria-hidden': 'true' }, ' \u00b7 ');
+    overtimePreview.replaceChildren(...[...byTarget].map(([minutes, indexes]) => h('li', { class: 'working-hours-overtime-summary-item' },
+      h('span', { class: 'working-hours-overtime-summary-days' }, weekdayList(indexes, order)),
+      separator(),
+      'Daily target: ',
+      h('span', { class: 'working-hours-overtime-summary-target' }, formatTotal(minutes * 60)),
+      separator(),
+      'Overtime after: ',
+      h('span', { class: 'working-hours-overtime-summary-limit' }, formatTotal(overtimeLimitSeconds(minutes * 60, percent))))));
   }
 
   // Status Colors, built once (so a focused color keeps its focus): each status's row, its preview
@@ -310,7 +323,8 @@ export function createWorkingHoursSettings({ enabled, controls, summary, days, w
     if (!toggle) return;
     const index = Number(toggle.dataset.day);
     const day = current.days[index];
-    const minutes = day.minutes || current.days.find(isWorkingDay)?.minutes || DEFAULT_DAY_MINUTES;
+    const firstWorking = order.find((i) => isWorkingDay(current.days[i]));
+    const minutes = day.minutes || current.days[firstWorking]?.minutes || DEFAULT_DAY_MINUTES;
     const toggled = { ...current, days: current.days.map((d, i) => (i === index ? { enabled: !day.enabled, minutes } : d)) };
     const total = weeklyMinutes(current);
     if (day.enabled) {
@@ -449,6 +463,21 @@ export function createWorkingHoursSettings({ enabled, controls, summary, days, w
       current = normalizeWorkingHours(hours);
       showError('');
       render();
+    },
+
+    /**
+     * Shows the weekdays from the first day of the week (Calendar Preferences): Monday to Sunday, or
+     * Sunday to Saturday. Only their order changes, with the reference day and the overtime
+     * preview's order; the schedule and anything typed are kept.
+     * @param {'monday' | 'sunday'} firstDayOfWeek
+     */
+    setFirstDayOfWeek(firstDayOfWeek) {
+      const next = weekdayOrder(firstDayOfWeek);
+      if (next.join() === order.join()) return;
+      order = next;
+      days.replaceChildren(...order.map((index) => dayColumns[index]));
+      showTimeFor(shownPercent());
+      showOvertimePreview();
     },
 
     /**

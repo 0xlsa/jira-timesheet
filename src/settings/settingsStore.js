@@ -47,6 +47,10 @@
  *   by saveWorklogGroups(), which never touches another site's entry, nor one saved by another
  *   version of the extension. Which worklogs are in a group is stored with the worklogs
  *   (src/timer/timeTrackingStore.js), not here.
+ * - firstDayOfWeek: Calendar Preferences' Week starts on, 'monday' (weeks run Monday to Sunday) or
+ *   'sunday' (Sunday to Saturday), for every week the timesheet shows, navigates, and totals; ISO
+ *   8601 week numbers don't change with it. Saved on its own, by saveFirstDayOfWeek(). Missing
+ *   (saved before it existed) or anything else: Monday.
  * - workingHours: Working Hours & Targets (src/worklog/workingHours.js), one schedule for every
  *   Jira site, like Public Holidays: the user's working week doesn't depend on the site.
  *   { enabled, days: [{ enabled, minutes }] (seven, Monday first), overtimePercent (to two decimals;
@@ -67,6 +71,7 @@ import {
   normalizeWorklogGroupsBySite, normalizeSiteGroups, normalizeGroup, WORKLOG_GROUPS_VERSION, MAX_WORKLOG_GROUPS
 } from '../worklog/worklogGroups.js';
 import { normalizeWorkingHours } from '../worklog/workingHours.js';
+import { normalizeFirstDayOfWeek } from '../worklog/worklogUtils.js';
 
 const STORAGE_KEYS = [
   'jiraBaseUrl',
@@ -89,6 +94,7 @@ const STORAGE_KEYS = [
   'customViewOrderBySite',
   'workingIssuesGroupOrderBySite',
   'worklogGroupsBySite',
+  'firstDayOfWeek',
   'workingHours'
 ];
 
@@ -143,6 +149,7 @@ function normalizeWorkingIssuesGroupOrderBySite(raw) {
  *   customViewOrderBySite: Record<string, string[]>,
  *   workingIssuesGroupOrderBySite: Record<string, string[]>,
  *   worklogGroupsBySite: Record<string, { version: number, groups: Array<{ id: string, name: string }>, unsupported?: true }>,
+ *   firstDayOfWeek: 'monday' | 'sunday',
  *   workingHours: ReturnType<typeof normalizeWorkingHours>
  * }}
  */
@@ -171,6 +178,7 @@ export function normalizeSettings(raw = {}) {
     customViewOrderBySite: normalizeCustomViewOrderBySite(raw.customViewOrderBySite),
     workingIssuesGroupOrderBySite: normalizeWorkingIssuesGroupOrderBySite(raw.workingIssuesGroupOrderBySite),
     worklogGroupsBySite: normalizeWorklogGroupsBySite(raw.worklogGroupsBySite),
+    firstDayOfWeek: normalizeFirstDayOfWeek(raw.firstDayOfWeek),
     workingHours: normalizeWorkingHours(raw.workingHours)
   };
 }
@@ -334,6 +342,15 @@ export function createSettingsStore(storageArea) {
         ...storedCountries(countryCodes),
         publicHolidaysShowNext: Boolean(showNext)
       });
+    },
+
+    /**
+     * Saves Calendar Preferences' Week starts on, on its own, as it changes; the other settings are
+     * kept.
+     * @param {'monday' | 'sunday'} firstDayOfWeek - Anything else is saved as Monday
+     */
+    async saveFirstDayOfWeek(firstDayOfWeek) {
+      await storageArea.set({ firstDayOfWeek: normalizeFirstDayOfWeek(firstDayOfWeek) });
     },
 
     /**

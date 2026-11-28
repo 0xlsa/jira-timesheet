@@ -23,12 +23,15 @@ const at = (key, hours = 10) => {
 // Wednesday 18 November 2026; its week starts on Monday the 16th.
 const WEDNESDAY = at('2026-11-18');
 
-/** Saves what's shown at `savedAt`, then reads it back at `now`, as a reload would. */
-function reload({ monday, day, savedAt = WEDNESDAY, now = savedAt }) {
+/**
+ * Saves what's shown at `savedAt`, then reads it back at `now`, as a reload would. `monday` is the
+ * week's first day (a Sunday with `firstDayOfWeek: 'sunday'`).
+ */
+function reload({ monday, day, savedAt = WEDNESDAY, now = savedAt, firstDayOfWeek }) {
   const storage = memoryStorage();
-  rememberWeekSelection(() => storage, { monday: at(monday, 0), selectedDateKey: day }, savedAt);
+  rememberWeekSelection(() => storage, { weekStart: at(monday, 0), selectedDateKey: day, firstDayOfWeek }, savedAt);
   const restored = restoreWeekSelection(() => storage, now);
-  return restored && { monday: restored.monday.toDateString(), selectedDateKey: restored.selectedDateKey };
+  return restored && { monday: restored.weekStart.toDateString(), selectedDateKey: restored.selectedDateKey };
 }
 
 describe('Week selection - kept across a reload', () => {
@@ -60,9 +63,39 @@ describe('Week selection - kept across a reload', () => {
 
   it('saves the week by its Monday, and selects that Monday when the day isn\'t in the week', () => {
     const storage = memoryStorage();
-    rememberWeekSelection(() => storage, { monday: at('2026-10-28'), selectedDateKey: '2026-11-02' }, WEDNESDAY);
-    assert.deepEqual(JSON.parse(storage.items.get(WEEK_SELECTION_KEY)), { monday: '2026-10-26', day: '2026-11-02', savedOn: '2026-11-18' });
+    rememberWeekSelection(() => storage, { weekStart: at('2026-10-28'), selectedDateKey: '2026-11-02' }, WEDNESDAY);
+    assert.deepEqual(JSON.parse(storage.items.get(WEEK_SELECTION_KEY)),
+      { weekStart: '2026-10-26', firstDayOfWeek: 'monday', day: '2026-11-02', savedOn: '2026-11-18' });
     assert.equal(restoreWeekSelection(() => storage, WEDNESDAY).selectedDateKey, '2026-10-26');
+  });
+
+  it('saves a week starting on Sunday by its Sunday, and restores it with that first day', () => {
+    const storage = memoryStorage();
+    rememberWeekSelection(() => storage, { weekStart: at('2026-10-28'), selectedDateKey: '2026-10-31', firstDayOfWeek: 'sunday' }, WEDNESDAY);
+    assert.deepEqual(JSON.parse(storage.items.get(WEEK_SELECTION_KEY)),
+      { weekStart: '2026-10-25', firstDayOfWeek: 'sunday', day: '2026-10-31', savedOn: '2026-11-18' });
+    const restored = restoreWeekSelection(() => storage, WEDNESDAY);
+    assert.equal(restored.weekStart.toDateString(), at('2026-10-25', 0).toDateString());
+    assert.equal(restored.firstDayOfWeek, 'sunday');
+    assert.equal(restored.selectedDateKey, '2026-10-31', 'Saturday is in the Sunday-first week');
+  });
+
+  it('follows today by the weeks as they were saved, starting on Sunday', () => {
+    // Sunday 15 to Saturday 21 November; Sunday the 22nd starts the next week.
+    const sunday = { monday: '2026-11-15', day: '2026-11-17', firstDayOfWeek: 'sunday' };
+    assert.deepEqual(reload({ ...sunday, now: at('2026-11-21') }),
+      { monday: at('2026-11-15', 0).toDateString(), selectedDateKey: '2026-11-17' }, 'still this week on Saturday');
+    assert.equal(reload({ ...sunday, now: at('2026-11-22') }), null, 'Sunday is the next week');
+    assert.equal(reload({ monday: '2026-11-16', day: '2026-11-17', now: at('2026-11-22') }) !== null, true,
+      'when weeks start on Monday, Sunday the 22nd is still this week');
+  });
+
+  it('reads a week saved before the first day of the week could be chosen as starting on Monday', () => {
+    const storage = memoryStorage({ [WEEK_SELECTION_KEY]: JSON.stringify({ monday: '2026-10-26', day: '2026-10-28', savedOn: '2026-11-18' }) });
+    const restored = restoreWeekSelection(() => storage, WEDNESDAY);
+    assert.equal(restored.weekStart.toDateString(), at('2026-10-26', 0).toDateString());
+    assert.equal(restored.firstDayOfWeek, 'monday');
+    assert.equal(restored.selectedDateKey, '2026-10-28');
   });
 
   it('opens on today when nothing was saved, or what was saved can\'t be used', () => {
@@ -76,16 +109,17 @@ describe('Week selection - kept across a reload', () => {
   it('opens on today, and never fails, when storage can\'t be used', () => {
     const broken = () => { throw new Error('SecurityError'); };
     assert.equal(restoreWeekSelection(broken, WEDNESDAY), null);
-    assert.doesNotThrow(() => rememberWeekSelection(broken, { monday: at('2026-10-26'), selectedDateKey: '2026-10-26' }, WEDNESDAY));
+    assert.doesNotThrow(() => rememberWeekSelection(broken, { weekStart: at('2026-10-26'), selectedDateKey: '2026-10-26' }, WEDNESDAY));
     const full = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); } };
-    assert.doesNotThrow(() => rememberWeekSelection(() => full, { monday: at('2026-10-26'), selectedDateKey: '2026-10-26' }, WEDNESDAY));
+    assert.doesNotThrow(() => rememberWeekSelection(() => full, { weekStart: at('2026-10-26'), selectedDateKey: '2026-10-26' }, WEDNESDAY));
   });
 
   it('is wired into the page: restored at start, saved as the page is left', () => {
     const page = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
     assert.match(page, /const tabSessionStorage = \(\) => window\.sessionStorage;/);
-    assert.match(page, /let currentMonday = restoredWeek\?\.monday \?\? getMondayOfWeek\(new Date\(\)\);/);
+    assert.match(page, /let firstDayOfWeek = restoredWeek\?\.firstDayOfWeek \?\? normalizeFirstDayOfWeek\(\);/);
+    assert.match(page, /let currentWeekStart = restoredWeek\?\.weekStart \?\? weekStartOf\(new Date\(\)\);/);
     assert.match(page, /let selectedDateKey = restoredWeek\?\.selectedDateKey \?\? getLocalDateKey\(new Date\(\)\);/);
-    assert.match(page, /window\.addEventListener\('pagehide', \(\) => \{[^}]*rememberWeekSelection\(tabSessionStorage, \{ monday: currentMonday, selectedDateKey \}\);/);
+    assert.match(page, /window\.addEventListener\('pagehide', \(\) => \{[^}]*rememberWeekSelection\(tabSessionStorage, \{ weekStart: currentWeekStart, selectedDateKey, firstDayOfWeek \}\);/);
   });
 });

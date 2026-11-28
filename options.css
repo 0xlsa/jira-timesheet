@@ -5452,6 +5452,81 @@ select.is-invalid:focus {
   padding: 0;
 }
 
+/* Calendar Preferences: a collapsible section, styled as Jira Connection (.connection-*). In its
+   body, Week starts on: its label, then Monday and Sunday as a compact segmented control, styled as
+   the Daily / Weekly Summary control (.view-tabs). Native radio buttons, visually hidden, so the
+   arrow keys move between them. */
+.calendar-preferences-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.calendar-preferences-label {
+  min-width: 0;
+}
+
+.week-start-control {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 3px;
+  background-color: var(--bg-card-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.week-start-option {
+  position: relative;
+}
+
+.week-start-option input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.week-start-btn {
+  display: block;
+  min-width: 76px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-subtle);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color var(--transition), background-color var(--transition), border-color var(--transition);
+}
+
+.week-start-btn:hover {
+  color: var(--text-main);
+}
+
+.week-start-option input[type="radio"]:checked + .week-start-btn {
+  color: #58a6ff;
+  background-color: var(--bg-card);
+  border-color: var(--primary-border);
+}
+
+[data-theme="light"] .week-start-option input[type="radio"]:checked + .week-start-btn {
+  color: var(--primary);
+}
+
+.week-start-option input[type="radio"]:focus-visible + .week-start-btn {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.calendar-preferences-hint {
+  margin: 8px 0 0;
+}
+
 /* Working Hours & Targets: a collapsible section, styled as Jira Connection (.connection-*). In
    its body, the Enable switch first, then the weekdays side by side (each
    its on/off button over its hours), then one row each for the weekly total, the overtime
@@ -5601,16 +5676,25 @@ select.is-invalid:focus {
 }
 
 .working-hours-hint {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
 }
 
-/* The overtime threshold: its label, then its two linked fields side by side, each with its own
-   label (the percentage, and the same threshold as a time on the first working day, named beside
-   it), then when overtime starts for each daily target, as a small table. */
+/* The overtime threshold: its title (as Status Colors'), a one-line description, then its two
+   linked fields side by side, each with its own label (the percentage, and the same threshold as a
+   time on the first working day, named beside it), then when overtime starts, one compact line for
+   each daily target. No table: subtle text, the days and times in the main color. A thin line
+   across the content width sets it apart from the weekly total above; none below it, where Status
+   Colors' own heading and Reset to defaults set that apart. */
 .working-hours-overtime {
-  margin-top: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
   font-size: 13px;
   color: var(--text-main);
+}
+
+.working-hours-overtime-description {
+  margin: 2px 0 0;
 }
 
 .working-hours-overtime-controls {
@@ -5654,38 +5738,32 @@ select.is-invalid:focus {
   width: 52px;
 }
 
-.working-hours-overtime-preview {
-  width: 100%;
-  margin-top: 8px;
-  border-collapse: collapse;
+.working-hours-overtime-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
   font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-subtle);
   font-variant-numeric: tabular-nums;
 }
 
-.working-hours-overtime-preview th,
-.working-hours-overtime-preview td {
-  padding: 3px 8px 3px 0;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.working-hours-overtime-preview thead th {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-subtle);
-}
-
-.working-hours-overtime-preview tbody th {
+.working-hours-overtime-summary-days {
   font-weight: 600;
-  color: var(--text-subtle);
-}
-
-.working-hours-overtime-preview tbody td {
   color: var(--text-main);
 }
 
-.working-hours-overtime-preview tbody tr + tr > * {
-  border-top: 1px solid var(--border-subtle);
+.working-hours-overtime-summary-target,
+.working-hours-overtime-summary-limit {
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.working-hours-overtime-summary-separator {
+  color: var(--text-muted);
 }
 
 /* Status Colors: a title with Reset to defaults, then one row per status. On the left, its preview

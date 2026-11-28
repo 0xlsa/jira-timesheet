@@ -6,7 +6,7 @@
 import { h, svg, fragment } from './dom.js';
 import { isEditableWorklog } from '../worklog/worklogEdit.js';
 import { summarizeByIssue } from '../worklog/timeDistribution.js';
-import { formatDuration, getIsoWeek } from '../worklog/worklogUtils.js';
+import { formatDuration, getIsoWeekOfWeek } from '../worklog/worklogUtils.js';
 import { elapsedSeconds, isSameIssue, isPaused } from '../timer/timeTrackingStore.js';
 import { formatPendingTotal, pendingTabTotals, renderPendingWorklogs, siteBaseUrl } from './pendingWorklogs.js';
 import { renderSavedIndicator, savedRowAttributes } from './savedHighlight.js';
@@ -1973,8 +1973,9 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
   const worklogs = days.flatMap((day) => day.worklogs || []);
   const summary = summarizeByIssue(worklogs);
   const range = days.length > 0 ? formatWeekSpan(days[0].date, days[days.length - 1].date) : '';
-  // The week shown, by its ISO 8601 number: "Week 48 · 23–29 November 2026".
-  const heading = days.length > 0 ? `Week ${getIsoWeek(days[0].date).week} \u00b7 ${range}` : 'Week';
+  // The week shown, by its ISO 8601 number: "Week 48 · 23–29 November 2026". A week starting on
+  // Sunday takes its Monday's number (getIsoWeekOfWeek()).
+  const heading = days.length > 0 ? `Week ${getIsoWeekOfWeek(days[0].date).week} \u00b7 ${range}` : 'Week';
 
   const daySeconds = days.map((day) => Math.max(0, Number(day.totalDurationSeconds) || 0));
   const longest = Math.max(0, ...daySeconds);
@@ -2008,7 +2009,7 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  * @param {HTMLElement} container
  * @param {{ weekDays: Array<object> }} week - Aggregated week from aggregateWorklogsByWeek()
  * @param {object} options
- * @param {string} options.selectedDateKey - Selected day; falls back to Monday when not in this week
+ * @param {string} options.selectedDateKey - Selected day; falls back to the week's first day when not in this week
  * @param {string} [options.baseUrl] - Jira instance URL used for issue links
  * @param {(dateKey: string) => void} options.onSelectDay - Called when a weekday card is clicked
  * @param {(dateKey: string) => void} [options.onAddWorklog] - Called with the selected day when its panel's add

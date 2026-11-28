@@ -1,8 +1,9 @@
 /**
  * Timesheet for Jira Worklog Utility Module
  *
- * Provides date calculations for Monday-based weeks, local timezone grouping,
- * duration formatting, comment text parsing, and worklog aggregation.
+ * Provides date calculations for weeks starting on Monday or Sunday (the Week starts on setting),
+ * ISO 8601 week numbers, local timezone grouping, duration formatting, comment text parsing, and
+ * worklog aggregation.
  */
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -10,8 +11,51 @@ const SHORT_DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
- * Returns the Monday of the week for a given reference date, at 00:00:00.000 local time.
- * Monday is treated as the first day of the week (ISO-8601 convention).
+ * The days a week can start on (the Week starts on setting, in Calendar Preferences), as stored.
+ * Monday unless the user chose Sunday.
+ */
+export const FIRST_DAYS_OF_WEEK = Object.freeze(['monday', 'sunday']);
+export const DEFAULT_FIRST_DAY_OF_WEEK = 'monday';
+
+/**
+ * A stored first day of the week, checked: 'sunday' when it's Sunday, else 'monday' (also when it's
+ * missing, for settings saved before the choice existed).
+ *
+ * @param {unknown} value
+ * @returns {'monday' | 'sunday'}
+ */
+export function normalizeFirstDayOfWeek(value) {
+  return value === 'sunday' ? 'sunday' : DEFAULT_FIRST_DAY_OF_WEEK;
+}
+
+/**
+ * The first day of the week a date is in, at 00:00:00.000 local time: its Monday (weeks run Monday
+ * to Sunday) or its Sunday (Sunday to Saturday). Every week the timesheet shows, navigates, and
+ * totals starts here. Counted in calendar days, so a daylight-saving change never shifts it.
+ *
+ * @param {Date | string | number} [referenceDate=new Date()]
+ * @param {'monday' | 'sunday'} [firstDayOfWeek='monday']
+ * @returns {Date}
+ */
+export function getWeekStart(referenceDate = new Date(), firstDayOfWeek = DEFAULT_FIRST_DAY_OF_WEEK) {
+  const date = new Date(referenceDate);
+  if (isNaN(date.getTime())) {
+    throw new Error('Invalid date provided to getWeekStart.');
+  }
+
+  // Set to local start of day
+  date.setHours(0, 0, 0, 0);
+
+  // Days back to the week's first day (getDay(): 0 is Sunday, 1 is Monday, ..., 6 is Saturday).
+  const firstDay = normalizeFirstDayOfWeek(firstDayOfWeek) === 'sunday' ? 0 : 1;
+  date.setDate(date.getDate() - ((date.getDay() - firstDay + 7) % 7));
+
+  return date;
+}
+
+/**
+ * Returns the Monday of the week for a given reference date, at 00:00:00.000 local time: the start
+ * of its ISO 8601 week, whatever day the timesheet's weeks start on.
  *
  * @param {Date | string | number} [referenceDate=new Date()]
  * @returns {Date}
@@ -21,17 +65,7 @@ export function getMondayOfWeek(referenceDate = new Date()) {
   if (isNaN(date.getTime())) {
     throw new Error('Invalid date provided to getMondayOfWeek.');
   }
-
-  // Set to local start of day
-  date.setHours(0, 0, 0, 0);
-
-  const dayOfWeek = date.getDay(); // 0 is Sunday, 1 is Monday, ..., 6 is Saturday
-  // If Sunday (0), we need to go back 6 days to reach the preceding Monday.
-  // Otherwise, go back (dayOfWeek - 1) days.
-  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-  date.setDate(date.getDate() + diffToMonday);
-
-  return date;
+  return getWeekStart(date, 'monday');
 }
 
 /**
@@ -55,6 +89,22 @@ export function getIsoWeek(date) {
 }
 
 /**
+ * The ISO 8601 week a week shown is numbered by: the ISO week of its Monday. A week starting on
+ * Monday is exactly one ISO week. A week starting on Sunday has its Sunday in the ISO week before,
+ * so it takes the number of its other six days, Monday to Saturday: Sunday 27 December 2026 to
+ * Saturday 2 January 2027 is week 53 of 2026, as Monday 28 December 2026 is. The week-numbering
+ * rules themselves never change.
+ *
+ * @param {Date | string | number} weekStart - The week's first day (getWeekStart())
+ * @returns {{ week: number, year: number }}
+ */
+export function getIsoWeekOfWeek(weekStart) {
+  const start = new Date(weekStart);
+  // Monday is the first day itself, or the day after a Sunday.
+  return getIsoWeek(new Date(start.getFullYear(), start.getMonth(), start.getDate() + ((8 - start.getDay()) % 7)));
+}
+
+/**
  * Formats a Date object into 'YYYY-MM-DD' using local timezone.
  *
  * @param {Date} date
@@ -71,9 +121,10 @@ export function getLocalDateKey(date) {
 }
 
 /**
- * Generates metadata for all 7 days of the week starting from Monday.
+ * Generates metadata for all 7 days of the week, from its first day (Monday or Sunday, as
+ * getWeekStart() gives it), in order.
  *
- * @param {Date} monday - The Monday Date object (start of week)
+ * @param {Date} monday - The week's first day (named for the default, Monday-first week)
  * @param {Date} [todayRef=new Date()] - Reference for identifying "today"
  * @returns {Array<{
  *   dateKey: string,
@@ -116,21 +167,21 @@ export function getWeekDays(monday, todayRef = new Date()) {
 }
 
 /**
- * Formats the weekly date range for display.
+ * Formats the weekly date range for display, from the week's first day to its last.
  * e.g. "Oct 19 – Oct 25, 2026" or "Oct 27 – Nov 2, 2026" or "Dec 29, 2025 – Jan 4, 2026"
  *
- * @param {Date} monday
- * @param {Date} sunday
+ * @param {Date} start - The week's first day
+ * @param {Date} end - Its last day
  * @returns {string}
  */
-export function formatWeekRange(monday, sunday) {
-  const startMonth = MONTH_NAMES[monday.getMonth()];
-  const startDay = monday.getDate();
-  const startYear = monday.getFullYear();
+export function formatWeekRange(start, end) {
+  const startMonth = MONTH_NAMES[start.getMonth()];
+  const startDay = start.getDate();
+  const startYear = start.getFullYear();
 
-  const endMonth = MONTH_NAMES[sunday.getMonth()];
-  const endDay = sunday.getDate();
-  const endYear = sunday.getFullYear();
+  const endMonth = MONTH_NAMES[end.getMonth()];
+  const endDay = end.getDate();
+  const endYear = end.getFullYear();
 
   if (startYear === endYear) {
     if (startMonth === endMonth) {
@@ -359,12 +410,13 @@ export function aggregateWorklogsByWeek(rawWorklogs = [], weekDays = []) {
 }
 
 /**
- * Returns the Monday 00:00:00.000 to Sunday 23:59:59.999 local-time range of the
- * week starting at `monday`. Uses calendar arithmetic, so weeks containing a
- * daylight-saving change still end on Sunday.
+ * Returns the local-time range of the week starting at `monday`, its first day: 00:00:00.000 that
+ * day to 23:59:59.999 six days later (Monday to Sunday, or Sunday to Saturday when weeks start on
+ * Sunday). The keys are named for the default, Monday-first week. Uses calendar arithmetic, so
+ * weeks containing a daylight-saving change still end on their last day.
  *
- * @param {Date | string | number} monday
- * @returns {{ monday: Date, sunday: Date }}
+ * @param {Date | string | number} monday - The week's first day (getWeekStart())
+ * @returns {{ monday: Date, sunday: Date }} The first day's start and the last day's end
  */
 export function getWeekRange(monday) {
   const start = new Date(monday);
@@ -380,7 +432,7 @@ export function getWeekRange(monday) {
 /**
  * Returns an aggregated week with no worklogs (all totals 0h 00m).
  *
- * @param {Date} monday
+ * @param {Date} monday - The week's first day (getWeekStart())
  * @param {Date} [todayRef=new Date()]
  * @returns {ReturnType<typeof aggregateWorklogsByWeek>}
  */

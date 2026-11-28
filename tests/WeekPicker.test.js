@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { installFakeDocument } from './support/fakeDom.js';
 import { h } from '../src/ui/dom.js';
 import { addMonths, createWeekPicker, getMonthWeeks, placePopover } from '../src/ui/weekPicker.js';
-import { getLocalDateKey, getMondayOfWeek } from '../src/worklog/worklogUtils.js';
+import { getLocalDateKey, getWeekStart } from '../src/worklog/worklogUtils.js';
 
 const key = getLocalDateKey;
 const date = (dateKey) => new Date(`${dateKey}T00:00:00`);
@@ -34,6 +34,36 @@ describe('Week picker - month grid', () => {
   it('covers every day of the month, in order, without gaps', () => {
     for (const [year, month] of [[2024, 1], [2026, 0], [2026, 11], [2100, 1]]) {
       const days = getMonthWeeks(year, month).flat();
+      for (let i = 1; i < days.length; i++) {
+        assert.equal(key(new Date(days[i - 1].getFullYear(), days[i - 1].getMonth(), days[i - 1].getDate() + 1)), key(days[i]));
+      }
+      const inMonth = days.filter((d) => d.getMonth() === month);
+      assert.equal(inMonth.length, new Date(year, month + 1, 0).getDate(), `${year}-${month + 1}`);
+    }
+  });
+});
+
+describe('Week picker - month grid, weeks starting on Sunday', () => {
+  const keys = (year, month) => getMonthWeeks(year, month, 'sunday').map((week) => week.map(key));
+
+  it('shows Sunday-to-Saturday weeks from the week of the 1st to the week of the last day', () => {
+    const weeks = keys(2026, 11); // December 2026: Tue 1st to Thu 31st
+    assert.equal(weeks.length, 5);
+    assert.deepEqual(weeks[0], ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']);
+    assert.deepEqual(weeks[4], ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']);
+    for (const week of getMonthWeeks(2026, 11, 'sunday')) assert.equal(week[0].getDay(), 0, 'starts on Sunday');
+  });
+
+  it('has the weeks the month needs on Sunday-first rows', () => {
+    assert.equal(keys(2026, 1).length, 4, 'February 2026: Sunday 1st to Saturday 28th');
+    assert.equal(keys(2021, 1).length, 5, 'February 2021: Monday 1st, in the week of Sunday January 31');
+    assert.equal(keys(2026, 7).length, 6, 'August 2026: Saturday 1st to Monday 31st');
+    assert.deepEqual(keys(2026, 7)[0], ['2026-07-26', '2026-07-27', '2026-07-28', '2026-07-29', '2026-07-30', '2026-07-31', '2026-08-01']);
+  });
+
+  it('covers every day of the month, in order, without gaps, leap days included', () => {
+    for (const [year, month] of [[2024, 1], [2026, 0], [2026, 11], [2028, 1], [2100, 1]]) {
+      const days = getMonthWeeks(year, month, 'sunday').flat();
       for (let i = 1; i < days.length; i++) {
         assert.equal(key(new Date(days[i - 1].getFullYear(), days[i - 1].getMonth(), days[i - 1].getDate() + 1)), key(days[i]));
       }
@@ -85,9 +115,12 @@ describe('Week picker - calendar', () => {
   beforeEach(() => { restoreDocument = installFakeDocument(); });
   afterEach(() => restoreDocument());
 
-  /** The page around the picker: the date range button, and the shown week and selected day. */
-  function setup({ monday = '2026-12-21', selected = '2026-12-23', today = '2026-12-23' } = {}) {
-    const state = { monday: date(monday), selectedDateKey: selected };
+  /**
+   * The page around the picker: the date range button, the shown week (its first day, `monday` for
+   * the default Monday-first weeks) and selected day, and the first day of the week.
+   */
+  function setup({ monday = '2026-12-21', selected = '2026-12-23', today = '2026-12-23', firstDayOfWeek = 'monday' } = {}) {
+    const state = { weekStart: date(monday), selectedDateKey: selected, firstDayOfWeek };
     const chosen = [];
     const trigger = h('button', { type: 'button', id: 'weekPickerBtn' }, 'Dec 21 – 27, 2026');
     const outside = h('button', { type: 'button', id: 'refreshWorklogsBtn' }, 'Sync');
@@ -100,7 +133,7 @@ describe('Week picker - calendar', () => {
       onSelect: (day) => {
         chosen.push(key(day));
         // As options.js does: the chosen day's week, with the day selected.
-        state.monday = getMondayOfWeek(day);
+        state.weekStart = getWeekStart(day, state.firstDayOfWeek);
         state.selectedDateKey = key(day);
       }
     });
@@ -162,7 +195,7 @@ describe('Week picker - calendar', () => {
     view.day('2026-12-25').click();
     assert.deepEqual(view.chosen, ['2026-12-25']);
     assert.equal(view.isVisible(), false);
-    assert.equal(key(view.state.monday), '2026-12-21', 'the same week');
+    assert.equal(key(view.state.weekStart), '2026-12-21', 'the same week');
     assert.equal(document.activeElement, view.trigger, 'focus goes back to the date range');
   });
 
@@ -171,7 +204,7 @@ describe('Week picker - calendar', () => {
     view.trigger.click();
     view.day('2026-12-09').click();
     assert.deepEqual(view.chosen, ['2026-12-09']);
-    assert.equal(key(view.state.monday), '2026-12-07');
+    assert.equal(key(view.state.weekStart), '2026-12-07');
     view.trigger.click();
     assert.deepEqual(view.shownWeek()[0][0], '2026-12-07');
     assert.equal(document.activeElement, view.day('2026-12-09'));
@@ -182,7 +215,7 @@ describe('Week picker - calendar', () => {
     view.trigger.click();
     view.day('2027-01-03').click();
     assert.deepEqual(view.chosen, ['2027-01-03']);
-    assert.equal(key(view.state.monday), '2026-12-28', 'Sunday January 3 is in the week of Monday December 28');
+    assert.equal(key(view.state.weekStart), '2026-12-28', 'Sunday January 3 is in the week of Monday December 28');
   });
 
   it('moves between months, across years, and back', () => {
@@ -210,7 +243,7 @@ describe('Week picker - calendar', () => {
     assert.equal(view.month(), 'February 2028');
     view.day('2028-02-29').click();
     assert.deepEqual(view.chosen, ['2028-02-29']);
-    assert.equal(key(view.state.monday), '2028-02-28');
+    assert.equal(key(view.state.weekStart), '2028-02-28');
   });
 
   it('opens on the week\'s Monday when the selected day is in another week', () => {
@@ -218,6 +251,48 @@ describe('Week picker - calendar', () => {
     view.trigger.click();
     assert.equal(view.month(), 'January 2027');
     assert.equal(document.activeElement, view.day('2027-01-04'));
+  });
+
+  describe('weeks starting on Sunday', () => {
+    it('labels the weekdays from Sunday, and highlights the shown Sunday-to-Saturday week', () => {
+      const view = setup({ monday: '2026-12-20', selected: '2026-12-23', firstDayOfWeek: 'sunday' });
+      view.trigger.click();
+      const headings = view.popover.querySelectorAll('th');
+      assert.deepEqual(headings.map((th) => th.textContent), ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']);
+      assert.equal(headings[0].getAttribute('abbr'), 'Sunday');
+      assert.deepEqual(view.shownWeek(), [['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26']]);
+      assert.equal(document.activeElement, view.day('2026-12-23'));
+    });
+
+    it('goes to the week\'s Sunday and Saturday with Home and End', () => {
+      const view = setup({ monday: '2026-12-20', selected: '2026-12-23', firstDayOfWeek: 'sunday' });
+      view.trigger.click();
+      view.press('Home');
+      assert.equal(document.activeElement, view.day('2026-12-20'));
+      view.press('End');
+      assert.equal(document.activeElement, view.day('2026-12-26'));
+    });
+
+    it('chooses a Sunday as the first day of its own week, across New Year', () => {
+      const view = setup({ monday: '2026-12-20', selected: '2026-12-23', firstDayOfWeek: 'sunday' });
+      view.trigger.click();
+      view.day('2027-01-02').click();
+      assert.equal(key(view.state.weekStart), '2026-12-27', 'Saturday January 2 is in the week of Sunday December 27');
+      view.trigger.click();
+      assert.deepEqual(view.shownWeek(), [['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']]);
+      view.press('ArrowDown');
+      assert.equal(view.month(), 'January 2027');
+      assert.equal(document.activeElement, view.day('2027-01-09'));
+      view.day('2027-01-03').click();
+      assert.equal(key(view.state.weekStart), '2027-01-03', 'Sunday January 3 starts its own week');
+    });
+
+    it('opens on the week\'s Sunday when the selected day is in another week', () => {
+      const view = setup({ monday: '2027-01-03', selected: '2026-12-23', firstDayOfWeek: 'sunday' });
+      view.trigger.click();
+      assert.equal(view.month(), 'January 2027');
+      assert.equal(document.activeElement, view.day('2027-01-03'));
+    });
   });
 
   describe('keyboard', () => {
@@ -354,7 +429,7 @@ describe('Week picker - page wiring', () => {
     assert.match(nav, /<button type="button" id="thisWeekBtn" class="btn btn-secondary btn-today" title="Jump to Today">\s*Today\s*<\/button>/);
     assert.match(nav, /<button type="button" id="refreshWorklogsBtn" class="btn btn-secondary btn-refresh"/);
     const listener = (id) => options.slice(options.indexOf(`${id}.addEventListener('click'`), options.indexOf('\n});', options.indexOf(`${id}.addEventListener('click'`)));
-    assert.match(listener('thisWeekBtn'), /currentMonday = getMondayOfWeek\(new Date\(\)\);\s*selectedDateKey = getLocalDateKey\(new Date\(\)\);\s*loadAndRenderWorklogs\(\);/);
+    assert.match(listener('thisWeekBtn'), /currentWeekStart = weekStartOf\(new Date\(\)\);\s*selectedDateKey = getLocalDateKey\(new Date\(\)\);\s*loadAndRenderWorklogs\(\);/);
     assert.match(listener('refreshWorklogsBtn'), /loadAndRenderWorklogs\(\{ force: true \}\);/);
     assert.doesNotMatch(listener('thisWeekBtn') + listener('refreshWorklogsBtn'), /weekPicker/);
   });
@@ -362,10 +437,13 @@ describe('Week picker - page wiring', () => {
   it('shows the chosen day\'s week through the same state as the week buttons', () => {
     const wiring = options.slice(options.indexOf('const weekPicker = createWeekPicker({'));
     const block = wiring.slice(0, wiring.indexOf('\n});') + 4);
-    assert.match(block, /getSelection: \(\) => \(\{ monday: currentMonday, selectedDateKey \}\)/);
-    assert.match(block, /currentMonday = getMondayOfWeek\(date\);\s*selectedDateKey = getLocalDateKey\(date\);\s*loadAndRenderWorklogs\(\);/);
-    assert.match(options, /prevWeekBtn\.addEventListener\('click', \(\) => \{\s*currentMonday\.setDate\(currentMonday\.getDate\(\) - 7\);\s*loadAndRenderWorklogs\(\);/);
-    assert.match(options, /nextWeekBtn\.addEventListener\('click', \(\) => \{\s*currentMonday\.setDate\(currentMonday\.getDate\(\) \+ 7\);\s*loadAndRenderWorklogs\(\);/);
+    assert.match(block, /getSelection: \(\) => \(\{ weekStart: currentWeekStart, selectedDateKey, firstDayOfWeek \}\)/);
+    assert.match(block, /currentWeekStart = weekStartOf\(date\);\s*selectedDateKey = getLocalDateKey\(date\);\s*loadAndRenderWorklogs\(\);/);
+    assert.match(options, /prevWeekBtn\.addEventListener\('click', \(\) => \{\s*currentWeekStart\.setDate\(currentWeekStart\.getDate\(\) - 7\);\s*loadAndRenderWorklogs\(\);/);
+    assert.match(options, /nextWeekBtn\.addEventListener\('click', \(\) => \{\s*currentWeekStart\.setDate\(currentWeekStart\.getDate\(\) \+ 7\);\s*loadAndRenderWorklogs\(\);/);
+    // One definition of a week: the first day of the week from Settings.
+    assert.match(options, /const weekStartOf = \(date\) => getWeekStart\(date, firstDayOfWeek\);/);
+    assert.doesNotMatch(options, /getMondayOfWeek/);
   });
 
   it('is unavailable, and closed, while a week loads, like the buttons around it', () => {

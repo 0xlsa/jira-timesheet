@@ -887,7 +887,7 @@ describe('Working Hours & Targets - Settings section', () => {
       overtimeHours: h('input', { type: 'text' }),
       overtimeMinutes: h('input', { type: 'text' }),
       timeReference: h('span', {}),
-      overtimePreview: h('table', {}),
+      overtimePreview: h('ul', {}),
       legend: h('ul', {}),
       colorsReset: h('button', { type: 'button' }),
       holidaysRow: h('div', { class: 'hidden' }),
@@ -1252,7 +1252,18 @@ describe('Working Hours & Targets - stylesheet and page', () => {
       assert.match(html, new RegExp(`id="${id}"`));
     }
     // Named for what it does, never for a color (the overtime color can be any).
-    assert.match(html, /<span id="workingHoursOvertimeLabel" class="working-hours-row-label">Consider overtime when a day exceeds its target by<\/span>/);
+    assert.match(html, /<span id="workingHoursOvertimeLabel" class="working-hours-subtitle">Overtime threshold<\/span>/);
+    assert.match(html, /<p id="workingHoursOvertimeDescription" class="field-hint working-hours-overtime-description">\s*Consider overtime when a day exceeds its target by:\s*<\/p>/);
+    assert.match(html, /aria-labelledby="workingHoursOvertimeLabel"\s+aria-describedby="workingHoursOvertimeDescription"/);
+    assert.match(html, /<div id="workingHoursWeeklyHint" class="field-hint working-hours-hint">\s*Weekly hours are distributed evenly across your working days\.\s*<\/div>/);
+    // When overtime starts: one compact line for each daily target, no table.
+    assert.match(html, /<ul id="workingHoursOvertimePreview" class="working-hours-overtime-summary"><\/ul>/);
+    assert.doesNotMatch(html, /Overtime starts above|<table id="workingHoursOvertimePreview"/);
+    // One subtle line between the weekly total and the overtime threshold, and none before Status Colors.
+    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+    const rule = (selector) => css.match(new RegExp(`\\n${selector.replace(/\./g, '\\.')} \\{([^}]*)\\}`))?.[1] ?? '';
+    assert.match(rule('.working-hours-overtime'), /margin-top: 12px;\s*padding-top: 12px;\s*border-top: 1px solid var\(--border-subtle\);/);
+    assert.doesNotMatch(rule('.working-hours-colors-header') + rule('.working-hours-overtime-summary'), /border/);
     // Two linked fields, both always shown: no mode list.
     assert.doesNotMatch(html, /workingHoursOvertimeMode|Additional time<\/option>/);
     assert.match(html, /<span class="working-hours-amount-label">Percentage<\/span>/);
@@ -1353,7 +1364,7 @@ describe('Working Hours & Targets - status colors', () => {
       overtimeHours: h('input', { type: 'text' }),
       overtimeMinutes: h('input', { type: 'text' }),
       timeReference: h('span', {}),
-      overtimePreview: h('table', {}),
+      overtimePreview: h('ul', {}),
       legend: h('ul', {}),
       colorsReset: h('button', { type: 'button' }),
       holidaysRow: h('div', { class: 'hidden' }),
@@ -1530,7 +1541,7 @@ describe('Working Hours & Targets - linked percentage and additional time', () =
         overtimeHours: h('input', { type: 'text' }),
         overtimeMinutes: h('input', { type: 'text' }),
         timeReference: h('span', {}),
-        overtimePreview: h('table', {}),
+        overtimePreview: h('ul', {}),
         legend: h('ul', {}),
         colorsReset: h('button', { type: 'button' }),
         holidaysRow: h('div', { class: 'hidden' }),
@@ -1549,8 +1560,9 @@ describe('Working Hours & Targets - linked percentage and additional time', () =
         input.dispatchEvent({ type: 'change' });
       };
       const time = () => `${elements.overtimeHours.value}h ${elements.overtimeMinutes.value}m`;
-      const preview = () => (elements.overtimePreview.querySelector('tbody')?.querySelectorAll('tr') ?? [])
-        .map((row) => [row.querySelector('th').textContent, ...row.querySelectorAll('td').map((cell) => cell.textContent)]);
+      // Each daily target's line: its days, the target, and when overtime starts.
+      const preview = () => elements.overtimePreview.querySelectorAll('.working-hours-overtime-summary-item')
+        .map((line) => ['days', 'target', 'limit'].map((part) => line.querySelector(`.working-hours-overtime-summary-${part}`).textContent));
       const inputs = elements.days.querySelectorAll('.working-hours-day-input');
       const toggles = elements.days.querySelectorAll('.working-hours-day-toggle');
       return { ...elements, section, changes, type, typeOnly, time, preview, inputs, toggles };
@@ -1562,6 +1574,10 @@ describe('Working Hours & Targets - linked percentage and additional time', () =
       assert.equal(time(), '2h 24m');
       assert.equal(timeReference.textContent, 'on Mon (8h 00m)');
       assert.deepEqual(preview(), [['Mon\u2013Fri', '8h 00m', '10h 24m']]);
+      // One compact line, read as a sentence (the dots are only visual).
+      const [line] = createSection().overtimePreview.querySelectorAll('.working-hours-overtime-summary-item');
+      assert.equal(line.textContent, 'Mon\u2013Fri \u00b7 Daily target: 8h 00m \u00b7 Overtime after: 10h 24m');
+      assert.ok(line.querySelectorAll('.working-hours-overtime-summary-separator').every((dot) => dot.getAttribute('aria-hidden') === 'true'));
     });
 
     it('updates the time as the percentage is typed, then saves the percentage', () => {

@@ -35,7 +35,10 @@
  *   status.
  */
 
-// Weekdays, Monday first (ISO 8601, as the timesheet's weeks), as stored.
+import { normalizeFirstDayOfWeek } from './worklogUtils.js';
+
+// Weekdays, Monday first (ISO 8601), as stored, whatever day the timesheet's weeks start on
+// (weekdayOrder() gives the order they're shown in).
 export const WEEKDAYS = Object.freeze([
   { key: 'mon', short: 'Mon', name: 'Monday' },
   { key: 'tue', short: 'Tue', name: 'Tuesday' },
@@ -193,6 +196,18 @@ export function normalizeWorkingHours(raw) {
 
 /** Whether a weekday is a working day: on, with a target. */
 export const isWorkingDay = (day) => Boolean(day?.enabled) && day.minutes > 0;
+
+/**
+ * The schedule's weekdays (WEEKDAYS positions) in the order a week shows them: Monday to Sunday,
+ * or Sunday to Saturday when weeks start on Sunday. Only the order shown changes: the schedule is
+ * always stored Monday first.
+ *
+ * @param {'monday' | 'sunday'} [firstDayOfWeek='monday']
+ * @returns {number[]}
+ */
+export function weekdayOrder(firstDayOfWeek) {
+  return normalizeFirstDayOfWeek(firstDayOfWeek) === 'sunday' ? [6, 0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6];
+}
 
 /**
  * A weekday's position in the schedule (Monday 0 … Sunday 6).

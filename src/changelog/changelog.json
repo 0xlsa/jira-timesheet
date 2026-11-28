@@ -49,6 +49,10 @@
               "Boxing Day, St. Stephen's Day, and the Day of Goodwill on December 26 have their own icon, a gift.",
               "The Show Next Public Holiday setting is now Show Upcoming Public Holidays, and keeps its value."
             ]
+          },
+          {
+            "text": "Calendar Preferences in Settings, before Working Hours & Targets: choose whether your weeks start on Monday (the default) or Sunday. Sunday weeks run Sunday to Saturday everywhere: the weekday cards, the week's dates, Previous and Next week, the week picker, the Weekly Summary, the weekly totals, and the weekly target and progress. Working Hours & Targets lists the weekdays from the same day. Week numbers still follow ISO 8601: a week starting on Sunday takes the number of its Monday. The section expands and collapses like the others; collapsed, it shows your week (\"Mon–Sun\" or \"Sun–Sat\").",
+            "highlight": false
           }
         ]
       },

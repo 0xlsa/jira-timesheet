@@ -14,7 +14,8 @@ import { JiraUrlValidator } from './src/validation/JiraUrlValidator.js';
 import { EMAIL_REGEX } from './src/auth/JiraCloudTokenProvider.js';
 import { createJiraClient } from './src/jira/createJiraClient.js';
 import {
-  getMondayOfWeek,
+  getWeekStart,
+  normalizeFirstDayOfWeek,
   getLocalDateKey,
   getWeekRange,
   formatWeekRange,
@@ -65,6 +66,7 @@ import { createHolidayCache } from './src/holidays/holidayCache.js';
 import { createPublicHolidays } from './src/holidays/publicHolidays.js';
 import { createPublicHolidaysSettings } from './src/ui/publicHolidaysSettings.js';
 import { createWorkingHoursSettings, applyStatusColors } from './src/ui/workingHoursSettings.js';
+import { createCalendarPreferences } from './src/ui/calendarPreferences.js';
 import { evaluateWeek, effectiveHolidayDaysOff, normalizeWorkingHours, HOLIDAYS_ALL, HOLIDAYS_NONE } from './src/worklog/workingHours.js';
 import { createAssignmentFieldsSettings } from './src/ui/assignmentFieldsSettings.js';
 import { createCollapsibleSection, createConnectionSection, shouldCollapseConnection } from './src/ui/connectionSection.js';
@@ -199,6 +201,14 @@ const publicHolidaysSectionToggle = document.getElementById('publicHolidaysToggl
 const publicHolidaysBody = document.getElementById('publicHolidaysBody');
 const publicHolidaysSummary = document.getElementById('publicHolidaysSummary');
 
+// Calendar Preferences section of the Settings form
+const calendarPreferencesSection = document.getElementById('calendarPreferencesSection');
+const calendarPreferencesToggle = document.getElementById('calendarPreferencesToggle');
+const calendarPreferencesBody = document.getElementById('calendarPreferencesBody');
+const calendarPreferencesSummary = document.getElementById('calendarPreferencesSummary');
+const weekStartMonday = document.getElementById('weekStartMonday');
+const weekStartSunday = document.getElementById('weekStartSunday');
+
 // Working Hours & Targets section of the Settings form
 const workingHoursSection = document.getElementById('workingHoursSection');
 const workingHoursToggle = document.getElementById('workingHoursToggle');
@@ -237,7 +247,13 @@ const assignmentFieldsSummary = document.getElementById('assignmentFieldsSummary
 // again; a new tab, or a reload that was following today, opens on today (src/worklog/weekSelection.js).
 const tabSessionStorage = () => window.sessionStorage;
 const restoredWeek = restoreWeekSelection(tabSessionStorage);
-let currentMonday = restoredWeek?.monday ?? getMondayOfWeek(new Date());
+// The first day of the week (Calendar Preferences' Week starts on), which every week shown,
+// navigated, and totaled starts on: the one the restored week was saved with, or Monday, until the
+// settings load, then the saved one (applyFirstDayOfWeek()). Only ever changed there.
+let firstDayOfWeek = restoredWeek?.firstDayOfWeek ?? normalizeFirstDayOfWeek();
+/** The first day of the week a date is in, as the timesheet's weeks start. */
+const weekStartOf = (date) => getWeekStart(date, firstDayOfWeek);
+let currentWeekStart = restoredWeek?.weekStart ?? weekStartOf(new Date());
 let selectedDateKey = restoredWeek?.selectedDateKey ?? getLocalDateKey(new Date());
 // Whether the selected day's panel shows its worklogs: one state for every day, changed only by its
 // header. Selecting a day or a week, or switching views, leaves it as it is; kept while the page
@@ -255,9 +271,9 @@ let selectedView = 'daily';
 const weekPicker = createWeekPicker({
   trigger: weekPickerBtn,
   container: document.body,
-  getSelection: () => ({ monday: currentMonday, selectedDateKey }),
+  getSelection: () => ({ weekStart: currentWeekStart, selectedDateKey, firstDayOfWeek }),
   onSelect: (date) => {
-    currentMonday = getMondayOfWeek(date);
+    currentWeekStart = weekStartOf(date);
     selectedDateKey = getLocalDateKey(date);
     loadAndRenderWorklogs();
   }
@@ -457,6 +473,64 @@ platform.watchStorage((changes) => {
   const expanded = changes.upcomingHolidaysExpanded.newValue === true;
   if (savedSettings) savedSettings = { ...savedSettings, upcomingHolidaysExpanded: expanded };
   setUpcomingHolidaysExpanded(upcomingHolidaysBanner, expanded);
+});
+
+// Calendar Preferences (src/ui/calendarPreferences.js): Week starts on, Monday or Sunday, for every
+// week the timesheet shows, navigates, and totals. One choice for every Jira site. Saved as it
+// changes; the week shown follows at once. Collapsible like the other sections, independently of
+// them: collapsed when the page opens, then as the user leaves it.
+createCollapsibleSection({ section: calendarPreferencesSection, toggle: calendarPreferencesToggle, body: calendarPreferencesBody }, { expanded: false });
+const calendarPreferences = createCalendarPreferences({
+  radios: [weekStartMonday, weekStartSunday],
+  summary: calendarPreferencesSummary
+}, {
+  async onChange(day) {
+    try {
+      await settingsStore.saveFirstDayOfWeek(day);
+      savedSettings = await settingsStore.load();
+    } catch (err) {
+      console.warn('Could not save the Calendar Preferences settings:', err);
+      calendarPreferences.fill(firstDayOfWeek);
+      return;
+    }
+    if (applyFirstDayOfWeek(day)) loadAndRenderWorklogs({ afterBusy: true });
+  }
+});
+
+/**
+ * Follows the first day of the week everywhere it's used: the week shown becomes the one with the
+ * selected day in it, from its new first day (so the selected day stays selected, and today's week
+ * stays today's), the week picker shows the new weeks, and Working Hours & Targets lists the
+ * weekdays from that day. Doesn't load the week itself.
+ *
+ * @param {unknown} next - The saved first day of the week (normalizeFirstDayOfWeek())
+ * @returns {boolean} Whether the weeks changed, so the week shown needs loading
+ */
+function applyFirstDayOfWeek(next) {
+  const day = normalizeFirstDayOfWeek(next);
+  workingHoursSettings.setFirstDayOfWeek(day);
+  if (day === firstDayOfWeek) return false;
+  // The selected day, while it's in the week shown; otherwise (a week still loading) the middle of
+  // that week, which keeps six of its days.
+  const shown = getWeekRange(currentWeekStart);
+  const selected = dateFromKey(selectedDateKey);
+  const anchor = selected >= shown.monday && selected <= shown.sunday
+    ? selected
+    : new Date(currentWeekStart.getFullYear(), currentWeekStart.getMonth(), currentWeekStart.getDate() + 3);
+  firstDayOfWeek = day;
+  currentWeekStart = weekStartOf(anchor);
+  weekPicker.close();
+  return true;
+}
+
+// Calendar Preferences changed in another tab or window: follow them here. This tab's own saves
+// come back too; the week already follows them, so nothing happens again.
+platform.watchStorage((changes) => {
+  if (!('firstDayOfWeek' in changes)) return;
+  const day = normalizeFirstDayOfWeek(changes.firstDayOfWeek.newValue);
+  if (savedSettings) savedSettings = { ...savedSettings, firstDayOfWeek: day };
+  calendarPreferences.fill(day);
+  if (applyFirstDayOfWeek(day)) loadAndRenderWorklogs({ afterBusy: true });
 });
 
 // Working Hours & Targets (src/worklog/workingHours.js): the expected hours for each weekday, which
@@ -770,7 +844,7 @@ function updateSelectedDayMetric(targetDateKey) {
   // Find day descriptor in current week
   let day = currentAggregatedData.weekDays.find((d) => d.dateKey === targetDateKey);
 
-  // If selected day is not in current week, default to Monday
+  // If selected day is not in current week, default to the week's first day
   if (!day) {
     day = currentAggregatedData.weekDays[0];
     if (day) {
@@ -2245,21 +2319,29 @@ function showSiteAccessNeeded(baseUrl) {
   worklogErrorAlert.classList.add('hidden');
   emptyWeekBanner.classList.add('hidden');
 
-  const emptyAggregated = buildEmptyWeek(currentMonday);
+  const emptyAggregated = buildEmptyWeek(currentWeekStart);
   currentAggregatedData = emptyAggregated;
   renderDays(emptyAggregated);
 }
+
+// A week asked for with `afterBusy` while another was loading: loaded as soon as that one is done.
+let isReloadAfterBusy = false;
 
 /**
  * Fetches worklogs from Jira for the current week and updates all views.
  *
  * @param {object} [options]
  * @param {boolean} [options.force=false] - Also reload My Work when the week is already shown (Sync, Retry, new settings)
+ * @param {boolean} [options.afterBusy=false] - While another week is loading, load this one once it's
+ *   done, instead of not at all (the first day of the week changed while it loaded)
  */
 async function loadAndRenderWorklogs(options = {}) {
-  if (isBusyFetching) return;
+  if (isBusyFetching) {
+    if (options.afterBusy) isReloadAfterBusy = true;
+    return;
+  }
 
-  const { monday, sunday } = getWeekRange(currentMonday);
+  let { monday, sunday } = getWeekRange(currentWeekStart);
 
   // Update date range heading immediately
   weekDateRangeText.textContent = formatWeekRange(monday, sunday);
@@ -2270,6 +2352,11 @@ async function loadAndRenderWorklogs(options = {}) {
     // The page's saved settings follow what's stored, as this load reads it, so the later loads of My
     // Work (Retry, custom views) ask for the same issues as the list this one shows.
     savedSettings = settings;
+    // The first day of the week may have changed since (in another tab): the week follows it.
+    if (applyFirstDayOfWeek(settings.firstDayOfWeek)) {
+      ({ monday, sunday } = getWeekRange(currentWeekStart));
+      weekDateRangeText.textContent = formatWeekRange(monday, sunday);
+    }
   } catch (err) {
     console.error('Storage access error:', err);
     settings = normalizeSettings({});
@@ -2363,6 +2450,10 @@ async function loadAndRenderWorklogs(options = {}) {
     showWorklogError('Error Fetching Worklogs', err.message || 'Unable to connect to Jira REST API.');
   } finally {
     setWorklogBusy(false);
+    if (isReloadAfterBusy) {
+      isReloadAfterBusy = false;
+      loadAndRenderWorklogs();
+    }
   }
 }
 
@@ -2379,7 +2470,7 @@ function showWorklogError(title, message) {
   emptyWeekBanner.classList.add('hidden');
 
   // Render empty 7 days so layout stays consistent
-  const emptyAggregated = buildEmptyWeek(currentMonday);
+  const emptyAggregated = buildEmptyWeek(currentWeekStart);
   currentAggregatedData = emptyAggregated;
   renderDays(emptyAggregated);
 }
@@ -2750,6 +2841,7 @@ function fillSettingsForm(settings) {
   jiraEmailInput.value = settingsDraft.email;
   jiraTokenInput.value = settingsDraft.tokensByType[deploymentType];
   publicHolidaysSettings.fill(settings.publicHolidays);
+  calendarPreferences.fill(settings.firstDayOfWeek);
   workingHoursSettings.fill(settings.workingHours);
   applyStatusColors(document.documentElement, settings.workingHours.colors);
   showWorkingHoursHolidays(settings);
@@ -2768,6 +2860,8 @@ async function loadSavedSettings() {
     const settings = await settingsStore.load();
     savedSettings = settings;
     fillSettingsForm(settings);
+    // The saved first day of the week, before the first week is shown.
+    applyFirstDayOfWeek(settings.firstDayOfWeek);
     publicHolidays.configure(settings.publicHolidays);
 
     // Open Connection Settings when the page was opened for them (the toolbar icon's Settings menu
@@ -2806,12 +2900,12 @@ goToSettingsBtn.addEventListener('click', openSettings);
 
 // Week Navigation
 prevWeekBtn.addEventListener('click', () => {
-  currentMonday.setDate(currentMonday.getDate() - 7);
+  currentWeekStart.setDate(currentWeekStart.getDate() - 7);
   loadAndRenderWorklogs();
 });
 
 nextWeekBtn.addEventListener('click', () => {
-  currentMonday.setDate(currentMonday.getDate() + 7);
+  currentWeekStart.setDate(currentWeekStart.getDate() + 7);
   loadAndRenderWorklogs();
 });
 
@@ -2825,13 +2919,13 @@ upcomingHolidaysBanner.addEventListener('click', (event) => {
   const date = event.target?.closest?.('[data-action="show-holiday-week"]')?.dataset.date;
   if (!date || isBusyFetching) return;
   weekPicker.close();
-  currentMonday = getMondayOfWeek(dateFromKey(date));
+  currentWeekStart = weekStartOf(dateFromKey(date));
   selectedDateKey = date;
   loadAndRenderWorklogs();
 });
 
 thisWeekBtn.addEventListener('click', () => {
-  currentMonday = getMondayOfWeek(new Date());
+  currentWeekStart = weekStartOf(new Date());
   selectedDateKey = getLocalDateKey(new Date());
   loadAndRenderWorklogs();
 });
@@ -2878,7 +2972,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => {
   tokenVisibility.mask();
   // For a reload of this tab: it opens on the same week and day.
-  rememberWeekSelection(tabSessionStorage, { monday: currentMonday, selectedDateKey });
+  rememberWeekSelection(tabSessionStorage, { weekStart: currentWeekStart, selectedDateKey, firstDayOfWeek });
 });
 
 jiraBaseUrlInput.addEventListener('blur', () => {
@@ -3155,8 +3249,9 @@ shortcuts.register({
 const weekNavigationAvailable = () => !isDeleteDialogOpen && !shortcutsDrawer && !changelogDrawer && !customViewEditor && !settingsDrawerState;
 
 // Previous or next day selects that weekday card by clicking it (so the selection, the day's
-// worklogs, and the totals update as on a click). Past Monday or Sunday, the previous or next week
-// loads with its Sunday or Monday selected, through the week arrow buttons. Nothing happens while a
+// worklogs, and the totals update as on a click). Past the week's first or last day (Monday and
+// Sunday, or Sunday and Saturday), the previous or next week loads with its last or first day
+// selected, through the week arrow buttons. Nothing happens while a
 // week is loading.
 /**
  * Selects the day before (-1) or after (+1) the selected one, crossing into the adjacent week.
