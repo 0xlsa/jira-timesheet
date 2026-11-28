@@ -448,8 +448,9 @@ describe('Public Holidays settings - collapsible section', () => {
       'id="publicHolidaysShowNext"', 'Show Upcoming Public Holidays', 'id="publicHolidaysHint"', 'nagerholidays.com']) {
       assert.ok(body.includes(marker), marker);
     }
-    // The form's last section: no extra space below it, before the version line.
-    assert.match(css, /\.holidays-section \{\s*margin-bottom: 0;/);
+    // No longer the form's last section (Working Hours & Targets is): the usual space below it, before the divider.
+    assert.doesNotMatch(css, /\.holidays-section \{\s*margin-bottom: 0;/);
+    assert.match(css, /\.working-hours-section \{\s*margin-bottom: 0;/);
     assert.match(css, /\.connection-section\.is-collapsed \.settings-section-summary \{\s*display: inline;/);
   });
 

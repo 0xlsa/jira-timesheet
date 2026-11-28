@@ -30,6 +30,7 @@ import {
   buildTimerStart,
   isRichComment
 } from '../worklog/worklogEdit.js';
+import { formatTimeValue, normalizeTimeFormat, parseClockTime } from '../worklog/worklogUtils.js';
 
 // Keys the panel handles itself (Escape below, Enter as the form's submit), for the
 // keyboard shortcuts drawer (see src/ui/shortcuts.js).
@@ -339,6 +340,20 @@ export function renderEditorIssue(issue, baseUrl) {
     h('p', { class: 'editor-issue-summary' }, issue.issueSummary || 'No summary available'));
 }
 
+/** An example start time for the empty field, in the time format. */
+const timePlaceholder = (timeFormat) => (normalizeTimeFormat(timeFormat) === '12h' ? '9:30 AM' : '09:30');
+
+/**
+ * The start time field's value for the form, from what's in the field: "HH:MM", 24-hour, for a
+ * time typed in either format ("13:45", "1:45 PM"; parseClockTime()), so it's validated, saved,
+ * and sent to Jira as it always was. Anything else is kept as typed, and fails validation.
+ * @param {string} text
+ * @returns {string}
+ */
+export function timeFieldValue(text) {
+  return parseClockTime(text) ?? text;
+}
+
 /**
  * Builds the panel for a worklog, or for logging new work on an issue.
  *
@@ -352,9 +367,11 @@ export function renderEditorIssue(issue, baseUrl) {
  * @param {{ running: boolean } | null} [options.timerState] - Create only: the timer's state for the
  *   issue, for the Start or Stop button in the footer (null hides it until there's an issue);
  *   undefined for no button. Editing a worklog never has one.
+ * @param {'24h' | '12h'} [options.timeFormat='24h'] - How the start time is shown in its field
+ *   ("09:30" or "9:30 AM"); its value is always "HH:MM", 24-hour (timeFieldValue())
  * @returns {HTMLFormElement}
  */
-export function renderWorklogEditor(worklog, form, baseUrl, { mode = 'edit', canQueue = false, timerState } = {}) {
+export function renderWorklogEditor(worklog, form, baseUrl, { mode = 'edit', canQueue = false, timerState, timeFormat } = {}) {
   const isCreate = mode === 'create';
   const isPending = mode === 'pending';
   const canDelete = mode === 'edit';
@@ -402,7 +419,12 @@ export function renderWorklogEditor(worklog, form, baseUrl, { mode = 'edit', can
 
         h('div', { class: 'form-group' },
           h('label', { for: 'worklogEditTime', class: 'form-label' }, 'Start time'),
-          h('input', { type: 'time', id: 'worklogEditTime', name: 'time', value: form.time, required: true, 'aria-describedby': 'worklogEditTimeError' }),
+          // A text field, not type="time", which shows the browser's own format whatever the setting.
+          h('input', {
+            type: 'text', id: 'worklogEditTime', name: 'time', value: formatTimeValue(form.time, timeFormat), required: true,
+            inputmode: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: timePlaceholder(timeFormat),
+            'aria-describedby': 'worklogEditTimeError'
+          }),
           h('div', { id: 'worklogEditTimeError', class: 'field-error', 'data-error-for': 'time' })),
 
         h('fieldset', { class: 'form-group editor-duration' },
@@ -515,12 +537,16 @@ function renderEditorTimerButton(timerState) {
  * @param {(dateKey: string) => void} [options.onDateChange] - Create: called when the user enters a complete date
  * @param {(query: string, options: { maxResults: number, signal: AbortSignal }) => Promise<Array<object>>} [options.searchIssues]
  *   Create without an issue: finds issues for the issue field (see createIssueSuggester())
+ * @param {'24h' | '12h'} [options.timeFormat='24h'] - How the start time is shown; typed in either
+ *   format, it's always saved as "HH:MM", 24-hour
  * @returns {{ worklogId: string | null, mode: 'edit' | 'create', readonly isDirty: boolean, requestClose: () => boolean,
- *   focus: () => void, setDefaultDate: (dateKey: string) => void, refreshTimer: () => void }}
+ *   focus: () => void, setDefaultDate: (dateKey: string) => void, refreshTimer: () => void,
+ *   setTimeFormat: (timeFormat: '24h' | '12h') => void }}
  *   `worklogId` is null when logging new work. `setDefaultDate` only applies when logging new work.
  *   `refreshTimer` shows the timer's current state on the issue's timer button (after a change in any tab).
+ *   `setTimeFormat` shows the start time in another time format.
  */
-export function openWorklogEditor(root, { worklog, baseUrl, onSave, onDelete, onSubmit, onQueue, onClose, mode = 'edit', initialForm, timer, onDateChange, searchIssues }) {
+export function openWorklogEditor(root, { worklog, baseUrl, onSave, onDelete, onSubmit, onQueue, onClose, mode = 'edit', initialForm, timer, onDateChange, searchIssues, timeFormat }) {
   const session = createWorklogEditorSession(worklog, { onSave, onDelete, onSubmit, onQueue, mode, initialForm });
   const isCreate = mode === 'create';
   const saveLabel = isCreate ? 'Log work' : mode === 'pending' ? 'Save' : 'Save changes';
@@ -531,8 +557,12 @@ export function openWorklogEditor(root, { worklog, baseUrl, onSave, onDelete, on
   // True while a start or stop from the timer button is in progress.
   let isTimerBusy = false;
 
+  // How the start time is shown; setTimeFormat() changes it while the panel is open.
+  let shownTimeFormat = normalizeTimeFormat(timeFormat);
+
   showPanel(root, renderWorklogEditor(worklog, session.initialForm, baseUrl, {
-    mode, canQueue: session.canQueue, timerState: hasTimer ? timerStateOf(session.pickIssue ? null : worklog) : undefined
+    mode, canQueue: session.canQueue, timerState: hasTimer ? timerStateOf(session.pickIssue ? null : worklog) : undefined,
+    timeFormat: shownTimeFormat
   }));
   root.setAttribute('aria-labelledby', 'worklogEditorTitle');
 
@@ -663,7 +693,7 @@ export function openWorklogEditor(root, { worklog, baseUrl, onSave, onDelete, on
   // session can never react to events in the next one.
   for (const input of inputs) {
     input.addEventListener('input', () => {
-      session.setField(input.name, input.value);
+      session.setField(input.name, input.name === 'time' ? timeFieldValue(input.value) : input.value);
       sync();
       // Log work: keep the calendar on the day being logged.
       if (isCreate && input.name === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(input.value)) {
@@ -671,6 +701,14 @@ export function openWorklogEditor(root, { worklog, baseUrl, onSave, onDelete, on
       }
     });
   }
+
+  // The start time, once left, shows as the time format has it ("9:30pm" becomes "9:30 PM", or
+  // "21:30"); something that isn't a time stays as typed, for its error.
+  const timeInput = root.querySelector('#worklogEditTime');
+  timeInput.addEventListener('change', () => {
+    const value = parseClockTime(timeInput.value);
+    if (value) timeInput.value = formatTimeValue(value, shownTimeFormat);
+  });
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -826,6 +864,18 @@ export function openWorklogEditor(root, { worklog, baseUrl, onSave, onDelete, on
     },
     refreshTimer() {
       if (isOpen) syncTimer();
+    },
+    /**
+     * Shows the start time in another time format; the time itself (what's saved) doesn't change.
+     * Something typed that isn't a time stays as it is.
+     * @param {'24h' | '12h'} format
+     */
+    setTimeFormat(format) {
+      shownTimeFormat = normalizeTimeFormat(format);
+      if (!isOpen) return;
+      const value = parseClockTime(timeInput.value);
+      if (value) timeInput.value = formatTimeValue(value, shownTimeFormat);
+      timeInput.setAttribute('placeholder', timePlaceholder(shownTimeFormat));
     }
   };
 }

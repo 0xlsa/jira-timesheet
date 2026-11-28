@@ -1246,8 +1246,10 @@ describe('Working Hours & Targets - stylesheet and page', () => {
     assert.doesNotMatch(css, /var\(--overtime\)/);
   });
 
-  it('has the section in Settings, before Public Holidays', () => {
-    assert.ok(html.indexOf('Working Hours &amp; Targets') < html.indexOf('id="publicHolidaysSection"'));
+  it('has the section in Settings, after Public Holidays, last in the form', () => {
+    assert.ok(html.indexOf('id="publicHolidaysSection"') < html.indexOf('id="workingHoursSection"'));
+    assert.ok(html.indexOf('id="workingHoursSection"') < html.indexOf('</form>'));
+    assert.doesNotMatch(html.slice(html.indexOf('id="workingHoursSection"'), html.indexOf('</form>')), /<section /, 'nothing after it');
     for (const id of ['workingHoursDays', 'workingHoursWeekly', 'workingHoursThreshold', 'workingHoursLegend', 'workingHoursHolidays', 'workingHoursError']) {
       assert.match(html, new RegExp(`id="${id}"`));
     }

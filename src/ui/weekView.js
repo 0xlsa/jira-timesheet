@@ -6,7 +6,7 @@
 import { h, svg, fragment } from './dom.js';
 import { isEditableWorklog } from '../worklog/worklogEdit.js';
 import { summarizeByIssue } from '../worklog/timeDistribution.js';
-import { formatDuration, getIsoWeekOfWeek } from '../worklog/worklogUtils.js';
+import { formatDuration, formatClockTime, getIsoWeekOfWeek } from '../worklog/worklogUtils.js';
 import { elapsedSeconds, isSameIssue, isPaused } from '../timer/timeTrackingStore.js';
 import { formatPendingTotal, pendingTabTotals, renderPendingWorklogs, siteBaseUrl } from './pendingWorklogs.js';
 import { renderSavedIndicator, savedRowAttributes } from './savedHighlight.js';
@@ -115,12 +115,15 @@ export function commentParagraphs(comment) {
  * @param {boolean} [options.canLogWork=false] - Show the log work (plus) button for the worklog's issue
  * @param {boolean} [options.deletable=false] - Show the delete (trash) button
  * @param {boolean} [options.saved=false] - Just saved: a check before the summary (src/ui/savedHighlight.js)
+ * @param {'24h' | '12h'} [options.timeFormat='24h'] - How its start time is shown (formatClockTime())
  * @returns {DocumentFragment}
  */
-export function renderWorklogItem(wl, baseUrl, { editable = false, canLogWork = false, deletable = false, saved = false } = {}) {
+export function renderWorklogItem(wl, baseUrl, { editable = false, canLogWork = false, deletable = false, saved = false, timeFormat } = {}) {
   const issueUrl = issueBrowseUrl(baseUrl, wl.issueKey);
   const issueKey = wl.issueKey || '';
   const worklogId = String(wl.id);
+  // The start time, from `started`, in the time format; as given for a worklog without one.
+  const startTime = formatClockTime(wl.started, timeFormat) || wl.formattedStartTime;
 
   return fragment(
     h('div', { class: 'worklog-issue' },
@@ -134,7 +137,7 @@ export function renderWorklogItem(wl, baseUrl, { editable = false, canLogWork = 
           metaIcon(
             svg('circle', { cx: '12', cy: '12', r: '10' }),
             svg('polyline', { points: '12 6 12 12 16 14' })),
-          `Started ${wl.formattedStartTime}`),
+          `Started ${startTime}`),
         wl.author?.displayName && h('span', { class: 'worklog-author' },
           metaIcon(
             svg('path', { d: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2' }),
@@ -150,11 +153,11 @@ export function renderWorklogItem(wl, baseUrl, { editable = false, canLogWork = 
           buttonIcon(
             svg('line', { x1: '12', y1: '5', x2: '12', y2: '19' }),
             svg('line', { x1: '5', y1: '12', x2: '19', y2: '12' }))),
-        editable && h('button', { type: 'button', class: 'worklog-edit-btn', 'data-worklog-id': worklogId, 'aria-label': `Edit worklog for ${issueKey}, started ${wl.formattedStartTime}`, title: 'Edit worklog' },
+        editable && h('button', { type: 'button', class: 'worklog-edit-btn', 'data-worklog-id': worklogId, 'aria-label': `Edit worklog for ${issueKey}, started ${startTime}`, title: 'Edit worklog' },
           buttonIcon(
             svg('path', { d: 'M12 20h9' }),
             svg('path', { d: 'M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z' }))),
-        deletable && h('button', { type: 'button', class: 'worklog-delete-btn', 'data-worklog-id': worklogId, 'aria-label': `Delete worklog for ${issueKey}, started ${wl.formattedStartTime}`, title: 'Delete worklog' },
+        deletable && h('button', { type: 'button', class: 'worklog-delete-btn', 'data-worklog-id': worklogId, 'aria-label': `Delete worklog for ${issueKey}, started ${startTime}`, title: 'Delete worklog' },
           buttonIcon(
             svg('polyline', { points: '3 6 5 6 21 6' }),
             svg('path', { d: 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6' }),
@@ -483,6 +486,7 @@ function uniqueIssues(issues) {
  * @param {object} [options.pending.selection] - Selection mode (renderPendingWorklogs()'s `selection`)
  * @param {{ id: string, elapsedMs: number } | null} [options.pending.justSaved] - The pending worklog just
  *   saved (renderPendingWorklogs()'s `justSaved`)
+ * @param {'24h' | '12h'} [options.pending.timeFormat='24h'] - How the pending worklogs' start times are shown
  * @param {object} [options.pending.timer] - The timer, for Pending's Start timer buttons
  *   (renderPendingWorklogs()'s `timer`)
  * @param {{ active?: boolean, pending?: boolean }} [options.groupsExpanded] - Whether each group is
@@ -1181,7 +1185,8 @@ function renderWorkingIssuesGroups(pending, activeCount, activeContent, { groups
         entries: pending.entries, site: pending.site, now: pending.now,
         onEdit: pending.onEdit, onDiscard: pending.onDiscard, onSubmit: pending.onSubmit,
         tab: pending.tab, onSelectTab: pending.onSelectTab, onMenu: pending.onMenu, selection: pending.selection,
-        groups: pending.groups, groupActions: pending.groupActions, justSaved: pending.justSaved, timer: pending.timer
+        groups: pending.groups, groupActions: pending.groupActions, justSaved: pending.justSaved, timer: pending.timer,
+        timeFormat: pending.timeFormat
       }));
     // Pointer-only: keyboard users move the group from its header button.
     const handle = movable ? h('span', { class: 'working-issues-group-handle', title: GROUP_HANDLE_TITLE, 'aria-hidden': 'true' }, gripIcon()) : null;
@@ -2048,8 +2053,9 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  *   Working Hours & Targets is off), the cards are neutral and there's no progress, and the Weekly
  *   Summary shows only its totals.
  *   updateTargets() updates them in place.
+ * @param {'24h' | '12h'} [options.timeFormat='24h'] - How the worklogs' start times are shown
  */
-export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, dayExpanded = false, onToggleDay, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets }) {
+export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, dayExpanded = false, onToggleDay, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat }) {
   const shownProgress = container.querySelector('.week-progress');
   const previousProgress = shownProgress && !shownProgress.classList.contains('hidden')
     ? shownProgress.querySelector('.week-progress-fill')?.getAttribute('style') ?? null
@@ -2164,7 +2170,8 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
         editable: Boolean(onEditWorklog) && isEditableWorklog(wl),
         canLogWork: Boolean(onLogWork) && Boolean(wl.issueId || wl.issueKey),
         deletable: Boolean(onDeleteWorklog) && isEditableWorklog(wl),
-        saved: saved.highlighted
+        saved: saved.highlighted,
+        timeFormat
       }));
       listEl.appendChild(itemEl);
     });

@@ -388,7 +388,7 @@ describe('My Work - Pending Worklogs group', () => {
   it('shows the issue, summary, local date and start time, and duration', () => {
     const { section } = render();
     const row = group(section, 'pending').querySelector('[data-pending-id="p1"]');
-    const time = new Date(T0).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = '09:15'; // T0, in the default 24-hour format
 
     assert.equal(row.querySelector('.issue-key-badge').textContent, 'KAN-20');
     assert.equal(row.querySelector('.issue-key-badge').getAttribute('href'), 'https://acme.atlassian.net/browse/KAN-20');
@@ -400,7 +400,7 @@ describe('My Work - Pending Worklogs group', () => {
   });
 
   it('adds the comment after the date and start time, as text', () => {
-    const time = new Date(T0).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = '09:15'; // T0, in the default 24-hour format
     const when = (comment) => {
       const { section } = render({ entries: [pendingEntry({ comment })] });
       return group(section, 'pending').querySelector('.pending-worklog-when');
@@ -1702,7 +1702,7 @@ describe('Pending tab - Submit', () => {
   it('puts Submit beside Edit and Discard, labelled for its worklog', () => {
     const { el, calls } = list([ENTRIES[0]]);
     const row = rowOf(el, 'p1');
-    const time = new Date(T0).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = '09:15'; // T0, in the default 24-hour format
     assert.deepEqual(row.querySelector('.worklog-actions').childNodes.map((b) => b.className), ['pending-submit-btn', 'pending-edit-btn', 'pending-discard-btn']);
     const submit = row.querySelector('.pending-submit-btn');
     assert.equal(submit.getAttribute('aria-label'), `Submit pending worklog for KAN-20, started ${time}, to Jira`);

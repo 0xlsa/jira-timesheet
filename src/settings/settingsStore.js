@@ -51,6 +51,9 @@
  *   'sunday' (Sunday to Saturday), for every week the timesheet shows, navigates, and totals; ISO
  *   8601 week numbers don't change with it. Saved on its own, by saveFirstDayOfWeek(). Missing
  *   (saved before it existed) or anything else: Monday.
+ * - timeFormat: Calendar Preferences' Time format, '24h' or '12h', for every clock time the
+ *   timesheet shows; only how they're shown (src/worklog/worklogUtils.js formatClockTime()). Saved
+ *   on its own, by saveTimeFormat(). Missing (saved before it existed) or anything else: 24-hour.
  * - workingHours: Working Hours & Targets (src/worklog/workingHours.js), one schedule for every
  *   Jira site, like Public Holidays: the user's working week doesn't depend on the site.
  *   { enabled, days: [{ enabled, minutes }] (seven, Monday first), overtimePercent (to two decimals;
@@ -71,7 +74,7 @@ import {
   normalizeWorklogGroupsBySite, normalizeSiteGroups, normalizeGroup, WORKLOG_GROUPS_VERSION, MAX_WORKLOG_GROUPS
 } from '../worklog/worklogGroups.js';
 import { normalizeWorkingHours } from '../worklog/workingHours.js';
-import { normalizeFirstDayOfWeek } from '../worklog/worklogUtils.js';
+import { normalizeFirstDayOfWeek, normalizeTimeFormat } from '../worklog/worklogUtils.js';
 
 const STORAGE_KEYS = [
   'jiraBaseUrl',
@@ -95,6 +98,7 @@ const STORAGE_KEYS = [
   'workingIssuesGroupOrderBySite',
   'worklogGroupsBySite',
   'firstDayOfWeek',
+  'timeFormat',
   'workingHours'
 ];
 
@@ -150,6 +154,7 @@ function normalizeWorkingIssuesGroupOrderBySite(raw) {
  *   workingIssuesGroupOrderBySite: Record<string, string[]>,
  *   worklogGroupsBySite: Record<string, { version: number, groups: Array<{ id: string, name: string }>, unsupported?: true }>,
  *   firstDayOfWeek: 'monday' | 'sunday',
+ *   timeFormat: '24h' | '12h',
  *   workingHours: ReturnType<typeof normalizeWorkingHours>
  * }}
  */
@@ -179,6 +184,7 @@ export function normalizeSettings(raw = {}) {
     workingIssuesGroupOrderBySite: normalizeWorkingIssuesGroupOrderBySite(raw.workingIssuesGroupOrderBySite),
     worklogGroupsBySite: normalizeWorklogGroupsBySite(raw.worklogGroupsBySite),
     firstDayOfWeek: normalizeFirstDayOfWeek(raw.firstDayOfWeek),
+    timeFormat: normalizeTimeFormat(raw.timeFormat),
     workingHours: normalizeWorkingHours(raw.workingHours)
   };
 }
@@ -351,6 +357,15 @@ export function createSettingsStore(storageArea) {
      */
     async saveFirstDayOfWeek(firstDayOfWeek) {
       await storageArea.set({ firstDayOfWeek: normalizeFirstDayOfWeek(firstDayOfWeek) });
+    },
+
+    /**
+     * Saves Calendar Preferences' Time format, on its own, as it changes; the other settings are
+     * kept.
+     * @param {'24h' | '12h'} timeFormat - Anything else is saved as 24-hour
+     */
+    async saveTimeFormat(timeFormat) {
+      await storageArea.set({ timeFormat: normalizeTimeFormat(timeFormat) });
     },
 
     /**

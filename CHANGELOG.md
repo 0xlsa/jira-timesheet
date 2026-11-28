@@ -40,6 +40,7 @@ How to maintain this file (see "Changelog" under "Development and tests" in READ
   - Boxing Day, St. Stephen's Day, and the Day of Goodwill on December 26 have their own icon, a gift.
   - The Show Next Public Holiday setting is now Show Upcoming Public Holidays, and keeps its value.
 - Calendar Preferences in Settings, before Working Hours & Targets: choose whether your weeks start on Monday (the default) or Sunday. Sunday weeks run Sunday to Saturday everywhere: the weekday cards, the week's dates, Previous and Next week, the week picker, the Weekly Summary, the weekly totals, and the weekly target and progress. Working Hours & Targets lists the weekdays from the same day. Week numbers still follow ISO 8601: a week starting on Sunday takes the number of its Monday. The section expands and collapses like the others; collapsed, it shows your week ("Mon–Sun" or "Sun–Sat").
+  - Choose the time format in the same section: 24-hour (the default, such as 13:45) or 12-hour (such as 1:45 PM). It applies to every time shown: worklog start times, the Worklog Queue, the delete confirmation, the connection test, and the start time field in Log work and Edit worklog, where you can type a time either way. Only how times are shown changes: durations and what's sent to Jira stay the same. Collapsed, the section shows both choices ("Mon–Sun · 24-hour").
 
 ### Changed
 

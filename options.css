@@ -5439,9 +5439,12 @@ select.is-invalid:focus {
 }
 
 /* Public Holidays: a collapsible section, styled as Jira Connection (.connection-*); in its body, an
-   on/off switch, then the country list. The form's last section: the version line's margin spaces
-   it from the divider below. */
-.holidays-section {
+   on/off switch, then the country list. Before Working Hours & Targets, whose public holidays
+   choice lists its countries. */
+
+/* Working Hours & Targets, the form's last section: the version line's margin spaces it from the
+   divider below. */
+.working-hours-section {
   margin-bottom: 0;
 }
 
@@ -5453,9 +5456,9 @@ select.is-invalid:focus {
 }
 
 /* Calendar Preferences: a collapsible section, styled as Jira Connection (.connection-*). In its
-   body, Week starts on: its label, then Monday and Sunday as a compact segmented control, styled as
-   the Daily / Weekly Summary control (.view-tabs). Native radio buttons, visually hidden, so the
-   arrow keys move between them. */
+   body, Week starts on, then Time format, each its label and a compact segmented control (Monday
+   and Sunday; 24-hour and 12-hour), styled as the Daily / Weekly Summary control (.view-tabs), with
+   its hint below. Native radio buttons, visually hidden, so the arrow keys move between them. */
 .calendar-preferences-row {
   display: flex;
   flex-wrap: wrap;
@@ -5468,6 +5471,10 @@ select.is-invalid:focus {
 
 .calendar-preferences-label {
   min-width: 0;
+}
+
+.calendar-preferences-row-next {
+  margin-top: 12px;
 }
 
 .week-start-control {

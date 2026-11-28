@@ -16,6 +16,7 @@ import { createJiraClient } from './src/jira/createJiraClient.js';
 import {
   getWeekStart,
   normalizeFirstDayOfWeek,
+  normalizeTimeFormat,
   getLocalDateKey,
   getWeekRange,
   formatWeekRange,
@@ -208,6 +209,8 @@ const calendarPreferencesBody = document.getElementById('calendarPreferencesBody
 const calendarPreferencesSummary = document.getElementById('calendarPreferencesSummary');
 const weekStartMonday = document.getElementById('weekStartMonday');
 const weekStartSunday = document.getElementById('weekStartSunday');
+const timeFormat24h = document.getElementById('timeFormat24h');
+const timeFormat12h = document.getElementById('timeFormat12h');
 
 // Working Hours & Targets section of the Settings form
 const workingHoursSection = document.getElementById('workingHoursSection');
@@ -255,6 +258,9 @@ let firstDayOfWeek = restoredWeek?.firstDayOfWeek ?? normalizeFirstDayOfWeek();
 const weekStartOf = (date) => getWeekStart(date, firstDayOfWeek);
 let currentWeekStart = restoredWeek?.weekStart ?? weekStartOf(new Date());
 let selectedDateKey = restoredWeek?.selectedDateKey ?? getLocalDateKey(new Date());
+// How clock times are shown (Calendar Preferences' Time format): 24-hour until the settings load,
+// then the saved one (applyTimeFormat()). Only how they're shown, never what's stored or sent.
+let timeFormat = normalizeTimeFormat();
 // Whether the selected day's panel shows its worklogs: one state for every day, changed only by its
 // header. Selecting a day or a week, or switching views, leaves it as it is; kept while the page
 // is open and expanded when it opens again (not stored).
@@ -287,6 +293,9 @@ const pendingActionsMenu = createPendingActionsMenu({
 });
 
 let currentAggregatedData = null;
+// The connection status shown in Settings (renderStatus()), to show its time again in another time
+// format; null while it's hidden.
+let shownStatus = null;
 let isBusyFetching = false;
 
 // Jira client and instance URL of the displayed week; set when worklogs load.
@@ -476,26 +485,58 @@ platform.watchStorage((changes) => {
 });
 
 // Calendar Preferences (src/ui/calendarPreferences.js): Week starts on, Monday or Sunday, for every
-// week the timesheet shows, navigates, and totals. One choice for every Jira site. Saved as it
-// changes; the week shown follows at once. Collapsible like the other sections, independently of
-// them: collapsed when the page opens, then as the user leaves it.
+// week the timesheet shows, navigates, and totals; and Time format, 24-hour or 12-hour, for every
+// clock time shown. One choice each for every Jira site. Saved as they change; the page follows at
+// once. Collapsible like the other sections, independently of them: collapsed when the page opens,
+// then as the user leaves it.
 createCollapsibleSection({ section: calendarPreferencesSection, toggle: calendarPreferencesToggle, body: calendarPreferencesBody }, { expanded: false });
 const calendarPreferences = createCalendarPreferences({
-  radios: [weekStartMonday, weekStartSunday],
+  weekStartRadios: [weekStartMonday, weekStartSunday],
+  timeFormatRadios: [timeFormat24h, timeFormat12h],
   summary: calendarPreferencesSummary
 }, {
-  async onChange(day) {
+  async onFirstDayOfWeekChange(day) {
     try {
       await settingsStore.saveFirstDayOfWeek(day);
       savedSettings = await settingsStore.load();
     } catch (err) {
       console.warn('Could not save the Calendar Preferences settings:', err);
-      calendarPreferences.fill(firstDayOfWeek);
+      calendarPreferences.fill({ firstDayOfWeek });
       return;
     }
     if (applyFirstDayOfWeek(day)) loadAndRenderWorklogs({ afterBusy: true });
+  },
+  async onTimeFormatChange(format) {
+    try {
+      await settingsStore.saveTimeFormat(format);
+      savedSettings = await settingsStore.load();
+    } catch (err) {
+      console.warn('Could not save the Calendar Preferences settings:', err);
+      calendarPreferences.fill({ timeFormat });
+      return;
+    }
+    applyTimeFormat(format);
   }
 });
+
+/**
+ * Shows every clock time in the saved time format, at once and in place: the selected day's
+ * worklogs and the Worklog Queue (drawn again from the data already loaded; nothing is asked of
+ * Jira), an open worklog panel's start time, and a connection test's time. Only how they're shown
+ * changes: the times themselves, the totals, and what's saved or sent are the same.
+ *
+ * @param {unknown} next - The saved time format (normalizeTimeFormat())
+ * @returns {boolean} Whether it changed
+ */
+function applyTimeFormat(next) {
+  const format = normalizeTimeFormat(next);
+  if (format === timeFormat) return false;
+  timeFormat = format;
+  if (currentAggregatedData) renderDays(currentAggregatedData, currentBaseUrl);
+  worklogEditor?.setTimeFormat(timeFormat);
+  if (shownStatus) renderStatus(shownStatus.type, shownStatus.payload);
+  return true;
+}
 
 /**
  * Follows the first day of the week everywhere it's used: the week shown becomes the one with the
@@ -529,8 +570,18 @@ platform.watchStorage((changes) => {
   if (!('firstDayOfWeek' in changes)) return;
   const day = normalizeFirstDayOfWeek(changes.firstDayOfWeek.newValue);
   if (savedSettings) savedSettings = { ...savedSettings, firstDayOfWeek: day };
-  calendarPreferences.fill(day);
+  calendarPreferences.fill({ firstDayOfWeek: day });
   if (applyFirstDayOfWeek(day)) loadAndRenderWorklogs({ afterBusy: true });
+});
+
+// The time format changed in another tab or window: follow it here (this tab's own saves come back
+// too, and change nothing again).
+platform.watchStorage((changes) => {
+  if (!('timeFormat' in changes)) return;
+  const format = normalizeTimeFormat(changes.timeFormat.newValue);
+  if (savedSettings) savedSettings = { ...savedSettings, timeFormat: format };
+  calendarPreferences.fill({ timeFormat: format });
+  applyTimeFormat(format);
 });
 
 // Working Hours & Targets (src/worklog/workingHours.js): the expected hours for each weekday, which
@@ -898,6 +949,7 @@ function renderDays(aggregatedData, baseUrl = '') {
     onSelectDayTab: (tab) => { selectedDayTab = tab; },
     view: selectedView,
     onSelectView: (view) => { selectedView = view; },
+    timeFormat,
     // Each Weekly Summary issue's + and timer buttons, as in My Work
     onLogWorkOnIssue: aggregatedData.sourceWorklogs ? (issue) => startLogWorkOnIssue(issue, 'day-summary-log-btn') : undefined,
     timer: timerOptions()
@@ -1087,6 +1139,7 @@ function pendingOptions() {
     entries,
     site: siteId(currentClient.deploymentType, currentClient.baseUrl),
     now: Date.now(),
+    timeFormat,
     onEdit: startEditPending,
     onDiscard: confirmDiscardPending,
     onSubmit: submitPending,
@@ -1426,6 +1479,7 @@ function startEditPending(id) {
   let expected = { startedAt: entry.startedAt, timeSpentSeconds: entry.timeSpentSeconds, comment: entry.comment };
 
   worklogEditor = openWorklogEditor(worklogEditorRoot, {
+    timeFormat,
     mode: 'pending',
     worklog: {
       id: entry.id,
@@ -1476,7 +1530,7 @@ function confirmDiscardPending(id) {
   isDeleteDialogOpen = true;
   openDeleteWorklogDialog(deleteWorklogDialog, {
     details: {
-      ...describeWorklogForDeletion({ ...entry, started: new Date(entry.startedAt) }),
+      ...describeWorklogForDeletion({ ...entry, started: new Date(entry.startedAt) }, timeFormat),
       duration: formatPendingDuration(entry.timeSpentSeconds)
     },
     wording: DISCARD_PENDING_WORDING,
@@ -2042,6 +2096,7 @@ function openLogWork({ issue, dateKey, returnFocusTo }) {
   if (!client) return;
 
   worklogEditor = openWorklogEditor(worklogEditorRoot, {
+    timeFormat,
     mode: 'create',
     worklog: issue,
     baseUrl: client.baseUrl,
@@ -2194,6 +2249,7 @@ function confirmDeleteWorklog(worklogId) {
   isDeleteDialogOpen = true;
   openDeleteWorklogDialog(deleteWorklogDialog, {
     worklog,
+    details: describeWorklogForDeletion(worklog, timeFormat),
     onDelete: () => deleteWorklogAndRefresh(client, worklog),
     onClose: (reason) => {
       isDeleteDialogOpen = false;
@@ -2224,6 +2280,7 @@ function openEditor(worklogId) {
   if (!worklog || !client) return;
 
   worklogEditor = openWorklogEditor(worklogEditorRoot, {
+    timeFormat,
     worklog,
     baseUrl: client.baseUrl,
     onSave: async (changes) => {
@@ -2604,6 +2661,7 @@ function invalidateConnectionStatus() {
 
 /** Hides and empties the connection status card. The saved test result is kept. */
 function hideConnectionStatus() {
+  shownStatus = null;
   statusArea.className = 'status-container hidden';
   statusArea.replaceChildren();
 }
@@ -2680,8 +2738,9 @@ function validateForm() {
  * @param {object} payload
  */
 function renderStatus(type, payload = {}) {
+  shownStatus = { type, payload };
   statusArea.className = `status-container ${STATUS_CLASSES[type] || 'status-info'}`;
-  statusArea.replaceChildren(...renderConnectionStatus(type, payload));
+  statusArea.replaceChildren(...renderConnectionStatus(type, { ...payload, timeFormat }));
 }
 
 /**
@@ -2841,7 +2900,7 @@ function fillSettingsForm(settings) {
   jiraEmailInput.value = settingsDraft.email;
   jiraTokenInput.value = settingsDraft.tokensByType[deploymentType];
   publicHolidaysSettings.fill(settings.publicHolidays);
-  calendarPreferences.fill(settings.firstDayOfWeek);
+  calendarPreferences.fill({ firstDayOfWeek: settings.firstDayOfWeek, timeFormat: settings.timeFormat });
   workingHoursSettings.fill(settings.workingHours);
   applyStatusColors(document.documentElement, settings.workingHours.colors);
   showWorkingHoursHolidays(settings);
@@ -2860,8 +2919,9 @@ async function loadSavedSettings() {
     const settings = await settingsStore.load();
     savedSettings = settings;
     fillSettingsForm(settings);
-    // The saved first day of the week, before the first week is shown.
+    // The saved first day of the week and time format, before the first week is shown.
     applyFirstDayOfWeek(settings.firstDayOfWeek);
+    applyTimeFormat(settings.timeFormat);
     publicHolidays.configure(settings.publicHolidays);
 
     // Open Connection Settings when the page was opened for them (the toolbar icon's Settings menu

@@ -224,43 +224,71 @@ describe('Week start - Calendar Preferences section', () => {
 
   function createSection() {
     const radios = [h('input', { type: 'radio', name: 'firstDayOfWeek', value: 'monday' }), h('input', { type: 'radio', name: 'firstDayOfWeek', value: 'sunday' })];
+    const timeFormatRadios = [h('input', { type: 'radio', name: 'timeFormat', value: '24h' }), h('input', { type: 'radio', name: 'timeFormat', value: '12h' })];
     const summary = h('span', {});
     const changes = [];
-    const section = createCalendarPreferences({ radios, summary }, { onChange: (value) => changes.push(value) });
-    const choose = (index) => {
-      radios.forEach((radio, i) => { radio.checked = i === index; });
-      radios[index].dispatchEvent({ type: 'change' });
+    const timeFormatChanges = [];
+    const section = createCalendarPreferences({ weekStartRadios: radios, timeFormatRadios, summary }, {
+      onFirstDayOfWeekChange: (value) => changes.push(value),
+      onTimeFormatChange: (value) => timeFormatChanges.push(value)
+    });
+    const pick = (group, index) => {
+      group.forEach((radio, i) => { radio.checked = i === index; });
+      group[index].dispatchEvent({ type: 'change' });
     };
-    return { radios, summary, changes, section, choose };
+    const choose = (index) => pick(radios, index);
+    const chooseTimeFormat = (index) => pick(timeFormatRadios, index);
+    return { radios, timeFormatRadios, summary, changes, timeFormatChanges, section, choose, chooseTimeFormat };
   }
 
-  it('shows Monday until told otherwise, and the week in its header', () => {
-    const { radios, summary, section } = createSection();
+  it('shows Monday and 24-hour until told otherwise, and both in its header', () => {
+    const { radios, timeFormatRadios, summary, section } = createSection();
     assert.deepEqual(radios.map((r) => r.checked), [true, false]);
-    assert.equal(summary.textContent, 'Mon–Sun');
-    assert.equal(section.value, 'monday');
+    assert.deepEqual(timeFormatRadios.map((r) => r.checked), [true, false]);
+    assert.equal(summary.textContent, 'Mon\u2013Sun \u00b7 24-hour');
+    assert.equal(section.firstDayOfWeek, 'monday');
+    assert.equal(section.timeFormat, '24h');
   });
 
-  it('shows the saved choice without reporting a change', () => {
-    const { radios, summary, section, changes } = createSection();
-    section.fill('sunday');
+  it('shows the saved choices without reporting a change', () => {
+    const { radios, timeFormatRadios, summary, section, changes, timeFormatChanges } = createSection();
+    section.fill({ firstDayOfWeek: 'sunday', timeFormat: '12h' });
     assert.deepEqual(radios.map((r) => r.checked), [false, true]);
-    assert.equal(summary.textContent, 'Sun–Sat');
-    section.fill(undefined);
-    assert.equal(section.value, 'monday', 'missing reads as Monday');
+    assert.deepEqual(timeFormatRadios.map((r) => r.checked), [false, true]);
+    assert.equal(summary.textContent, 'Sun\u2013Sat \u00b7 12-hour');
+    section.fill({ timeFormat: undefined });
+    assert.equal(section.timeFormat, '24h', 'missing reads as 24-hour');
+    assert.equal(section.firstDayOfWeek, 'sunday', 'a choice left out is kept');
+    section.fill({ firstDayOfWeek: undefined });
+    assert.equal(section.firstDayOfWeek, 'monday', 'missing reads as Monday');
     assert.deepEqual(changes, []);
+    assert.deepEqual(timeFormatChanges, []);
   });
 
-  it('reports each new choice at once, and only a new one', () => {
-    const { summary, section, changes, choose } = createSection();
+  it('reports each new first day of the week at once, and only a new one', () => {
+    const { summary, section, changes, timeFormatChanges, choose } = createSection();
     choose(1);
     assert.deepEqual(changes, ['sunday']);
-    assert.equal(summary.textContent, 'Sun–Sat');
-    assert.equal(section.value, 'sunday');
+    assert.equal(summary.textContent, 'Sun\u2013Sat \u00b7 24-hour');
+    assert.equal(section.firstDayOfWeek, 'sunday');
     choose(1);
     assert.deepEqual(changes, ['sunday'], 'the same day again changes nothing');
     choose(0);
     assert.deepEqual(changes, ['sunday', 'monday']);
+    assert.deepEqual(timeFormatChanges, [], 'the time format is its own choice');
+  });
+
+  it('reports each new time format at once, and only a new one', () => {
+    const { summary, section, changes, timeFormatChanges, chooseTimeFormat } = createSection();
+    chooseTimeFormat(1);
+    assert.deepEqual(timeFormatChanges, ['12h']);
+    assert.equal(summary.textContent, 'Mon\u2013Sun \u00b7 12-hour');
+    assert.equal(section.timeFormat, '12h');
+    chooseTimeFormat(1);
+    assert.deepEqual(timeFormatChanges, ['12h']);
+    chooseTimeFormat(0);
+    assert.deepEqual(timeFormatChanges, ['12h', '24h']);
+    assert.deepEqual(changes, [], 'the first day of the week is its own choice');
   });
 
   it('is a collapsible section before Working Hours & Targets, with Monday and Sunday as a segmented control', () => {
@@ -409,7 +437,7 @@ describe('Week start - page wiring', () => {
     assert.ok(load.indexOf('applyFirstDayOfWeek(') < load.indexOf('await loadWeek(client, { monday, sunday })'), 'before the week is fetched');
     assert.match(load, /if \(isReloadAfterBusy\) \{\s*isReloadAfterBusy = false;\s*loadAndRenderWorklogs\(\);/);
     assert.match(options, /if \(!\('firstDayOfWeek' in changes\)\) return;[\s\S]{0,300}if \(applyFirstDayOfWeek\(day\)\) loadAndRenderWorklogs\(\{ afterBusy: true \}\);/);
-    assert.match(fn('fillSettingsForm'), /calendarPreferences\.fill\(settings\.firstDayOfWeek\);/);
+    assert.match(fn('fillSettingsForm'), /calendarPreferences\.fill\(\{ firstDayOfWeek: settings\.firstDayOfWeek, timeFormat: settings\.timeFormat \}\);/);
   });
 
   it('saves a new choice, then shows its week at once', () => {
@@ -417,6 +445,6 @@ describe('Week start - page wiring', () => {
     const block = wiring.slice(0, wiring.indexOf('\n});') + 4);
     assert.match(block, /await settingsStore\.saveFirstDayOfWeek\(day\);/);
     assert.match(block, /if \(applyFirstDayOfWeek\(day\)\) loadAndRenderWorklogs\(\{ afterBusy: true \}\);/);
-    assert.match(block, /radios: \[weekStartMonday, weekStartSunday\]/);
+    assert.match(block, /weekStartRadios: \[weekStartMonday, weekStartSunday\]/);
   });
 });

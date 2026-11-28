@@ -1,46 +1,73 @@
 /**
- * The Calendar Preferences section of Settings: Week starts on, Monday or Sunday, as a compact
- * segmented control (two radio buttons, so the arrow keys move between them). Monday unless the
- * user chose Sunday.
+ * The Calendar Preferences section of Settings, each as a compact segmented control (radio
+ * buttons, so the arrow keys move between them):
  *
- * The choice is the first day of every week the timesheet shows, navigates, and totals
- * (getWeekStart() in src/worklog/worklogUtils.js): weeks run Monday to Sunday, or Sunday to
- * Saturday. ISO 8601 week numbers don't change with it.
+ * - Week starts on, Monday or Sunday (Monday unless the user chose Sunday): the first day of every
+ *   week the timesheet shows, navigates, and totals (getWeekStart() in src/worklog/worklogUtils.js).
+ *   Weeks run Monday to Sunday, or Sunday to Saturday. ISO 8601 week numbers don't change with it.
+ * - Time format, 24-hour or 12-hour (24-hour unless the user chose 12-hour): how every clock time
+ *   is shown (formatClockTime() in src/worklog/worklogUtils.js), "13:45" or "1:45 PM". Only how
+ *   they're shown: times are stored, calculated, and sent to Jira the same either way, and
+ *   durations never change.
  *
- * It applies as soon as it changes, without Save Settings, through `onChange`. Collapsed, the
- * section's header summary says the week ("Mon–Sun" or "Sun–Sat").
+ * Each applies as soon as it changes, without Save Settings, through its own callback. Collapsed,
+ * the section's header summary says both ("Mon–Sun · 24-hour").
  */
 
-import { normalizeFirstDayOfWeek } from '../worklog/worklogUtils.js';
+import { normalizeFirstDayOfWeek, normalizeTimeFormat } from '../worklog/worklogUtils.js';
 
-// The header's summary for each first day of the week.
+// The header's summary for each choice.
 const WEEK_SUMMARIES = Object.freeze({ monday: 'Mon–Sun', sunday: 'Sun–Sat' });
+const TIME_FORMAT_SUMMARIES = Object.freeze({ '24h': '24-hour', '12h': '12-hour' });
 
 /**
  * @param {object} elements
- * @param {HTMLInputElement[]} elements.radios - The Week starts on radio buttons, valued 'monday' and 'sunday'
+ * @param {HTMLInputElement[]} elements.weekStartRadios - Week starts on, valued 'monday' and 'sunday'
+ * @param {HTMLInputElement[]} elements.timeFormatRadios - Time format, valued '24h' and '12h'
  * @param {HTMLElement} elements.summary - The header's summary
  * @param {object} [options]
- * @param {(firstDayOfWeek: 'monday' | 'sunday') => void} [options.onChange] - Called when the user
- *   chooses another first day of the week
- * @returns {{ fill: (firstDayOfWeek: unknown) => void, readonly value: 'monday' | 'sunday' }}
+ * @param {(firstDayOfWeek: 'monday' | 'sunday') => void} [options.onFirstDayOfWeekChange] - Called
+ *   when the user chooses another first day of the week
+ * @param {(timeFormat: '24h' | '12h') => void} [options.onTimeFormatChange] - Called when the user
+ *   chooses another time format
+ * @returns {{
+ *   fill: (settings: { firstDayOfWeek?: unknown, timeFormat?: unknown }) => void,
+ *   readonly firstDayOfWeek: 'monday' | 'sunday',
+ *   readonly timeFormat: '24h' | '12h'
+ * }}
  */
-export function createCalendarPreferences({ radios, summary }, { onChange = () => {} } = {}) {
-  let current = normalizeFirstDayOfWeek();
+export function createCalendarPreferences(
+  { weekStartRadios, timeFormatRadios, summary },
+  { onFirstDayOfWeekChange = () => {}, onTimeFormatChange = () => {} } = {}
+) {
+  let firstDayOfWeek = normalizeFirstDayOfWeek();
+  let timeFormat = normalizeTimeFormat();
 
   function render() {
-    for (const radio of radios) radio.checked = radio.value === current;
-    summary.textContent = WEEK_SUMMARIES[current];
+    for (const radio of weekStartRadios) radio.checked = radio.value === firstDayOfWeek;
+    for (const radio of timeFormatRadios) radio.checked = radio.value === timeFormat;
+    summary.textContent = `${WEEK_SUMMARIES[firstDayOfWeek]} · ${TIME_FORMAT_SUMMARIES[timeFormat]}`;
   }
 
-  for (const radio of radios) {
+  for (const radio of weekStartRadios) {
     radio.addEventListener('change', () => {
       if (!radio.checked) return;
       const next = normalizeFirstDayOfWeek(radio.value);
-      if (next === current) return;
-      current = next;
+      if (next === firstDayOfWeek) return;
+      firstDayOfWeek = next;
       render();
-      onChange(current);
+      onFirstDayOfWeekChange(firstDayOfWeek);
+    });
+  }
+
+  for (const radio of timeFormatRadios) {
+    radio.addEventListener('change', () => {
+      if (!radio.checked) return;
+      const next = normalizeTimeFormat(radio.value);
+      if (next === timeFormat) return;
+      timeFormat = next;
+      render();
+      onTimeFormatChange(timeFormat);
     });
   }
 
@@ -48,17 +75,24 @@ export function createCalendarPreferences({ radios, summary }, { onChange = () =
 
   return {
     /**
-     * Shows the saved first day of the week.
-     * @param {unknown} firstDayOfWeek - Anything but 'sunday' shows Monday
+     * Shows the saved choices; one left out is kept as shown.
+     * @param {{ firstDayOfWeek?: unknown, timeFormat?: unknown }} settings - Anything but 'sunday'
+     *   shows Monday, anything but '12h' shows 24-hour
      */
-    fill(firstDayOfWeek) {
-      current = normalizeFirstDayOfWeek(firstDayOfWeek);
+    fill(settings) {
+      if ('firstDayOfWeek' in settings) firstDayOfWeek = normalizeFirstDayOfWeek(settings.firstDayOfWeek);
+      if ('timeFormat' in settings) timeFormat = normalizeTimeFormat(settings.timeFormat);
       render();
     },
 
     /** The first day of the week shown. */
-    get value() {
-      return current;
+    get firstDayOfWeek() {
+      return firstDayOfWeek;
+    },
+
+    /** The time format shown. */
+    get timeFormat() {
+      return timeFormat;
     }
   };
 }

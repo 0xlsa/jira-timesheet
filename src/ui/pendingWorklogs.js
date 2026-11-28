@@ -15,7 +15,7 @@ import { fragment, h, svg } from './dom.js';
 import { tabAddButton, tabEditButton } from './tabBarButtons.js';
 import { renderSavedIndicator, savedRowAttributes } from './savedHighlight.js';
 import { renderTimerIcon } from './timerIcon.js';
-import { formatDuration, formatWorklogDate } from '../worklog/worklogUtils.js';
+import { formatClockTime, formatDuration, formatWorklogDate } from '../worklog/worklogUtils.js';
 import { DEFAULT_CLASSIFICATION, isTooShort, submissionStatus } from '../timer/timeTrackingStore.js';
 import {
   bulkActions, classificationLabel, classificationsFor, entriesIn, resolveTab, summarizeClassifications
@@ -79,12 +79,14 @@ export function formatSelectionSummary(count, seconds) {
 }
 
 /**
- * The start time in the worklog cards' format (local "HH:MM").
+ * The start time as the worklog cards show it, in local time and the time format ("09:30" or
+ * "9:30 AM"; formatClockTime()).
  * @param {Date} date
+ * @param {'24h' | '12h'} [timeFormat='24h']
  * @returns {string}
  */
-export function formatPendingStartTime(date) {
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+export function formatPendingStartTime(date, timeFormat) {
+  return formatClockTime(date, timeFormat);
 }
 
 /**
@@ -184,11 +186,12 @@ const SUBMISSION_FLAGS = {
  *   (src/ui/savedHighlight.js): highlighted when it's this one
  * @param {object | null} [options.timer] - renderPendingWorklogs()'s `timer`, for a Pending row's
  *   Start timer button; none without it
+ * @param {'24h' | '12h'} [options.timeFormat='24h'] - How its start time is shown
  * @returns {HTMLElement}
  */
-function renderPendingWorklog(entry, currentSite, now, { menu, selected, notMoved, justSaved, timer }) {
+function renderPendingWorklog(entry, currentSite, now, { menu, selected, notMoved, justSaved, timer, timeFormat }) {
   const started = new Date(entry.startedAt);
-  const startTime = formatPendingStartTime(started);
+  const startTime = formatPendingStartTime(started, timeFormat);
   // Added to the date and start time when there is one; whitespace alone counts as none.
   const comment = (entry.comment ?? '').trim();
   const baseUrl = siteBaseUrl(entry.site).replace(/\/+$/, '');
@@ -446,9 +449,10 @@ function renderSelectionBar(tabEntries, chosen, selection, groups) {
  * @param {string} [options.timer.unavailable] - Why the timer can't be used, when it can't
  * @param {(id: string) => void} options.timer.onStart - Called with a row's ID from its Start timer
  *   button (also when it's marked disabled, for the page to say why; not while busy)
+ * @param {'24h' | '12h'} [options.timeFormat='24h'] - How the rows' start times are shown
  * @returns {DocumentFragment}
  */
-export function renderPendingWorklogs({ entries, site, now = Date.now(), onEdit, onDiscard, onSubmit, tab: requestedTab = DEFAULT_CLASSIFICATION, onSelectTab, onMenu, selection, groups = [], groupActions, justSaved, timer }) {
+export function renderPendingWorklogs({ entries, site, now = Date.now(), onEdit, onDiscard, onSubmit, tab: requestedTab = DEFAULT_CLASSIFICATION, onSelectTab, onMenu, selection, groups = [], groupActions, justSaved, timer, timeFormat }) {
   const tab = resolveTab(requestedTab, groups);
   const selectedGroup = groups.find((group) => group.id === tab) ?? null;
   const summary = summarizeClassifications(entries, groups);
@@ -490,7 +494,7 @@ export function renderPendingWorklogs({ entries, site, now = Date.now(), onEdit,
     const list = h('ul', { class: `pending-worklogs${selecting ? ' is-selecting' : ''}` }, [...tabEntries].reverse().map((entry) =>
       renderPendingWorklog(entry, site, now, {
         menu: Boolean(onMenu), selected: selecting ? selectedIds.has(entry.id) : null, notMoved: notMoved.get(entry.id), justSaved,
-        timer: rowTimer
+        timer: rowTimer, timeFormat
       })));
     list.addEventListener('click', (event) => {
       const checkbox = selecting && event.target.closest('.pending-select-checkbox');

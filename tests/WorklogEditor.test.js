@@ -235,7 +235,8 @@ describe('WorklogEditor markup', () => {
     const html = toHtml(renderWorklogEditor(worklog, session.initialForm, 'https://acme.atlassian.net'));
 
     assert.match(html, /<label for="worklogEditDate" class="form-label">Date<\/label>\s*<input type="date" id="worklogEditDate" name="date" value="2026-10-22"/);
-    assert.match(html, /<label for="worklogEditTime" class="form-label">Start time<\/label>\s*<input type="time" id="worklogEditTime" name="time" value="09:39"/);
+    // A text field in the time format (24-hour by default), not type="time" (the browser's own format).
+    assert.match(html, /<label for="worklogEditTime" class="form-label">Start time<\/label>\s*<input type="text" id="worklogEditTime" name="time" value="09:39" required="" inputmode="text" autocomplete="off" spellcheck="false" placeholder="09:30"/);
     assert.match(html, /<label for="worklogEditHours" class="sr-only">Hours<\/label>\s*<input type="number" id="worklogEditHours" name="hours" value="2"/);
     assert.match(html, /<label for="worklogEditMinutes" class="sr-only">Minutes<\/label>\s*<input type="number" id="worklogEditMinutes" name="minutes" value="0"/);
     assert.match(html, /<label for="worklogEditComment" class="form-label">Work description \(comment\)<\/label>\s*<textarea[^>]*>Investigated the configuration<\/textarea>/);

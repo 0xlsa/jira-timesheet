@@ -206,6 +206,88 @@ export function formatWorklogDate(date) {
 }
 
 /**
+ * The clock time formats (Calendar Preferences' Time format), as stored: 24-hour unless the user
+ * chose 12-hour. Only how clock times are shown: they're stored, calculated, and sent to Jira the
+ * same either way, and durations ("2h 30m") never change.
+ */
+export const TIME_FORMATS = Object.freeze(['24h', '12h']);
+export const DEFAULT_TIME_FORMAT = '24h';
+
+/**
+ * A stored time format, checked: '12h' when it's 12-hour, else '24h' (also when it's missing, for
+ * settings saved before the choice existed).
+ *
+ * @param {unknown} value
+ * @returns {'24h' | '12h'}
+ */
+export function normalizeTimeFormat(value) {
+  return value === '12h' ? '12h' : DEFAULT_TIME_FORMAT;
+}
+
+/** A time of day as shown: "09:30" or "13:45", or "9:30 AM" or "1:45 PM" (seconds when given). */
+function formatTimeOfDay(hours, minutes, timeFormat, seconds = null) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const rest = seconds === null ? pad(minutes) : `${pad(minutes)}:${pad(seconds)}`;
+  if (normalizeTimeFormat(timeFormat) === '24h') return `${pad(hours)}:${rest}`;
+  return `${hours % 12 || 12}:${rest} ${hours < 12 ? 'AM' : 'PM'}`;
+}
+
+/**
+ * A clock time, in local time, as every part of the timesheet shows one: 24-hour "09:30", "13:45",
+ * "00:05", or 12-hour "9:30 AM", "1:45 PM", "12:05 AM" (midnight is 12 AM, noon 12 PM).
+ *
+ * @param {Date} date
+ * @param {'24h' | '12h'} [timeFormat='24h']
+ * @param {object} [options]
+ * @param {boolean} [options.seconds=false] - With the seconds ("13:45:07", "1:45:07 PM")
+ * @returns {string} Empty for an invalid date
+ */
+export function formatClockTime(date, timeFormat = DEFAULT_TIME_FORMAT, { seconds = false } = {}) {
+  if (!(date instanceof Date) || isNaN(date.getTime())) return '';
+  return formatTimeOfDay(date.getHours(), date.getMinutes(), timeFormat, seconds ? date.getSeconds() : null);
+}
+
+/**
+ * A start time field's value as it's shown in the field: the value itself is always "HH:MM",
+ * 24-hour (what's validated, stored, and sent to Jira), and it's shown in the time format. Anything
+ * else (being typed, or not a time) is shown as it is.
+ *
+ * @param {string} value - "HH:MM", 24-hour
+ * @param {'24h' | '12h'} [timeFormat='24h']
+ * @returns {string}
+ */
+export function formatTimeValue(value, timeFormat = DEFAULT_TIME_FORMAT) {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value ?? ''));
+  return match ? formatTimeOfDay(Number(match[1]), Number(match[2]), timeFormat) : String(value ?? '');
+}
+
+/**
+ * A clock time as typed, in either format whatever the setting, as a start time field's value
+ * ("HH:MM", 24-hour), or null when it isn't one. 24-hour: "13:45", "9:30", "09.30", "0930", with
+ * hours 0 to 23. 12-hour, with AM or PM in any case, with or without dots or a space ("9:30 AM",
+ * "9:30pm", "9 p.m."): hours 1 to 12, 12 AM being midnight and 12 PM noon.
+ *
+ * @param {string} text
+ * @returns {string | null}
+ */
+export function parseClockTime(text) {
+  const match = /^(\d{1,2})(?:[:.]?(\d{2}))?(?:([ap])\.?m\.?)?$/.exec(String(text ?? '').replace(/\s+/g, '').toLowerCase());
+  if (!match) return null;
+  const [, hourText, minuteText, meridiem] = match;
+  let hours = Number(hourText);
+  const minutes = minuteText === undefined ? 0 : Number(minuteText);
+  if (minutes > 59) return null;
+  if (meridiem) {
+    if (hours < 1 || hours > 12) return null;
+    hours = (hours % 12) + (meridiem === 'p' ? 12 : 0);
+  } else if (minuteText === undefined || hours > 23) {
+    // A bare hour only with AM or PM: "9" alone could be either.
+    return null;
+  }
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+/**
  * Formats a duration in seconds into human-readable hours and minutes.
  * Examples:
  *   3600 -> "1h"
@@ -362,7 +444,8 @@ export function aggregateWorklogsByWeek(rawWorklogs = [], weekDays = []) {
         issueStatus: worklog.issueStatus?.name ? worklog.issueStatus : null,
         comment: parseWorklogComment(worklog.comment),
         started: startDate,
-        formattedStartTime: startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        // 24-hour; the views show `started` in the chosen time format (formatClockTime()).
+        formattedStartTime: formatClockTime(startDate),
         timeSpentSeconds: durationSeconds,
         // Same "0h 00m" shape as the day and week totals, so badges read consistently.
         formattedDuration: formatDuration(durationSeconds, { padZeroMinutes: true, alwaysShowHours: true }),
