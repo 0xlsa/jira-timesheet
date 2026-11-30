@@ -1520,11 +1520,12 @@ body {
   }
 }
 
-/* Daily and Weekly Summary: two halves of one segmented control across the full width, the
-   selected one in the selected tabs' blue. Unlike the selected day's underlined tabs, a control
-   of its own, as it changes the whole view. */
+/* Daily, Weekly Summary, and Worklog History: equal parts of one segmented control across the full
+   width, each a bordered button, the selected one in the selected tabs' blue. Unlike the selected
+   day's underlined tabs, a control of its own, as it changes the whole view. */
 .view-tabs {
   display: flex;
+  gap: 3px;
   padding: 3px;
   background-color: var(--bg-card-elevated);
   border: 1px solid var(--border-color);
@@ -1544,7 +1545,7 @@ body {
   text-overflow: ellipsis;
   color: var(--text-subtle);
   background: none;
-  border: 1px solid transparent;
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: color var(--transition), background-color var(--transition), border-color var(--transition);
@@ -1552,6 +1553,7 @@ body {
 
 .view-tab:hover {
   color: var(--text-main);
+  border-color: var(--text-subtle);
 }
 
 .view-tab.is-selected {

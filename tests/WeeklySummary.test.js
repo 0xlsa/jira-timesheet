@@ -322,11 +322,12 @@ describe('Week views - styles', () => {
     assert.match(rule('.day-panel'), /border-top: 1px solid var\(--border-color\);/);
   });
 
-  it('makes Daily and Weekly Summary exactly half the width each', () => {
+  it('makes the views equal widths, each a bordered button apart from the next', () => {
     assert.match(rule('.view-tabs'), /display: flex;/);
-    assert.doesNotMatch(rule('.view-tabs'), /gap/);
+    assert.match(rule('.view-tabs'), /gap: 3px;/);
     assert.match(rule('.view-tab'), /flex: 1 1 0;/);
     assert.match(rule('.view-tab'), /min-width: 0;/);
+    assert.match(rule('.view-tab'), /border: 1px solid var\(--border-color\);/);
   });
 
   it('lines up the daily totals and sets the empty days apart', () => {
