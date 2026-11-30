@@ -1683,10 +1683,12 @@ const DAY_TABS = [
 // Issues past the last color share a neutral grey rather than repeat one.
 const SUMMARY_TONES = 8;
 
-// The week's views, in order: the days (the default), and the week's time as a whole.
+// The week's views, in order: the days (the default), the week's time as a whole, and the
+// worklogs submitted recently (only with renderWeek()'s `history`).
 const VIEWS = [
   { id: 'daily', label: 'Daily' },
-  { id: 'weekly', label: 'Weekly Summary' }
+  { id: 'weekly', label: 'Weekly Summary' },
+  { id: 'history', label: 'Worklog History' }
 ];
 
 /**
@@ -2071,10 +2073,12 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  *   one (the default), or its time by issue. One tab for every day.
  * @param {(tab: 'worklogs' | 'summary') => void} [options.onSelectDayTab] - Called after another
  *   tab of the selected day is chosen; the panel switches tabs itself
- * @param {'daily' | 'weekly'} [options.view] - The week's view: Daily (the weekday cards and the
- *   selected day's panel; the default) or Weekly Summary. My Work is below either.
- * @param {(view: 'daily' | 'weekly') => void} [options.onSelectView] - Called after the other view
- *   is chosen; the page switches views itself
+ * @param {'daily' | 'weekly' | 'history'} [options.view] - The week's view: Daily (the weekday cards
+ *   and the selected day's panel; the default), Weekly Summary, or Worklog History. My Work is below each.
+ * @param {(view: 'daily' | 'weekly' | 'history') => void} [options.onSelectView] - Called after
+ *   another view is chosen; the page switches views itself
+ * @param {{ element: HTMLElement }} [options.history] - Worklog History (src/ui/worklogHistory.js):
+ *   the third view, its panel put in as it is (one element for the page); no such tab without it
  * @param {(issue: { issueId: string, issueKey: string, issueSummary: string }) => void} [options.onLogWorkOnIssue] -
  *   Called with an issue when its log work (plus) button in the Weekly Summary is clicked; no such
  *   buttons without it
@@ -2088,7 +2092,7 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  *   updateTargets() updates them in place.
  * @param {'24h' | '12h'} [options.timeFormat='24h'] - How the worklogs' start times are shown
  */
-export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, dayExpanded = false, onToggleDay, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat }) {
+export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, dayExpanded = false, onToggleDay, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat, history }) {
   const shownProgress = container.querySelector('.week-progress');
   const previousProgress = shownProgress && !shownProgress.classList.contains('hidden')
     ? shownProgress.querySelector('.week-progress-fill')?.getAttribute('style') ?? null
@@ -2248,11 +2252,16 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
   // The Weekly Summary view, from the same week, and the tabs that choose between the two views.
   const weeklyView = h('div', { id: 'weeklySummaryView', class: 'week-view-panel', role: 'tabpanel', 'aria-labelledby': 'viewTab-weekly' },
     renderWeeklySummary(week, baseUrl, { onLogWork: onLogWorkOnIssue, timer }, targets));
-  // All three in one card (options.css).
+  // Worklog History, the worklogs submitted recently, whatever week is shown.
+  const historyView = history && h('div', { id: 'worklogHistoryView', class: 'week-view-panel worklog-history-view', role: 'tabpanel', 'aria-labelledby': 'viewTab-history' },
+    history.element);
+  // All of them in one card (options.css).
   container.appendChild(h('div', { class: 'week-views' },
-    renderTabs(VIEWS, { daily: dailyView, weekly: weeklyView }, view, onSelectView, { className: 'view-tabs', idPrefix: 'viewTab', label: 'Week views' }),
+    renderTabs(VIEWS.filter(({ id }) => id !== 'history' || historyView), { daily: dailyView, weekly: weeklyView, history: historyView }, view, onSelectView,
+      { className: 'view-tabs', idPrefix: 'viewTab', label: 'Week views' }),
     dailyView,
-    weeklyView));
+    weeklyView,
+    historyView));
   continueWeekProgress(container, previousProgress);
 
   // 3. My Work, below the selected day's worklogs: the user's issues in progress or with

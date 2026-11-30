@@ -26,9 +26,9 @@ describe('Custom views page wiring', () => {
     assert.match(functionSource('customViewsOptions'), /const selectedId = views\.some\(\(view\) => view\.id === selectedViewId\) \? selectedViewId : ALL_VIEW_ID;/);
   });
 
-  it('has no Views group: Issues, Pending Worklogs, and Worklog History only', () => {
+  it('has no Views group: Issues and Pending Worklogs only', () => {
     assert.doesNotMatch(js, /jts-working-issues-views-expanded|workingIssuesGroupsExpanded\.views/);
-    assert.match(js, /const workingIssuesGroupsExpanded = \{\s*active: [^\n]*\n\s*pending: [^\n]*\n\s*history: [^\n]*\n\};/);
+    assert.match(js, /const workingIssuesGroupsExpanded = \{\s*active: [^\n]*\n\s*pending: [^\n]*\n\};/);
   });
 
   it('gives My Work the views of its Jira site only', () => {

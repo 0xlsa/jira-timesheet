@@ -274,8 +274,8 @@ let isDayPanelExpanded = true;
 // The selected day's tab (Worklogs or Summary): one for every day, kept while the page is open
 // and back to Worklogs when it opens again (not stored).
 let selectedDayTab = 'worklogs';
-// The week's view (Daily or Weekly Summary): kept while the page is open, across weeks, and back to
-// Daily when it opens again (not stored).
+// The week's view (Daily, Weekly Summary, or Worklog History): kept while the page is open, across
+// weeks, and back to Daily when it opens again (not stored).
 let selectedView = 'daily';
 
 // The date range opens a calendar; the chosen day's week is shown with that day selected, through
@@ -314,12 +314,10 @@ let currentBaseUrl = '';
 let workingIssuesState = null;
 let isWorkingIssuesExpanded = localStorage.getItem('jts-working-issues-expanded') === 'true';
 // Its Issues and Pending Worklogs groups, each expanded until the user collapses it, then as
-// they last left it, independently of each other. Worklog History is collapsed until the user
-// expands it, as it asks Jira for its worklogs only while it shows.
+// they last left it, independently of each other.
 const workingIssuesGroupsExpanded = {
   active: localStorage.getItem('jts-working-issues-active-expanded') !== 'false',
-  pending: localStorage.getItem('jts-working-issues-pending-expanded') !== 'false',
-  history: localStorage.getItem('jts-working-issues-history-expanded') === 'true'
+  pending: localStorage.getItem('jts-working-issues-pending-expanded') !== 'false'
 };
 // The Worklog Queue's selected tab (Pending, On Hold, or a custom group; remembered in this browser),
 // selection mode, and the selected worklogs, which always belong to the selected tab (see
@@ -989,6 +987,9 @@ function updateSelectedDayMetric(targetDateKey) {
  */
 function renderDays(aggregatedData, baseUrl = '') {
   const holidays = holidaysForWeek(aggregatedData);
+  // Worklog History's panel is put back as it is: what had focus in it (its search, say) keeps it.
+  // (Only with a Jira site, which is set once the page's script has run, as is the panel.)
+  const historyFocus = currentClient && worklogHistoryPanel.element.contains(document.activeElement) ? document.activeElement : null;
   renderWeek(daysContainer, aggregatedData, {
     selectedDateKey,
     baseUrl,
@@ -1015,12 +1016,18 @@ function renderDays(aggregatedData, baseUrl = '') {
     dayTab: selectedDayTab,
     onSelectDayTab: (tab) => { selectedDayTab = tab; },
     view: selectedView,
-    onSelectView: (view) => { selectedView = view; },
+    onSelectView: (view) => {
+      selectedView = view;
+      // Worklog History asks Jira once it shows.
+      if (view === 'history') loadWorklogHistory();
+    },
+    history: worklogHistoryOptions(),
     timeFormat,
     // Each Weekly Summary issue's + and timer buttons, as in My Work
     onLogWorkOnIssue: aggregatedData.sourceWorklogs ? (issue) => startLogWorkOnIssue(issue, 'day-summary-log-btn') : undefined,
     timer: timerOptions()
   });
+  if (historyFocus?.isConnected && document.activeElement !== historyFocus) historyFocus.focus();
   pendingActionsMenu.sync();
 }
 
@@ -1042,21 +1049,17 @@ function workingIssuesOptions() {
       localStorage.setItem('jts-working-issues-expanded', String(expanded));
       // The selected custom view is searched once it shows.
       if (expanded && workingIssuesGroupsExpanded.active) setWorkingIssuesState(workingIssuesState);
-      // So is Worklog History.
-      if (expanded) loadWorklogHistory();
     },
     onRetry: () => refreshActiveIssues(),
     // Like the worklog cards' + buttons: once the week has loaded.
     onLogWork: currentAggregatedData?.sourceWorklogs ? startLogWorkOnIssue : undefined,
     timer: timerOptions(),
     pending: pendingOptions(),
-    history: worklogHistoryOptions(),
     groupsExpanded: workingIssuesGroupsExpanded,
     onGroupToggle: (group, expanded) => {
       workingIssuesGroupsExpanded[group] = expanded;
       localStorage.setItem(`jts-working-issues-${group}-expanded`, String(expanded));
       if (group === 'active' && expanded) setWorkingIssuesState(workingIssuesState);
-      if (group === 'history' && expanded) loadWorklogHistory();
     },
     // Their order, per Jira site (apart from whether each is expanded); movable once a site is connected.
     groupOrder: workingIssuesGroupOrder(),
@@ -1653,40 +1656,40 @@ function refreshActiveIssues({ keepShown = false } = {}) {
 // Worklog History of My Work
 // ============================================================================
 
-// The worklogs the user submitted to Jira recently (src/ui/worklogHistory.js), from Jira alone:
-// loaded once My Work and the group are both expanded, for the period chosen in Submitted (the last
-// 7 days when the page opens; never remembered), and again on Sync, Retry, or after a worklog is logged, edited,
-// deleted, or submitted here. Each answer draws My Work again.
-const worklogHistory = createWorklogHistoryLoader(() => {
-  if (workingIssuesState) setWorkingIssuesState(workingIssuesState);
-});
+// The worklogs the user submitted to Jira recently (src/ui/worklogHistory.js), from Jira alone: the
+// week's third view, beside Daily and Weekly Summary. Loaded once its tab is selected, for the period
+// chosen in Submitted (the last 7 days when the page opens; never remembered), and again on Sync,
+// Retry, or after a worklog is logged, edited, deleted, or submitted here. Each answer updates the
+// panel in place.
+const worklogHistory = createWorklogHistoryLoader(() => worklogHistoryOptions());
 
-// The group's contents: one panel for the page, which keeps its search and filters as My Work is
-// drawn again. A new period loads what isn't loaded yet, and renames the group's header.
+// The view's contents: one panel for the page, which keeps its search and filters as the week is
+// drawn again. A new period loads what isn't loaded yet.
+// Its order (Newest first unless the user chose Oldest first) is remembered in this browser; the
+// period isn't, so it opens on the last 7 days.
 const worklogHistoryPanel = createWorklogHistoryPanel({
-  onPeriodChange: () => {
-    loadWorklogHistory();
-    if (workingIssuesState) setWorkingIssuesState(workingIssuesState);
-  },
+  sort: localStorage.getItem('jts-worklog-history-sort') ?? undefined,
+  onSortChange: (sort) => localStorage.setItem('jts-worklog-history-sort', sort),
+  onPeriodChange: () => loadWorklogHistory(),
   onRetry: () => loadWorklogHistory({ force: true })
 });
 
 /**
- * Loads the worklog history for the period shown, while it shows (My Work and the group both
- * expanded): nothing when it's loaded, or loading, already, unless forced. Forced while it's
- * hidden, it loads from Jira again the next time it shows.
+ * Loads the worklog history for the period shown, while it shows (its tab selected): nothing when
+ * it's loaded, or loading, already, unless forced. Forced while it's hidden, it loads from Jira
+ * again the next time it shows.
  * @param {{ force?: boolean }} [options] - `force`: Sync, Retry, or a worklog changed here
  */
 function loadWorklogHistory({ force = false } = {}) {
   if (!currentClient) return;
   if (force) worklogHistory.invalidate();
-  if (!isWorkingIssuesExpanded || !workingIssuesGroupsExpanded.history) return;
+  if (selectedView !== 'history') return;
   worklogHistory.load(currentClient, historySince(new Date(), worklogHistoryPanel.days));
 }
 
 /**
- * Worklog History's options for My Work (the panel, brought up to date), or undefined without a
- * Jira site.
+ * Worklog History's options for the week's views (the panel, brought up to date), or undefined
+ * without a Jira site.
  * @returns {object | undefined}
  */
 function worklogHistoryOptions() {

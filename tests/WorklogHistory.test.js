@@ -12,14 +12,15 @@ import {
   DEFAULT_HISTORY_DAYS, HISTORY_PERIODS, buildWorklogHistoryJql, historyPeriodLabel, historySince, normalizeHistoryDays
 } from '../src/jira/worklogHistory.js';
 import {
-  filterWorklogHistory, groupBySubmittedDay, hasHistoryFilters, isEditedWorklog, submittedSince, totalSeconds, worklogDayOffset
+  filterWorklogHistory, groupBySubmittedDay, hasHistoryFilters, isEditedWorklog, normalizeHistorySort, sortWorklogHistory, submittedSince,
+  totalSeconds, worklogDayOffset
 } from '../src/worklog/worklogHistory.js';
 import { createWorklogHistoryLoader } from '../src/worklog/worklogHistoryLoader.js';
 import {
   createWorklogHistoryPanel, dayOffsetLabel, submittedDayLabel, HISTORY_LOADING, HISTORY_NO_MATCHES, HISTORY_PAGE_SIZE, HISTORY_UPDATING
 } from '../src/ui/worklogHistory.js';
-import { renderWorkingIssues } from '../src/ui/weekView.js';
-import { formatShortDate } from '../src/worklog/worklogUtils.js';
+import { renderWeek, renderWorkingIssues } from '../src/ui/weekView.js';
+import { buildEmptyWeek, formatShortDate } from '../src/worklog/worklogUtils.js';
 
 const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -33,6 +34,15 @@ const OTHER = { accountId: 'other', displayName: 'Someone else' };
 /** A Jira worklog as the REST API returns it. */
 const jiraWorklog = (id, { created, started = created, updated = created, author = ME, seconds = 3600, comment } = {}) =>
   ({ id, author, created, updated, started, timeSpentSeconds: seconds, timeSpent: '1h', ...(comment !== undefined && { comment }) });
+
+// KAN-2's 125 worklogs in the order Jira Cloud returns them, by when they were created: the last
+// two submitted in the period (from its first instant), one just before it, the rest long before.
+const MEETINGS = [
+  ...Array.from({ length: 122 }, (_, i) => jiraWorklog(String(5000 + i), { created: local(2026, 8, 1, 9, i) })),
+  jiraWorklog('5122', { created: local(2026, 10, 23, 23, 59) }),
+  jiraWorklog('5123', { created: local(2026, 10, 24, 0, 0) }),
+  jiraWorklog('5124', { created: local(2026, 10, 29, 12, 0), updated: local(2026, 10, 29, 13, 0) })
+];
 
 describe('Worklog History - period and query', () => {
   it('shows the last 7 days by default, and offers 7, 14, 30, 45, and 90 days', () => {
@@ -85,8 +95,8 @@ describe('Worklog History - JiraClient.getSubmittedWorklogs()', () => {
             issues: [
               // Returned again as the pages moved: read once.
               { id: '101', key: 'KAN-1', fields: { summary: 'Fix the login page', status: { name: 'Done', statusCategory: { key: 'done' } }, worklog: { total: 0, worklogs: [] } } },
-              // More worklogs than the search embeds: its full list is read.
-              { id: '102', key: 'KAN-2', fields: { summary: 'Meetings', worklog: { total: 25, worklogs: [] } } }
+              // More worklogs than the search embeds: read from the newest back.
+              { id: '102', key: 'KAN-2', fields: { summary: 'Meetings', worklog: { total: 125, worklogs: [] } } }
             ]
           });
         }
@@ -113,10 +123,9 @@ describe('Worklog History - JiraClient.getSubmittedWorklogs()', () => {
       }
       if (url.pathname === '/rest/api/3/issue/KAN-2/worklog') {
         const startAt = Number(url.searchParams.get('startAt'));
-        issueWorklogPages.push(startAt);
-        return json(200, startAt === 0
-          ? { startAt: 0, total: 3, worklogs: [jiraWorklog('4', { created: local(2026, 10, 24, 0, 0) }), jiraWorklog('5', { created: local(2026, 10, 29, 12, 0), updated: local(2026, 10, 29, 13, 0) })] }
-          : { startAt: 2, total: 3, worklogs: [jiraWorklog('5', { created: local(2026, 10, 29, 12, 0) })] });
+        const maxResults = Number(url.searchParams.get('maxResults'));
+        issueWorklogPages.push([startAt, maxResults]);
+        return json(200, { startAt, maxResults, total: MEETINGS.length, worklogs: MEETINGS.slice(startAt, startAt + maxResults) });
       }
       throw new Error(`Unexpected request: ${url}`);
     });
@@ -126,15 +135,58 @@ describe('Worklog History - JiraClient.getSubmittedWorklogs()', () => {
     assert.equal(searches[0].get('jql'), buildWorklogHistoryJql('2026-11-23'), 'a day before the period, for Jira\'s time zone');
     assert.equal(searches[0].get('fields'), 'summary,status,worklog');
     assert.deepEqual(searches.map((params) => params.get('nextPageToken')), [null, 'page-2']);
-    assert.deepEqual(issueWorklogPages, [0, 2]);
+    assert.deepEqual(issueWorklogPages, [[25, 100]], 'only the newest page: it reaches back before the period');
     // Newest submission first, each once; the user's only, from the period's first instant.
-    assert.deepEqual(worklogs.map((wl) => wl.id), ['1', '5', '4']);
+    assert.deepEqual(worklogs.map((wl) => wl.id), ['1', '5124', '5123']);
     assert.deepEqual(worklogs[0], {
       id: '1', issueId: '101', issueKey: 'KAN-1', issueSummary: 'Fix the login page', issueStatus: { name: 'Done', categoryKey: 'done' },
       started: local(2026, 5, 2, 9, 0), created: local(2026, 10, 30, 9, 0), updated: local(2026, 10, 30, 9, 0),
       timeSpentSeconds: 28800, timeSpent: '1h', comment: 'Oops', author: ME
     });
     assert.equal(worklogs[1].updated, local(2026, 10, 29, 13, 0));
+  });
+
+  it('reads a Cloud issue\'s worklogs further back only while a whole page is in the period', async () => {
+    const pages = [];
+    // 150 worklogs in the order Jira Cloud returns them, by when they were created: the first 10
+    // before the period, the others in it.
+    const all = Array.from({ length: 150 }, (_, i) => jiraWorklog(String(7000 + i), {
+      created: i < 10 ? local(2026, 9, 1, 9, i) : local(2026, 10, 25, 8, 0, i)
+    }));
+    const { client } = cloudClient((url) => {
+      if (url.pathname === '/rest/api/3/search/jql') {
+        return json(200, { isLast: true, issues: [{ id: '300', key: 'OPS-9', fields: { summary: 'Support', worklog: { total: 150, worklogs: all.slice(0, 20) } } }] });
+      }
+      const startAt = Number(url.searchParams.get('startAt'));
+      const maxResults = Number(url.searchParams.get('maxResults'));
+      pages.push([startAt, maxResults]);
+      return json(200, { startAt, maxResults, total: 150, worklogs: all.slice(startAt, startAt + maxResults) });
+    });
+    const worklogs = await client.getSubmittedWorklogs(historySince(NOW, 7));
+    assert.deepEqual(pages, [[50, 100], [0, 50]]);
+    assert.equal(worklogs.length, 140);
+    assert.equal(new Set(worklogs.map((wl) => wl.id)).size, 140, 'each once');
+    assert.equal(worklogs[0].id, '7149', 'newest first');
+  });
+
+  it('reads a Data Center issue\'s full worklog list, whose order Jira doesn\'t promise', async () => {
+    const starts = [];
+    const fetchFn = async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === '/rest/api/2/myself') return json(200, { name: 'jdoe', displayName: 'J Doe' });
+      if (parsed.pathname === '/rest/api/2/search') {
+        return json(200, { startAt: 0, total: 1, issues: [{ id: '1', key: 'OPS-1', fields: { summary: 'Ops', worklog: { total: 25, worklogs: [] } } }] });
+      }
+      starts.push(Number(parsed.searchParams.get('startAt')));
+      // Newest first, unlike Jira Cloud: still found.
+      const worklogs = [jiraWorklog('2', { created: local(2026, 10, 29, 9, 0), author: { name: 'jdoe' } }),
+        ...Array.from({ length: 24 }, (_, i) => jiraWorklog(String(100 + i), { created: local(2026, 8, 1, 9, i), author: { name: 'jdoe' } }))];
+      return json(200, { startAt: 0, maxResults: 25, total: 25, worklogs });
+    };
+    const client = new JiraClient('https://jira.example.com', new JiraPatProvider('pat'), { fetchFn });
+    const worklogs = await client.getSubmittedWorklogs(historySince(NOW, 7));
+    assert.deepEqual(starts, [0]);
+    assert.deepEqual(worklogs.map((wl) => wl.id), ['2']);
   });
 
   it('pages with startAt on Data Center / Server, and knows the user by username', async () => {
@@ -184,15 +236,28 @@ describe('Worklog History - filters and groups', () => {
     assert.deepEqual(ids(filterWorklogHistory([{ ...worklogs[0], comment: 'redirect' }], { query: 'redirect' })), []);
   });
 
-  it('filters by the worklog date in local time, both ends included, either end optional', () => {
-    assert.deepEqual(ids(filterWorklogHistory(worklogs, { from: '2026-11-30' })), ['2', '1']);
-    assert.deepEqual(ids(filterWorklogHistory(worklogs, { to: '2026-11-30' })), ['3', '2']);
-    assert.deepEqual(ids(filterWorklogHistory(worklogs, { from: '2026-11-03', to: '2026-11-03' })), ['3']);
-    assert.deepEqual(ids(filterWorklogHistory(worklogs, { from: '2026-12-02', to: '2026-11-01' })), [], 'a range ending before it starts');
-    assert.deepEqual(ids(filterWorklogHistory(worklogs, { from: 'nonsense' })), ['3', '2', '1'], 'an end that is not a date is not set');
+  it('has the search as its only filter: no worklog date filter', () => {
+    assert.deepEqual(ids(filterWorklogHistory(worklogs, {})), ['3', '2', '1']);
+    assert.deepEqual(ids(filterWorklogHistory(worklogs, { query: '   ' })), ['3', '2', '1']);
+    assert.deepEqual(ids(filterWorklogHistory(worklogs, { from: '2026-11-30', to: '2026-11-30' })), ['3', '2', '1'], 'date ends are ignored');
     assert.equal(hasHistoryFilters({}), false);
     assert.equal(hasHistoryFilters({ query: '  ' }), false);
-    assert.equal(hasHistoryFilters({ to: '2026-11-30' }), true);
+    assert.equal(hasHistoryFilters({ query: 'kan' }), true);
+    assert.equal(hasHistoryFilters({ to: '2026-11-30' }), false);
+  });
+
+  it('sorts by submission time, newest or oldest first, never by worklog date', () => {
+    assert.deepEqual(ids(sortWorklogHistory(worklogs, 'newest')), ['3', '2', '1']);
+    assert.deepEqual(ids(sortWorklogHistory(worklogs, 'oldest')), ['1', '2', '3'], 'the worklog dates would put 3 first');
+    const sameInstant = [{ id: '20', created: local(2026, 10, 30, 9) }, { id: '21', created: local(2026, 10, 30, 9) }];
+    assert.deepEqual(ids(sortWorklogHistory(sameInstant, 'newest')), ['21', '20']);
+    assert.deepEqual(ids(sortWorklogHistory(sameInstant, 'oldest')), ['20', '21']);
+    assert.deepEqual(ids(worklogs), ['3', '2', '1'], 'the list given is left as it was');
+    assert.equal(normalizeHistorySort('oldest'), 'oldest');
+    for (const value of [undefined, null, '', 'asc']) assert.equal(normalizeHistorySort(value), 'newest');
+    // Oldest first, the days and each day's rows are oldest first too.
+    assert.deepEqual(groupBySubmittedDay(sortWorklogHistory(worklogs, 'oldest')).map((day) => [day.dateKey, ids(day.worklogs)]),
+      [['2026-11-29', ['1']], ['2026-11-30', ['2', '3']]]);
   });
 
   it('keeps the worklogs submitted since an instant, and groups them by submission day with their totals', () => {
@@ -386,7 +451,13 @@ describe('Worklog History - panel', () => {
     assert.equal(link.getAttribute('target'), '_blank');
     assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
     assert.equal(text(link), 'KAN-12');
-    assert.equal(text(first.querySelector('.worklog-history-issue-summary')), 'Fix the login page');
+    const summaryLink = first.querySelector('.worklog-history-issue-summary');
+    assert.equal(text(summaryLink), 'Fix the login page');
+    assert.equal(summaryLink.localName, 'a', 'the summary opens the issue too');
+    assert.equal(summaryLink.getAttribute('href'), 'https://acme.atlassian.net/browse/KAN-12');
+    assert.equal(summaryLink.getAttribute('target'), '_blank');
+    assert.equal(summaryLink.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(summaryLink.getAttribute('tabindex'), '-1', 'one tab stop per row: the key');
     assert.equal(text(first.querySelector('.worklog-history-date')), 'Worklog date 03 Nov 2026, 09:00');
     assert.deepEqual(first.querySelectorAll('.worklog-history-flag').map(text), ['27 days earlier']);
     assert.equal(first.querySelector('.worklog-history-flag').className, 'worklog-history-flag');
@@ -429,21 +500,93 @@ describe('Worklog History - panel', () => {
     assert.deepEqual(panel.header(), { label: 'Last 7 days', count: 3, seconds: 10800 }, 'the header counts the period, whatever the filters');
   });
 
-  it('filters by worklog date, and Clear filters brings every worklog back', () => {
+  it('has Search, Submitted, and Sort as its filters, no worklog date filter, and Clear search brings every worklog back', () => {
     const { panel } = panelWith(ready());
-    const [from, to] = panel.element.querySelectorAll('.worklog-history-date-input');
-    type(from, '2026-11-30', 'change');
-    assert.deepEqual(rowIds(panel), ['10', '9']);
-    type(to, '2026-11-30', 'change');
-    assert.deepEqual(rowIds(panel), ['10']);
-    assert.equal(from.max, '2026-11-30');
-    assert.equal(to.min, '2026-11-30');
+    const toolbar = panel.element.querySelector('.worklog-history-toolbar');
+    assert.deepEqual(toolbar.querySelectorAll('.worklog-history-field-label').map(text), ['Submitted', 'Sort']);
+    assert.deepEqual(toolbar.querySelectorAll('input').map((input) => input.getAttribute('type')), ['search']);
+    assert.equal(panel.element.querySelectorAll('input[type="date"]').length, 0);
+    // Each row still shows its worklog date.
+    assert.equal(text(row(panel, '9').querySelector('.worklog-history-date')), 'Worklog date 01 Dec 2026, 10:00');
 
-    panel.element.querySelector('.worklog-history-clear').click();
+    type(search(panel), 'login');
+    const clear = panel.element.querySelector('.worklog-history-clear');
+    assert.equal(text(clear), 'Clear search');
+    clear.click();
     assert.deepEqual(rowIds(panel), ['11', '10', '9']);
-    assert.deepEqual([from.value, to.value, search(panel).value], ['', '', '']);
+    assert.equal(search(panel).value, '');
     assert.ok(panel.element.ownerDocument.activeElement === search(panel), 'on to the search');
-    assert.ok(panel.element.querySelector('.worklog-history-clear').classList.contains('hidden'));
+    assert.ok(clear.classList.contains('hidden'));
+  });
+
+  it('sorts Newest first by default, or Oldest first: the days and the rows in each, reporting the choice', () => {
+    const sorts = [];
+    const { panel } = panelWith(ready(), { onSortChange: (sort) => sorts.push(sort) });
+    const select = panel.element.querySelector('.worklog-history-sort');
+    assert.equal(select.value, 'newest');
+    assert.equal(panel.sort, 'newest');
+    assert.deepEqual(select.querySelectorAll('option').map((option) => [option.getAttribute('value'), text(option)]),
+      [['newest', 'Newest first'], ['oldest', 'Oldest first']]);
+    const headings = () => panel.element.querySelectorAll('.worklog-history-day-name').map(text);
+
+    type(select, 'oldest', 'change');
+    assert.deepEqual(rowIds(panel), ['9', '10', '11']);
+    assert.deepEqual(headings(), ['Submitted yesterday · 29 Nov 2026', 'Submitted today · 30 Nov 2026']);
+    assert.deepEqual(sorts, ['oldest']);
+    assert.equal(panel.sort, 'oldest');
+
+    // With the other filters, and kept as new states come in.
+    type(search(panel), 'kan');
+    assert.deepEqual(rowIds(panel), ['10', '11']);
+    panel.update({ state: ready(), baseUrl: 'https://acme.atlassian.net', now: NOW });
+    assert.deepEqual(rowIds(panel), ['10', '11']);
+    type(panel.element.querySelector('.worklog-history-period'), '45', 'change');
+    assert.deepEqual(rowIds(panel), ['8', '10', '11']);
+
+    type(select, 'newest', 'change');
+    assert.deepEqual(rowIds(panel), ['11', '10', '8']);
+    type(select, 'newest', 'change');
+    assert.deepEqual(sorts, ['oldest', 'newest'], 'the same order again changes nothing');
+  });
+
+  it('opens on the order it\'s given, and lists the oldest rows first with Show more', () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      id: String(1000 - i), issueKey: `KAN-${i}`, issueSummary: `Issue ${i}`,
+      created: local(2026, 10, 30, 14, 0, -i), started: local(2026, 10, 30, 9, 0), timeSpentSeconds: 60
+    }));
+    const { panel } = panelWith(ready(historySince(NOW, 7), many), { sort: 'oldest' });
+    assert.equal(panel.element.querySelector('.worklog-history-sort').value, 'oldest');
+    assert.equal(rowIds(panel).length, HISTORY_PAGE_SIZE);
+    assert.equal(rowIds(panel)[0], '961', 'the earliest submitted');
+    panel.element.querySelector('.worklog-history-more').click();
+    assert.equal(rowIds(panel).at(-1), '1000');
+  });
+
+  it('combines the period and the search', () => {
+    const { panel } = panelWith(ready());
+    type(panel.element.querySelector('.worklog-history-period'), '45', 'change');
+    type(search(panel), 'kan-12');
+    assert.deepEqual(rowIds(panel), ['11', '8']);
+    type(panel.element.querySelector('.worklog-history-period'), '7', 'change');
+    assert.deepEqual(rowIds(panel), ['11']);
+    assert.equal(text(panel.element.querySelector('.worklog-history-summary')), '1 of 3 worklogs · 1h 30m');
+    type(search(panel), 'release');
+    assert.deepEqual(rowIds(panel), ['10']);
+  });
+
+  it('totals each submission day in full, also when Show more hasn\'t listed all of its rows', () => {
+    // 25 worklogs submitted today and 10 yesterday, a minute each: 30 rows show at first.
+    const minute = (id, day, i) => ({
+      id: String(id), issueKey: `KAN-${id}`, issueSummary: 'Work', created: local(2026, 10, day, 12, 0, 59 - i),
+      started: local(2026, 10, day, 9, 0), timeSpentSeconds: 60
+    });
+    const worklogs = [...Array.from({ length: 25 }, (_, i) => minute(100 + i, 30, i)), ...Array.from({ length: 10 }, (_, i) => minute(200 + i, 29, i))];
+    const { panel } = panelWith(ready(historySince(NOW, 7), worklogs));
+    const days = () => panel.element.querySelectorAll('.worklog-history-day').map((day) =>
+      [text(day.querySelector('.worklog-history-day-total')), day.querySelectorAll('.worklog-history-item').length]);
+    assert.deepEqual(days(), [['0h 25m', 25], ['0h 10m', 5]]);
+    panel.element.querySelector('.worklog-history-more').click();
+    assert.deepEqual(days(), [['0h 25m', 25], ['0h 10m', 10]]);
   });
 
   it('changes the period from Submitted, reporting it, and shows what the loaded worklogs cover', () => {
@@ -616,6 +759,60 @@ describe('Worklog History - in My Work', () => {
   });
 });
 
+describe('Worklog History - the week\'s third view', () => {
+  let restoreDocument;
+  before(() => { restoreDocument = installFakeDocument(); });
+  after(() => restoreDocument());
+
+  /** A week with its views, as options.js renders it. */
+  function renderViews({ history, view = 'daily' } = {}) {
+    const container = h('div', {});
+    const calls = { views: [] };
+    const week = buildEmptyWeek(new Date(2026, 10, 30));
+    const options = {
+      selectedDateKey: '2026-11-30', baseUrl: 'https://acme.atlassian.net', onSelectDay() {}, dayExpanded: true, view,
+      onSelectView: (next) => calls.views.push(next), history
+    };
+    renderWeek(container, week, options);
+    return { container, calls, render: () => renderWeek(container, week, options) };
+  }
+  const tabs = (container) => container.querySelectorAll('.view-tab').map((tab) => [tab.textContent, tab.getAttribute('aria-selected'), tab.getAttribute('aria-controls')]);
+
+  it('is a third tab beside Daily and Weekly Summary, showing the panel', () => {
+    const panel = createWorklogHistoryPanel();
+    panel.update({ state: ready(), now: NOW });
+    const { container, calls } = renderViews({ history: panel });
+    assert.deepEqual(tabs(container), [
+      ['Daily', 'true', 'dailyView'], ['Weekly Summary', 'false', 'weeklySummaryView'], ['Worklog History', 'false', 'worklogHistoryView']
+    ]);
+    const view = container.querySelector('#worklogHistoryView');
+    assert.ok(view.childNodes[0] === panel.element);
+    assert.ok(view.classList.contains('hidden'));
+
+    container.querySelector('#viewTab-history').click();
+    assert.deepEqual(calls.views, ['history']);
+    assert.equal(view.classList.contains('hidden'), false);
+    assert.ok(container.querySelector('#dailyView').classList.contains('hidden'));
+  });
+
+  it('stays selected, with the same panel, when the week is drawn again', () => {
+    const panel = createWorklogHistoryPanel();
+    const { container, render } = renderViews({ history: panel, view: 'history' });
+    const search = panel.element.querySelector('.worklog-history-search');
+    search.value = 'login';
+    render();
+    assert.equal(container.querySelector('#viewTab-history').getAttribute('aria-selected'), 'true');
+    assert.ok(container.querySelector('#worklogHistoryView').childNodes[0] === panel.element);
+    assert.equal(search.value, 'login');
+  });
+
+  it('has no tab without the panel (no Jira site), as before', () => {
+    const { container } = renderViews();
+    assert.deepEqual(tabs(container).map(([name]) => name), ['Daily', 'Weekly Summary']);
+    assert.equal(container.querySelector('#worklogHistoryView'), null);
+  });
+});
+
 describe('Worklog History - page wiring', () => {
   const js = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
   const functionSource = (name) => {
@@ -624,18 +821,17 @@ describe('Worklog History - page wiring', () => {
     return js.slice(start, js.indexOf('\n}\n', start));
   };
 
-  it('starts collapsed, remembered in this browser like the other groups', () => {
-    assert.match(js, /history: localStorage\.getItem\('jts-working-issues-history-expanded'\) === 'true'/);
-    assert.match(functionSource('workingIssuesOptions'), /history: worklogHistoryOptions\(\),/);
+  it('is the week\'s third view, not a My Work group', () => {
+    const renderDays = functionSource('renderDays');
+    assert.match(renderDays, /history: worklogHistoryOptions\(\),/);
+    assert.match(renderDays, /onSelectView: \(view\) => \{\s*selectedView = view;[\s\S]*?if \(view === 'history'\) loadWorklogHistory\(\);/);
+    assert.doesNotMatch(functionSource('workingIssuesOptions'), /history|loadWorklogHistory/);
   });
 
-  it('asks Jira only while it shows: My Work and the group expanded', () => {
+  it('asks Jira only while its tab is selected', () => {
     const load = functionSource('loadWorklogHistory');
-    assert.match(load, /if \(force\) worklogHistory\.invalidate\(\);\s*if \(!isWorkingIssuesExpanded \|\| !workingIssuesGroupsExpanded\.history\) return;/);
+    assert.match(load, /if \(force\) worklogHistory\.invalidate\(\);\s*if \(selectedView !== 'history'\) return;/);
     assert.match(load, /worklogHistory\.load\(currentClient, historySince\(new Date\(\), worklogHistoryPanel\.days\)\)/);
-    const options = functionSource('workingIssuesOptions');
-    assert.match(options, /if \(expanded\) loadWorklogHistory\(\);/);
-    assert.match(options, /if \(group === 'history' && expanded\) loadWorklogHistory\(\);/);
   });
 
   it('loads again on Sync, and after a worklog is logged, edited, deleted, or submitted', () => {
@@ -645,11 +841,18 @@ describe('Worklog History - page wiring', () => {
     }
   });
 
-  it('forgets the history without a Jira site, as Issues does', () => {
-    assert.equal(js.split('workingIssues.clear();\n').length, js.split(/workingIssues\.clear\(\);\n\s*worklogHistory\.clear\(\);/).length);
+  it('keeps focus in the panel (its search, say) when the week is drawn again', () => {
+    const renderDays = functionSource('renderDays');
+    assert.match(renderDays, /const historyFocus = currentClient && worklogHistoryPanel\.element\.contains\(document\.activeElement\) \? document\.activeElement : null;/);
+    assert.match(renderDays, /if \(historyFocus\?\.isConnected && document\.activeElement !== historyFocus\) historyFocus\.focus\(\);/);
   });
 
-  it('saves every group\'s place when only some are shown', () => {
-    assert.match(functionSource('moveWorkingIssuesGroups'), /order = normalizeWorkingIssuesGroupOrder\(\[\.\.\.order, \.\.\.workingIssuesGroupOrder\(\)\]\);/);
+  it('remembers the sort order in this browser, but never the period', () => {
+    assert.match(js, /sort: localStorage\.getItem\('jts-worklog-history-sort'\) \?\? undefined,\s*onSortChange: \(sort\) => localStorage\.setItem\('jts-worklog-history-sort', sort\),/);
+    assert.doesNotMatch(js, /jts-worklog-history-(period|days)/);
+  });
+
+  it('forgets the history without a Jira site, as Issues does', () => {
+    assert.equal(js.split('workingIssues.clear();\n').length, js.split(/workingIssues\.clear\(\);\n\s*worklogHistory\.clear\(\);/).length);
   });
 });

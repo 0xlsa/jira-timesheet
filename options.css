@@ -3631,8 +3631,9 @@ body {
   white-space: nowrap;
 }
 
-/* The filters, above the list: the search, the period, and the worklog dates on one line that wraps
-   on a narrow window, the search taking the room left. Smaller than the Settings form's fields. */
+/* The filters, above the list: the search, the period, and the order on one line, the search
+   taking the room left; on a narrow window, the search above the other two. Smaller than the
+   Settings form's fields. */
 .worklog-history-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -3670,8 +3671,7 @@ body {
   transition: border-color var(--transition), box-shadow var(--transition);
 }
 
-.worklog-history select,
-.worklog-history input[type="date"] {
+.worklog-history select {
   width: auto;
   padding: 5px 8px;
   font-size: 12px;
@@ -3690,8 +3690,9 @@ body {
   font-weight: 600;
 }
 
-.worklog-history-range-separator {
-  color: var(--text-muted);
+/* As the week's third view: the filters start at the top of the view */
+.worklog-history-view .worklog-history-toolbar {
+  padding-top: 0;
 }
 
 /* What's listed: "12 worklogs · 31h 15m", or "3 of 12 worklogs · 5h 30m" while filtered, then
@@ -3822,6 +3823,11 @@ body {
 
 .worklog-history-issue-summary {
   color: var(--text-main);
+  text-decoration: none;
+}
+
+.worklog-history-issue-summary:hover {
+  text-decoration: underline;
 }
 
 .worklog-history-meta {
@@ -3869,16 +3875,19 @@ body {
   margin-bottom: 8px;
 }
 
-/* Narrow: the search, the period, and the dates each on a line of their own, the fields sharing
-   what's left beside their labels */
+/* Narrow: the search on a line of its own, then the period and the order side by side, sharing
+   the line, each select taking what's left beside its label */
 @media (max-width: 600px) {
-  .worklog-history-search-field,
-  .worklog-history-field {
+  .worklog-history-search-field {
     flex-basis: 100%;
   }
 
-  .worklog-history-field select,
-  .worklog-history-field input[type="date"] {
+  .worklog-history-field {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .worklog-history-field select {
     flex: 1 1 0;
     width: 0;
     min-width: 0;

@@ -62,12 +62,12 @@
             "highlight": false
           },
           {
-            "text": "Worklog History in My Work, below Issues and Worklog Queue: the worklogs you submitted to Jira in the last 7 days, newest first, grouped by the day you submitted them. It lists every worklog of yours, whether it was logged in Jira, in Timesheet for Jira, or in another tool, so you can spot a mistake, such as too many hours on an issue or work logged against the wrong date.",
+            "text": "Worklog History, a third view beside Daily and Weekly Summary: the worklogs you submitted to Jira in the last 7 days, newest first, grouped by the day you submitted them, with each day's total. It lists every worklog of yours, whether it was logged in Jira, in Timesheet for Jira, or in another tool, so you can spot a mistake, such as too many hours on an issue or work logged against the wrong date.",
             "highlight": false,
             "subitems": [
-              "Each row shows when you submitted the worklog, its issue (a link to Jira), its worklog date (the day the work was logged against), its duration, and its comment. When the worklog date isn't the day you submitted it, the row says how far apart they are (\"27 days earlier\"), in amber for a later date. A worklog changed since it was submitted is marked Edited.",
-              "Choose a longer period with Submitted: the last 7, 14, 30, 45, or 90 days. Search by issue key or summary, and narrow the list to a range of worklog dates; Clear filters shows every worklog again. The header names the period and counts its worklogs, with their total time on the right.",
-              "It expands and collapses on its own, starts collapsed, and moves like the other groups. It asks Jira for your worklogs only while it's expanded, and again on Sync or after you log, edit, delete, or submit a worklog here. It's for reviewing your worklogs: change them from the week, as before."
+              "Each row shows when you submitted the worklog, its issue (the key and summary open it in Jira), its worklog date (the day the work was logged against), its duration, and its comment. When the worklog date isn't the day you submitted it, the row says how far apart they are (\"27 days earlier\"), in amber for a later date. A worklog changed since it was submitted is marked Edited.",
+              "Choose a longer period with Submitted: the last 7, 14, 30, 45, or 90 days. Search by issue key or summary; Clear search shows every worklog again. Sort lists them Newest first (the default) or Oldest first, by when you submitted them: the days and the worklogs in each day; your choice is remembered in this browser. The period, the search, and the order work together, and the line above the list counts the worklogs shown and their total time.",
+              "It asks Jira for your worklogs only once you open it, and again on Sync or after you log, edit, delete, or submit a worklog here. It stays open, with your search and filters, as you move between weeks. It's for reviewing your worklogs: change them from the week, as before."
             ]
           }
         ]

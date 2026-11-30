@@ -1,15 +1,15 @@
 /**
- * Worklog History, a group of My Work: the worklogs the user submitted to Jira in a recent period
- * (the last 7 days unless another is chosen in Submitted), newest submission first, grouped by the day they were
- * submitted. Each row shows when it was submitted, its issue (a link to Jira), its worklog date (the
- * day the work was logged against, with how far that is from the submission day when they differ),
- * its duration, and its comment. For reviewing what was logged, not changing it: no row has actions.
+ * Worklog History, the week's third view: the worklogs the user submitted to Jira in a recent
+ * period (the last 7 days unless another is chosen in Submitted), grouped by the day they were
+ * submitted, newest first unless Sort says otherwise. Each row shows when it was submitted, its
+ * issue (a link to Jira), its worklog date (the day the work was logged against, with how far that
+ * is from the submission day when they differ), its duration, and its comment. For reviewing what
+ * was logged, not changing it: no row has actions.
  *
- * The panel is one element, kept for the page: My Work is drawn again often (the timer, the
- * Worklog Queue), and puts this same element back in its group each time, so what's typed in the
- * search keeps its place. Its own controls (search, period, worklog dates, Show more) redraw only
- * the list; a change of period is also reported, for the group's header and to load what's missing.
- * Its controls have focus keys, so My Work gives focus back to the one that had it.
+ * The panel is one element, kept for the page: the week's views are drawn again often, and put
+ * this same element back each time, so what's typed in the search keeps its place. Its own controls
+ * (search, period, sort, Show more) redraw only the list; a change of period or order is also
+ * reported, to load what's missing and to remember the order. Its controls have focus keys.
  */
 
 import { h, svg, fragment } from './dom.js';
@@ -17,8 +17,8 @@ import { issueBrowseUrl } from './weekView.js';
 import { formatClockTime, formatDuration, formatShortDate, getLocalDateKey, parseWorklogComment } from '../worklog/worklogUtils.js';
 import { DEFAULT_HISTORY_DAYS, HISTORY_PERIODS, historyPeriodLabel, historySince, normalizeHistoryDays } from '../jira/worklogHistory.js';
 import {
-  filterWorklogHistory, groupBySubmittedDay, hasHistoryFilters, isEditedWorklog, normalizeHistoryFilters, submittedSince,
-  totalSeconds, worklogDayOffset
+  DEFAULT_HISTORY_SORT, filterWorklogHistory, groupBySubmittedDay, hasHistoryFilters, isEditedWorklog, normalizeHistoryFilters,
+  normalizeHistorySort, sortWorklogHistory, submittedSince, totalSeconds, worklogDayOffset
 } from '../worklog/worklogHistory.js';
 
 // How many rows show at first, and how many more each Show more adds.
@@ -93,7 +93,12 @@ function renderHistoryRow(wl, { baseUrl, timeFormat }) {
           href: issueBrowseUrl(baseUrl, issueKey), target: '_blank', rel: 'noopener noreferrer', class: 'issue-key-badge',
           title: `Open ${issueKey} in Jira`, 'data-focus-key': `history-issue:${wl.id}`
         }, issueKey),
-        h('span', { class: 'worklog-history-issue-summary', title: wl.issueSummary || undefined }, wl.issueSummary)),
+        // The summary opens the issue too. The key is the row's link for the keyboard, so the
+        // summary isn't a second stop in the tab order.
+        h('a', {
+          href: issueBrowseUrl(baseUrl, issueKey), target: '_blank', rel: 'noopener noreferrer', class: 'worklog-history-issue-summary',
+          tabindex: '-1', title: wl.issueSummary ? `${wl.issueSummary} (open ${issueKey} in Jira)` : undefined
+        }, wl.issueSummary)),
       h('div', { class: 'worklog-history-meta' },
         h('span', { class: 'worklog-history-date', title: `Worklog date: ${dateTime(started, timeFormat)}` },
           h('span', { class: 'worklog-history-label' }, 'Worklog date'), ' ',
@@ -112,6 +117,8 @@ function renderHistoryRow(wl, { baseUrl, timeFormat }) {
  * Creates the Worklog History panel.
  * @param {object} [options]
  * @param {(days: number) => void} [options.onPeriodChange] - Called with the period chosen, in days
+ * @param {(sort: 'newest' | 'oldest') => void} [options.onSortChange] - Called with the order chosen in Sort
+ * @param {'newest' | 'oldest'} [options.sort='newest'] - The order shown at first, by submission time
  * @param {() => void} [options.onRetry] - Called from Retry, after a load failed
  * @param {number} [options.days=DEFAULT_HISTORY_DAYS] - The period shown at first
  * @returns {{
@@ -121,8 +128,9 @@ function renderHistoryRow(wl, { baseUrl, timeFormat }) {
  *   header: () => { label: string, count: number | null, seconds: number | null }
  * }}
  */
-export function createWorklogHistoryPanel({ onPeriodChange, onRetry, days = DEFAULT_HISTORY_DAYS } = {}) {
+export function createWorklogHistoryPanel({ onPeriodChange, onSortChange, onRetry, days = DEFAULT_HISTORY_DAYS, sort = DEFAULT_HISTORY_SORT } = {}) {
   let period = normalizeHistoryDays(days);
+  let order = normalizeHistorySort(sort);
   let filters = normalizeHistoryFilters();
   let limit = HISTORY_PAGE_SIZE;
   // What update() was last given, and what the list was last drawn from.
@@ -136,10 +144,13 @@ export function createWorklogHistoryPanel({ onPeriodChange, onRetry, days = DEFA
   const periodSelect = h('select', { class: 'worklog-history-period', 'aria-label': 'Submitted in', 'data-focus-key': 'history-period' },
     HISTORY_PERIODS.map((value) => h('option', { value: String(value), selected: value === period }, historyPeriodLabel(value))));
   periodSelect.value = String(period);
-  const fromInput = h('input', { type: 'date', class: 'worklog-history-date-input', 'aria-label': 'Worklog date from', 'data-focus-key': 'history-from' });
-  const toInput = h('input', { type: 'date', class: 'worklog-history-date-input', 'aria-label': 'Worklog date to', 'data-focus-key': 'history-to' });
+  // The order, by when the worklogs were submitted: the days, and the rows in each day.
+  const sortSelect = h('select', { class: 'worklog-history-sort', 'aria-label': 'Sort by submission time', 'data-focus-key': 'history-sort' },
+    h('option', { value: 'newest', selected: order === 'newest' }, 'Newest first'),
+    h('option', { value: 'oldest', selected: order === 'oldest' }, 'Oldest first'));
+  sortSelect.value = order;
   // Beside what's listed, while a filter is set.
-  const clearButton = h('button', { type: 'button', class: 'worklog-history-clear hidden', 'data-focus-key': 'history-clear' }, 'Clear filters');
+  const clearButton = h('button', { type: 'button', class: 'worklog-history-clear hidden', 'data-focus-key': 'history-clear' }, 'Clear search');
   // What's listed, said to assistive technology as it changes.
   const summary = h('p', { class: 'worklog-history-summary hidden', role: 'status' });
   const results = h('div', { class: 'worklog-history-results' });
@@ -152,9 +163,8 @@ export function createWorklogHistoryPanel({ onPeriodChange, onRetry, days = DEFA
         search),
       h('label', { class: 'worklog-history-field' },
         h('span', { class: 'worklog-history-field-label' }, 'Submitted'), periodSelect),
-      h('div', { class: 'worklog-history-field', role: 'group', 'aria-label': 'Worklog date' },
-        h('span', { class: 'worklog-history-field-label', 'aria-hidden': 'true' }, 'Worklog date'),
-        fromInput, h('span', { class: 'worklog-history-range-separator', 'aria-hidden': 'true' }, '–'), toInput)),
+      h('label', { class: 'worklog-history-field' },
+        h('span', { class: 'worklog-history-field-label' }, 'Sort'), sortSelect)),
     h('div', { class: 'worklog-history-status-row' }, summary, clearButton),
     results);
 
@@ -171,13 +181,11 @@ export function createWorklogHistoryPanel({ onPeriodChange, onRetry, days = DEFA
   function draw() {
     const state = input.state;
     const worklogs = inPeriod();
-    const matching = worklogs ? filterWorklogHistory(worklogs, filters) : [];
+    const matching = worklogs ? sortWorklogHistory(filterWorklogHistory(worklogs, filters), order) : [];
     const filtered = hasHistoryFilters(filters);
     clearButton.classList.toggle('hidden', !filtered);
     // The submitted times' column fits "12:05 PM" in the 12-hour format, "12:05" otherwise.
     element.classList.toggle('is-12h', input.timeFormat === '12h');
-    fromInput.max = toInput.value || '';
-    toInput.min = fromInput.value || '';
 
     summary.classList.toggle('hidden', !worklogs);
     summary.textContent = !worklogs ? ''
@@ -196,12 +204,20 @@ export function createWorklogHistoryPanel({ onPeriodChange, onRetry, days = DEFA
     let more = null;
     if (worklogs && matching.length) {
       const context = { baseUrl: input.baseUrl, timeFormat: input.timeFormat };
+      // Each day's total is all of its matching worklogs', also while Show more hasn't listed them
+      // all yet; only the rows stop at the limit.
+      let left = limit;
+      const days = groupBySubmittedDay(matching).map((day) => {
+        const shown = day.worklogs.slice(0, Math.max(0, left));
+        left -= shown.length;
+        return { ...day, shown };
+      }).filter((day) => day.shown.length > 0);
       list = h('div', { class: 'worklog-history-days' },
-        groupBySubmittedDay(matching.slice(0, limit)).map((day) => h('section', { class: 'worklog-history-day', 'aria-label': submittedDayLabel(day.date, input.now) },
+        days.map((day) => h('section', { class: 'worklog-history-day', 'aria-label': submittedDayLabel(day.date, input.now) },
           h('h5', { class: 'worklog-history-day-heading' },
             h('span', { class: 'worklog-history-day-name' }, submittedDayLabel(day.date, input.now)),
             h('span', { class: 'worklog-history-day-total', title: `Total time submitted that day: ${formatTotal(day.seconds)}` }, formatTotal(day.seconds))),
-          h('ul', { class: 'worklog-history-list' }, day.worklogs.map((wl) => renderHistoryRow(wl, context))))));
+          h('ul', { class: 'worklog-history-list' }, day.shown.map((wl) => renderHistoryRow(wl, context))))));
       const remaining = matching.length - limit;
       if (remaining > 0) {
         more = h('button', { type: 'button', class: 'btn btn-secondary btn-sm worklog-history-more', 'data-focus-key': 'history-more' },
@@ -235,15 +251,20 @@ export function createWorklogHistoryPanel({ onPeriodChange, onRetry, days = DEFA
   }
 
   search.addEventListener('input', () => setFilters({ query: search.value }));
-  fromInput.addEventListener('change', () => setFilters({ from: fromInput.value }));
-  toInput.addEventListener('change', () => setFilters({ to: toInput.value }));
   clearButton.addEventListener('click', () => {
     search.value = '';
-    fromInput.value = '';
-    toInput.value = '';
-    // The button goes with the filters: on to the search.
+    // The button goes with the search text: on to the search.
     search.focus();
-    setFilters({ query: '', from: '', to: '' });
+    setFilters({ query: '' });
+  });
+  sortSelect.addEventListener('change', () => {
+    const next = normalizeHistorySort(sortSelect.value);
+    if (next === order) return;
+    order = next;
+    // From the first rows, in the new order.
+    limit = HISTORY_PAGE_SIZE;
+    draw();
+    onSortChange?.(order);
   });
   periodSelect.addEventListener('change', () => {
     const next = normalizeHistoryDays(periodSelect.value);
@@ -262,6 +283,11 @@ export function createWorklogHistoryPanel({ onPeriodChange, onRetry, days = DEFA
     /** The period shown, in days. */
     get days() {
       return period;
+    },
+
+    /** The order shown, by submission time. */
+    get sort() {
+      return order;
     },
 
     /**
