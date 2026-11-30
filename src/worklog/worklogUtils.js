@@ -194,6 +194,18 @@ export function formatWeekRange(start, end) {
 }
 
 /**
+ * Formats a date in local time as "DD Mon YYYY", e.g. "28 Oct 2026", with the month names used
+ * everywhere else ("Sep", never "Sept").
+ *
+ * @param {Date} date
+ * @returns {string} Empty for an invalid date
+ */
+export function formatShortDate(date) {
+  if (!(date instanceof Date) || isNaN(date.getTime())) return '';
+  return `${String(date.getDate()).padStart(2, '0')} ${MONTH_NAMES[date.getMonth()]} ${date.getFullYear()}`;
+}
+
+/**
  * Formats a worklog's date in local time as "DD Mon YYYY · Weekday", e.g. "28 Oct 2026 · Wednesday".
  *
  * @param {Date} date

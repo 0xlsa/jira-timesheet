@@ -5,6 +5,7 @@ import { formatJiraDateTime, plainTextToAdf } from '../worklog/worklogEdit.js';
 import { ISSUE_SUGGESTION_LIMIT, parseIssueKeyQuery, buildIssueKeySuggestionJql, rankIssueKeyMatches } from './issueKeySearch.js';
 import { buildActiveIssuesJql, isInProgress, hasWorklogBetween } from './activeIssues.js';
 import { parseUserPickerFields } from './assignmentFields.js';
+import { buildWorklogHistoryJql } from './worklogHistory.js';
 import {
   parseSingleSelectFields, parseNamedValues, parseFieldSuggestions, CUSTOM_VIEW_RESULT_LIMIT,
   parseEpicSupport, epicLinkFieldId, searchEpicsJql, toEpicValues, EPIC_SUGGESTION_LIMIT
@@ -1551,5 +1552,80 @@ export class JiraClient {
       startDateKey: startKey,
       endDateKey: endKey
     };
+  }
+
+  /**
+   * Retrieves the worklogs the authenticated user submitted since an instant (each worklog's
+   * `created` time), whatever day their work was logged against, however they were submitted: in
+   * Jira, through this extension, or through another tool. Jira is the only source.
+   *
+   * One paginated search (buildWorklogHistoryJql(), a day before `since` for Jira's time zone)
+   * finds the issues that can hold one; their worklogs are read as getWorklogsForDateRange() reads
+   * them (the search embeds up to 20, an issue with more has its full list fetched). Only the
+   * user's own worklogs created at or after `since` are kept, each once. Issues the user can't
+   * browse aren't found, as Jira's permissions decide.
+   *
+   * @param {Date | string | number} since - The period's start (historySince())
+   * @param {object} [options]
+   * @param {AbortSignal} [options.signal] - Cancels the requests; the promise then rejects with an AbortError
+   * @returns {Promise<Array<{ id: string, issueId: string, issueKey: string, issueSummary: string,
+   *   issueStatus: object | null, started: string, created: string, updated: string,
+   *   timeSpentSeconds: number, timeSpent: string, comment: unknown, author: object | undefined }>>}
+   *   Newest submission first. Rejects with a user-facing Error (with `status` for HTTP errors)
+   *   when Jira can't be searched
+   */
+  async getSubmittedWorklogs(since, { signal } = {}) {
+    const sinceTime = new Date(since).getTime();
+    if (isNaN(sinceTime)) throw new Error('A valid start of the period is required.');
+    const searchFrom = new Date(sinceTime);
+    searchFrom.setDate(searchFrom.getDate() - 1);
+
+    try {
+      const [currentUser, issues] = await Promise.all([
+        this.getCurrentUser(),
+        this.#searchAllIssues(buildWorklogHistoryJql(getLocalDateKey(searchFrom)), ['summary', 'status', 'worklog'], signal)
+      ]);
+
+      // A page boundary can move while paging, so an issue may come back twice: read it once.
+      const seenIssues = new Set();
+      const seenWorklogs = new Set();
+      const worklogs = [];
+      for (const issue of issues) {
+        const issueKey = String(issue.key ?? '');
+        const issueId = String(issue.id ?? '');
+        if (!issueKey || seenIssues.has(issueId || issueKey)) continue;
+        seenIssues.add(issueId || issueKey);
+        const issueSummary = issue.fields?.summary || '';
+        const issueStatus = toIssueStatus(issue.fields?.status);
+
+        for (const wl of await this.#issueWorklogs(issue, signal)) {
+          const id = wl?.id ? String(wl.id) : '';
+          if (!id || seenWorklogs.has(id) || !isWorklogByUser(wl, currentUser)) continue;
+          const created = Date.parse(wl.created);
+          if (isNaN(created) || created < sinceTime || !wl.started) continue;
+          seenWorklogs.add(id);
+          worklogs.push({
+            id,
+            issueId,
+            issueKey,
+            issueSummary,
+            issueStatus,
+            started: wl.started,
+            created: wl.created,
+            updated: wl.updated || wl.created,
+            timeSpentSeconds: Number(wl.timeSpentSeconds) || 0,
+            timeSpent: wl.timeSpent || '',
+            comment: wl.comment,
+            author: wl.author
+          });
+        }
+      }
+
+      // Newest submission first; worklogs submitted in the same millisecond, newest ID first.
+      return worklogs.sort((a, b) => Date.parse(b.created) - Date.parse(a.created) ||
+        (Number(b.id) || 0) - (Number(a.id) || 0));
+    } catch (err) {
+      throw this.#toUserFacingError(err);
+    }
   }
 }

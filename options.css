@@ -3604,6 +3604,287 @@ body {
   flex-shrink: 0;
 }
 
+/* Worklog History (src/ui/worklogHistory.js), My Work's third group: its icon in a purple accent,
+   and its header like the Worklog Queue's: its title, then the period in blue and its count, on one
+   line, the period's total time at the far right. */
+.working-issues-group-icon.is-history {
+  color: var(--palette-purple);
+}
+
+.working-issues-group.is-history .working-issues-group-header {
+  flex-wrap: nowrap;
+}
+
+.working-issues-group.is-history .working-issues-group-heading {
+  flex: 1 1 0;
+}
+
+.working-issues-group.is-history .working-issues-group-toggle {
+  min-width: 0;
+}
+
+.working-issues-group.is-history .working-issues-group-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The filters, above the list: the search, the period, and the worklog dates on one line that wraps
+   on a narrow window, the search taking the room left. Smaller than the Settings form's fields. */
+.worklog-history-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 0 8px;
+}
+
+.worklog-history-search-field {
+  position: relative;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.worklog-history-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 9px;
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.worklog-history input.worklog-history-search {
+  width: 100%;
+  padding: 5px 8px 5px 29px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 12px;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.worklog-history select,
+.worklog-history input[type="date"] {
+  width: auto;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.worklog-history-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-subtle);
+  white-space: nowrap;
+}
+
+.worklog-history-field-label {
+  font-weight: 600;
+}
+
+.worklog-history-range-separator {
+  color: var(--text-muted);
+}
+
+/* What's listed: "12 worklogs · 31h 15m", or "3 of 12 worklogs · 5h 30m" while filtered, then
+   Clear filters, a small text button. */
+.worklog-history-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0 0 6px;
+}
+
+.worklog-history-summary {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.worklog-history-clear {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.worklog-history-clear:hover {
+  text-decoration: underline;
+}
+
+.worklog-history-clear:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+/* One block per submission day: its heading (the day, and the time submitted that day), then its
+   rows, each below a faint line. */
+.worklog-history-day-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 8px 0 4px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-subtle);
+}
+
+.worklog-history-day-name {
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.worklog-history-day-total {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.worklog-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* A row: submitted time | issue key and summary, worklog date, comment | duration. The time's
+   column fits "12:05" (or "12:05 PM" in the 12-hour format), the same in every row. */
+.worklog-history-item {
+  display: grid;
+  grid-template-columns: 3.25em minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+
+.worklog-history.is-12h .worklog-history-item {
+  grid-template-columns: 4.75em minmax(0, 1fr) auto;
+}
+
+.worklog-history-submitted,
+.worklog-history-duration {
+  padding-top: 3px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.worklog-history-submitted {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.worklog-history-duration {
+  font-weight: 700;
+  color: var(--duration-highlight);
+}
+
+.worklog-history-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.worklog-history-issue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.worklog-history-issue-summary,
+.worklog-history-comment {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worklog-history-issue-summary {
+  color: var(--text-main);
+}
+
+.worklog-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.worklog-history-label {
+  font-weight: 600;
+}
+
+/* How far the worklog date is from the day it was submitted, and Edited: small pills. A worklog
+   date after its submission day, rarely meant, is amber. */
+.worklog-history-flag {
+  padding: 0 7px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.worklog-history-flag.is-warning {
+  color: var(--warning);
+  background-color: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+
+.worklog-history-comment {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.worklog-history-more {
+  margin: 8px 0 6px;
+}
+
+.worklog-history-results > .working-issues-message,
+.worklog-history-results > .working-issues-view-updating {
+  margin-bottom: 8px;
+}
+
+/* Narrow: the search, the period, and the dates each on a line of their own, the fields sharing
+   what's left beside their labels */
+@media (max-width: 600px) {
+  .worklog-history-search-field,
+  .worklog-history-field {
+    flex-basis: 100%;
+  }
+
+  .worklog-history-field select,
+  .worklog-history-field input[type="date"] {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+  }
+}
+
 /* Narrow: issue key, summary, and log work button on the first line, status on the second */
 @media (max-width: 600px) {
   .working-issue {

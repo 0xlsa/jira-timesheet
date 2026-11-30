@@ -34,7 +34,7 @@ import {
 } from './src/worklog/weeklyWorklogService.js';
 import {
   createSettingsStore, normalizeSettings, isConfigured, assignmentFieldsForSite, customViewsForSite, customViewOrderForSite,
-  workingIssuesGroupOrderForSite, worklogGroupsForSite, WORKING_ISSUES_GROUP_IDS
+  workingIssuesGroupOrderForSite, worklogGroupsForSite, normalizeWorkingIssuesGroupOrder, WORKING_ISSUES_GROUP_IDS
 } from './src/settings/settingsStore.js';
 import { createSettingsDraft, switchDraftEdition } from './src/settings/settingsDraft.js';
 import { createPlatform, ext, isExtensionContext } from './src/compat/browser-api.js';
@@ -52,6 +52,9 @@ import { DISCARD_PENDING_WORDING, formatPendingDuration, siteBaseUrl } from './s
 import { createTokenVisibilityToggle } from './src/ui/tokenVisibility.js';
 import { toNewWorklogForm } from './src/worklog/worklogEdit.js';
 import { createWorkingIssuesLoader } from './src/worklog/workingIssuesLoader.js';
+import { createWorklogHistoryLoader } from './src/worklog/worklogHistoryLoader.js';
+import { historySince } from './src/jira/worklogHistory.js';
+import { createWorklogHistoryPanel } from './src/ui/worklogHistory.js';
 import { createTimeTrackingStore, createTimeTrackingLock, siteId, isSameIssue, submissionStatus, RELEASED_CLASSIFICATION } from './src/timer/timeTrackingStore.js';
 import {
   createPendingSelection, classifyPendingWorklogs, entriesIn, isClassification, resolveClassification, rowActions, settleBulkSelection
@@ -311,10 +314,12 @@ let currentBaseUrl = '';
 let workingIssuesState = null;
 let isWorkingIssuesExpanded = localStorage.getItem('jts-working-issues-expanded') === 'true';
 // Its Issues and Pending Worklogs groups, each expanded until the user collapses it, then as
-// they last left it, independently of each other.
+// they last left it, independently of each other. Worklog History is collapsed until the user
+// expands it, as it asks Jira for its worklogs only while it shows.
 const workingIssuesGroupsExpanded = {
   active: localStorage.getItem('jts-working-issues-active-expanded') !== 'false',
-  pending: localStorage.getItem('jts-working-issues-pending-expanded') !== 'false'
+  pending: localStorage.getItem('jts-working-issues-pending-expanded') !== 'false',
+  history: localStorage.getItem('jts-working-issues-history-expanded') === 'true'
 };
 // The Worklog Queue's selected tab (Pending, On Hold, or a custom group; remembered in this browser),
 // selection mode, and the selected worklogs, which always belong to the selected tab (see
@@ -1037,17 +1042,21 @@ function workingIssuesOptions() {
       localStorage.setItem('jts-working-issues-expanded', String(expanded));
       // The selected custom view is searched once it shows.
       if (expanded && workingIssuesGroupsExpanded.active) setWorkingIssuesState(workingIssuesState);
+      // So is Worklog History.
+      if (expanded) loadWorklogHistory();
     },
     onRetry: () => refreshActiveIssues(),
     // Like the worklog cards' + buttons: once the week has loaded.
     onLogWork: currentAggregatedData?.sourceWorklogs ? startLogWorkOnIssue : undefined,
     timer: timerOptions(),
     pending: pendingOptions(),
+    history: worklogHistoryOptions(),
     groupsExpanded: workingIssuesGroupsExpanded,
     onGroupToggle: (group, expanded) => {
       workingIssuesGroupsExpanded[group] = expanded;
       localStorage.setItem(`jts-working-issues-${group}-expanded`, String(expanded));
       if (group === 'active' && expanded) setWorkingIssuesState(workingIssuesState);
+      if (group === 'history' && expanded) loadWorklogHistory();
     },
     // Their order, per Jira site (apart from whether each is expanded); movable once a site is connected.
     groupOrder: workingIssuesGroupOrder(),
@@ -1074,6 +1083,9 @@ function workingIssuesGroupOrder() {
  * @param {string[]} order - Every group ID, in their new order
  */
 function moveWorkingIssuesGroups(client, order) {
+  // A group that isn't shown (the Worklog Queue, until the timer's state is known) keeps its place
+  // among the others, after those that moved.
+  order = normalizeWorkingIssuesGroupOrder([...order, ...workingIssuesGroupOrder()]);
   const site = siteId(client.deploymentType, client.baseUrl);
   savedSettings = { ...savedSettings, workingIssuesGroupOrderBySite: { ...savedSettings?.workingIssuesGroupOrderBySite, [site]: order } };
   settingsStore.saveWorkingIssuesGroupOrder(site, order).catch(async (err) => {
@@ -1427,6 +1439,7 @@ async function sendPendingWorklog(id, { changes, expected } = {}) {
     showWeek(replaceWorklogInWeek(currentAggregatedData, result.worklog), currentBaseUrl);
   }
   refreshActiveIssues();
+  loadWorklogHistory({ force: true });
   showToast(result.status === 'already-in-jira' ? `${entry.issueKey} was already in Jira` : `Submitted ${entry.issueKey}`, {
     success: true,
     subtitle: result.message || formatWorklogDate(startedOn),
@@ -1634,6 +1647,52 @@ function refreshActiveIssues({ keepShown = false } = {}) {
     includeRecentlyLogged: savedSettings?.showRecentlyLoggedIssues === true,
     keepShown
   });
+}
+
+// ============================================================================
+// Worklog History of My Work
+// ============================================================================
+
+// The worklogs the user submitted to Jira recently (src/ui/worklogHistory.js), from Jira alone:
+// loaded once My Work and the group are both expanded, for the period chosen in Submitted (the last
+// 7 days when the page opens; never remembered), and again on Sync, Retry, or after a worklog is logged, edited,
+// deleted, or submitted here. Each answer draws My Work again.
+const worklogHistory = createWorklogHistoryLoader(() => {
+  if (workingIssuesState) setWorkingIssuesState(workingIssuesState);
+});
+
+// The group's contents: one panel for the page, which keeps its search and filters as My Work is
+// drawn again. A new period loads what isn't loaded yet, and renames the group's header.
+const worklogHistoryPanel = createWorklogHistoryPanel({
+  onPeriodChange: () => {
+    loadWorklogHistory();
+    if (workingIssuesState) setWorkingIssuesState(workingIssuesState);
+  },
+  onRetry: () => loadWorklogHistory({ force: true })
+});
+
+/**
+ * Loads the worklog history for the period shown, while it shows (My Work and the group both
+ * expanded): nothing when it's loaded, or loading, already, unless forced. Forced while it's
+ * hidden, it loads from Jira again the next time it shows.
+ * @param {{ force?: boolean }} [options] - `force`: Sync, Retry, or a worklog changed here
+ */
+function loadWorklogHistory({ force = false } = {}) {
+  if (!currentClient) return;
+  if (force) worklogHistory.invalidate();
+  if (!isWorkingIssuesExpanded || !workingIssuesGroupsExpanded.history) return;
+  worklogHistory.load(currentClient, historySince(new Date(), worklogHistoryPanel.days));
+}
+
+/**
+ * Worklog History's options for My Work (the panel, brought up to date), or undefined without a
+ * Jira site.
+ * @returns {object | undefined}
+ */
+function worklogHistoryOptions() {
+  if (!currentClient) return undefined;
+  worklogHistoryPanel.update({ state: worklogHistory.getState(currentClient), baseUrl: currentBaseUrl, timeFormat, now: new Date() });
+  return worklogHistoryPanel;
 }
 
 // ============================================================================
@@ -2197,6 +2256,7 @@ function openLogWork({ issue, dateKey, returnFocusTo }) {
         showWeek(replaceWorklogInWeek(currentAggregatedData, created), currentBaseUrl);
       }
       refreshActiveIssues();
+      loadWorklogHistory({ force: true });
       // The issue key and the worklog's own (logged) date, as Jira stored them.
       showToast(`Saved ${loggedIssue.issueKey}`, { success: true, subtitle: formatWorklogDate(startedOn), durationMs: 5000 });
     },
@@ -2291,6 +2351,7 @@ async function deleteWorklogAndRefresh(client, worklog) {
     showWeek(removeWorklogFromWeek(currentAggregatedData, String(worklog.id)), currentBaseUrl);
   }
   refreshActiveIssues();
+  loadWorklogHistory({ force: true });
   showToast('Worklog deleted.');
 }
 
@@ -2353,6 +2414,7 @@ function openEditor(worklogId) {
         showWeek(replaceWorklogInWeek(currentAggregatedData, updated), currentBaseUrl);
       }
       refreshActiveIssues();
+      loadWorklogHistory({ force: true });
       const movedTo = new Date(updated.started);
       const stillInWeek = currentAggregatedData.weekDays.some((d) => d.dateKey === getLocalDateKey(movedTo));
       showToast(stillInWeek ? 'Worklog updated.' : `Worklog updated and moved to ${movedTo.toLocaleDateString()}.`);
@@ -2499,6 +2561,7 @@ async function loadAndRenderWorklogs(options = {}) {
 
   if (!isConfigured(settings)) {
     workingIssues.clear();
+    worklogHistory.clear();
     unconfiguredAlert.classList.remove('hidden');
     worklogErrorAlert.classList.add('hidden');
     emptyWeekBanner.classList.add('hidden');
@@ -2532,6 +2595,7 @@ async function loadAndRenderWorklogs(options = {}) {
   });
   if (!client) {
     workingIssues.clear();
+    worklogHistory.clear();
     showWorklogError('Invalid Jira Configuration', error);
     return;
   }
@@ -2554,6 +2618,7 @@ async function loadAndRenderWorklogs(options = {}) {
     // missing if it was never granted for this site, or the user removed it in the browser.
     if (!(await platform.hostAccess.has(JiraUrlValidator.validate(client.baseUrl).originPattern))) {
       workingIssues.clear();
+      worklogHistory.clear();
       showSiteAccessNeeded(client.baseUrl);
       return;
     }
@@ -2567,6 +2632,8 @@ async function loadAndRenderWorklogs(options = {}) {
       includeRecentlyLogged: settings.showRecentlyLoggedIssues
     });
     checkViewFields(client, settings);
+    // Worklog History too, when it shows: on Sync, it asks Jira again.
+    loadWorklogHistory({ force: Boolean(options.force) });
 
     const aggregated = await loadWeek(client, { monday, sunday });
 

@@ -76,7 +76,7 @@ const buttonIcon = (...shapes) => svg('svg', {
  * @param {string} issueKey
  * @returns {string}
  */
-function issueBrowseUrl(baseUrl, issueKey) {
+export function issueBrowseUrl(baseUrl, issueKey) {
   return baseUrl ? `${baseUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(issueKey)}` : '#';
 }
 
@@ -489,12 +489,17 @@ function uniqueIssues(issues) {
  * @param {'24h' | '12h'} [options.pending.timeFormat='24h'] - How the pending worklogs' start times are shown
  * @param {object} [options.pending.timer] - The timer, for Pending's Start timer buttons
  *   (renderPendingWorklogs()'s `timer`)
- * @param {{ active?: boolean, pending?: boolean }} [options.groupsExpanded] - Whether each group is
- *   expanded; each is unless `false`
- * @param {(group: 'active' | 'pending', expanded: boolean) => void} [options.onGroupToggle] - Called
- *   after a group's header expands or collapses that group (never the other)
- * @param {string[]} [options.groupOrder] - The groups' order, by ID ('active', 'pending'); groups it
- *   doesn't name follow in their default order (Issues, then Pending Worklogs)
+ * @param {object} [options.history] - Worklog History (src/ui/worklogHistory.js); with it, a third
+ *   group below the others (unless moved), apart from them: it never changes their contents
+ * @param {HTMLElement} options.history.element - The panel, put in the group's body as it is
+ * @param {() => { label: string, count: number | null, seconds: number | null }} options.history.header -
+ *   What its header names ("Last 7 days"), counts, and totals; no count or total while null
+ * @param {{ active?: boolean, pending?: boolean, history?: boolean }} [options.groupsExpanded] - Whether
+ *   each group is expanded; each is unless `false`
+ * @param {(group: 'active' | 'pending' | 'history', expanded: boolean) => void} [options.onGroupToggle] -
+ *   Called after a group's header expands or collapses that group (never another)
+ * @param {string[]} [options.groupOrder] - The groups' order, by ID ('active', 'pending', 'history');
+ *   groups it doesn't name follow in their default order (Issues, Worklog Queue, Worklog History)
  * @param {(order: string[]) => void} [options.onGroupMove] - With it, and both groups shown, each
  *   group can be moved: dragged by the handle at the start of its header, or with Alt+Shift+Up /
  *   Down Arrow on its header button. The groups move in place (nothing is drawn again), then this is
@@ -525,7 +530,7 @@ function uniqueIssues(issues) {
  *   ID and its new position among the custom views (0: just after Active) when its tab is moved
  * @param {string} [options.views.announcement] - Said to assistive technology (a view was moved)
  */
-export function renderWorkingIssues(section, { state, expanded, baseUrl = '', onToggle, onRetry, onLogWork, timer, pending, groupsExpanded = {}, onGroupToggle, groupOrder, onGroupMove, recentlyLogged, views }) {
+export function renderWorkingIssues(section, { state, expanded, baseUrl = '', onToggle, onRetry, onLogWork, timer, pending, history, groupsExpanded = {}, onGroupToggle, groupOrder, onGroupMove, recentlyLogged, views }) {
   let toggle = section.querySelector('.working-issues-toggle');
   if (!toggle) {
     toggle = h('button', { type: 'button', class: 'working-issues-toggle', 'aria-controls': 'workingIssuesBody' },
@@ -608,7 +613,7 @@ export function renderWorkingIssues(section, { state, expanded, baseUrl = '', on
       state.includeRecentlyLogged === false ? 'No issues in progress.' : 'No issues in progress or logged in the last 14 days.'));
 
   const body = section.querySelector('.working-issues-body');
-  if (pending || views) {
+  if (pending || views || history) {
     // The selected custom view, or null for Active. The one list below the tabs shows it, and the
     // header counts it: Active's rows from the start (0 until Jira's issues are in), a custom view's
     // once it has been searched.
@@ -623,7 +628,7 @@ export function renderWorkingIssues(section, { state, expanded, baseUrl = '', on
           id: 'workingIssuesViewPanel', class: 'working-issues-view-panel', role: 'tabpanel',
           'aria-labelledby': `workingIssuesViewTab-${selectedView?.id ?? ALL_VIEW_ID}`, 'aria-busy': searching ? 'true' : undefined
         }, selectedView ? renderViewResults(selectedView, views, { baseUrl, onLogWork, timer }) : activeContent)) : activeContent,
-      { groupsExpanded, onGroupToggle, groupOrder, onGroupMove, announcer, viewName: views ? (selectedView?.name ?? ALL_VIEW_NAME) : null }));
+      { groupsExpanded, onGroupToggle, groupOrder, onGroupMove, announcer, viewName: views ? (selectedView?.name ?? ALL_VIEW_NAME) : null, history }));
   } else {
     body.replaceChildren(fragment(list, errorMessage));
   }
@@ -946,13 +951,17 @@ function renderViewResults(view, views, { baseUrl, onLogWork, timer }) {
     content);
 }
 
-// Each group's icon, before its title (decorative): list-checks for Issues, clock for Pending Worklogs.
+// Each group's icon, before its title (decorative): list-checks for Issues, clock for Pending
+// Worklogs, a clock turning back for Worklog History.
 const GROUPS = [
   { id: 'active', label: 'Issues', icon: () => [
     svg('path', { d: 'm3 17 2 2 4-4' }), svg('path', { d: 'm3 7 2 2 4-4' }),
     svg('path', { d: 'M13 6h8' }), svg('path', { d: 'M13 12h8' }), svg('path', { d: 'M13 18h8' })] },
   { id: 'pending', label: 'Worklog Queue', icon: () => [
-    svg('circle', { cx: '12', cy: '12', r: '10' }), svg('polyline', { points: '12 6 12 12 16 14' })] }
+    svg('circle', { cx: '12', cy: '12', r: '10' }), svg('polyline', { points: '12 6 12 12 16 14' })] },
+  { id: 'history', label: 'Worklog History', icon: () => [
+    svg('path', { d: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' }), svg('path', { d: 'M3 3v5h5' }),
+    svg('path', { d: 'M12 7v5l4 2' })] }
 ];
 
 // Said to assistive technology about a group's header button, when the groups can be moved.
@@ -1043,10 +1052,11 @@ const gripIcon = () => svg('svg', { class: 'working-issues-group-grip', viewBox:
  * @param {HTMLElement | null} [options.announcer] - The section's status region
  * @param {string | null} [options.viewName] - The selected Issues view's name, for its header; none
  *   without view tabs
+ * @param {object} [options.history] - renderWorkingIssues()'s `history`; no Worklog History group without it
  * @returns {DocumentFragment}
  */
-function renderWorkingIssuesGroups(pending, activeCount, activeContent, { groupsExpanded, onGroupToggle, groupOrder, onGroupMove, announcer, viewName = null }) {
-  const shown = orderedGroups(groupOrder).filter(({ id }) => id === 'active' || pending);
+function renderWorkingIssuesGroups(pending, activeCount, activeContent, { groupsExpanded, onGroupToggle, groupOrder, onGroupMove, announcer, viewName = null, history }) {
+  const shown = orderedGroups(groupOrder).filter(({ id }) => id === 'active' || (id === 'pending' && pending) || (id === 'history' && history));
   const movable = Boolean(onGroupMove) && shown.length > 1;
   const labels = Object.fromEntries(GROUPS.map(({ id, label }) => [id, label]));
 
@@ -1158,10 +1168,17 @@ function renderWorkingIssuesGroups(pending, activeCount, activeContent, { groups
   // What the Worklog Queue header counts and totals: the selected group's tab.
   const pendingTab = pending ? pendingTabTotals(pending.entries, pending.tab, pending.groups) : null;
 
+  // What the Worklog History header names, counts, and totals: the period shown (in the view tabs'
+  // blue, as it's what's chosen), once its worklogs are in.
+  const historyHeader = history?.header();
+
   return fragment(shown.map(({ id, label, icon }) => {
-    const count = id === 'active' ? activeCount : String(pendingTab.count);
+    const count = id === 'active' ? activeCount
+      : id === 'history' ? (historyHeader.count === null ? null : String(historyHeader.count))
+        : String(pendingTab.count);
     const named = id === 'pending' ? { tone: pendingTab.tone, name: pendingTab.label }
-      : viewName ? { tone: 'view', name: viewName } : null;
+      : id === 'history' ? { tone: 'view', name: historyHeader.label }
+        : viewName ? { tone: 'view', name: viewName } : null;
     const toggle = h('button', {
       type: 'button',
       id: `workingIssuesGroupToggle-${id}`,
@@ -1181,7 +1198,8 @@ function renderWorkingIssuesGroups(pending, activeCount, activeContent, { groups
       h('span', { class: 'working-issues-group-title' }, named || count === null ? label : `${label} (${count})`),
       named && renderGroupClassification(named, count));
     const groupBody = h('div', { id: `workingIssuesGroup-${id}`, class: 'working-issues-group-body' },
-      id === 'active' ? activeContent : renderPendingWorklogs({
+      // Worklog History is one element for the page, put back here each time (src/ui/worklogHistory.js).
+      id === 'active' ? activeContent : id === 'history' ? history.element : renderPendingWorklogs({
         entries: pending.entries, site: pending.site, now: pending.now,
         onEdit: pending.onEdit, onDiscard: pending.onDiscard, onSubmit: pending.onSubmit,
         tab: pending.tab, onSelectTab: pending.onSelectTab, onMenu: pending.onMenu, selection: pending.selection,
@@ -1192,7 +1210,8 @@ function renderWorkingIssuesGroups(pending, activeCount, activeContent, { groups
     const handle = movable ? h('span', { class: 'working-issues-group-handle', title: GROUP_HANDLE_TITLE, 'aria-hidden': 'true' }, gripIcon()) : null;
     // Pending Worklogs' total time, at the far right of its header (beside the button, so its name
     // stays the title and count); a click on it toggles the group like the rest of the header.
-    const total = id === 'pending' && renderPendingTotal(pendingTab);
+    const total = id === 'pending' ? renderPendingTotal(pendingTab)
+      : id === 'history' && historyHeader.seconds !== null && renderHistoryTotal(historyHeader);
     const header = h('div', { class: 'working-issues-group-header' },
       handle,
       h('h4', { class: 'working-issues-group-heading' }, toggle),
@@ -1245,6 +1264,20 @@ function renderPendingTotal({ label, count, seconds }) {
   return h('span', {
     class: `working-issues-group-total${count === 0 ? ' is-empty' : ''}`,
     title: `Total time in ${label}: ${text}`
+  }, text);
+}
+
+/**
+ * The Worklog History header's total: the time of the worklogs submitted in the period shown,
+ * whatever the filters, in the Worklog Queue total's style.
+ * @param {{ label: string, count: number, seconds: number }} header - The panel's header()
+ * @returns {HTMLElement}
+ */
+function renderHistoryTotal({ label, count, seconds }) {
+  const text = formatPendingTotal(seconds);
+  return h('span', {
+    class: `working-issues-group-total${count === 0 ? ' is-empty' : ''}`,
+    title: `Total time submitted in the ${label.toLowerCase()}: ${text}`
   }, text);
 }
 

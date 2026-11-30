@@ -38,10 +38,10 @@
  *   first): { [site]: [viewId, …] } (src/jira/customViews.js orderViews()). Saved on its own, by
  *   saveCustomViewOrder(), apart from the views, so reordering never rewrites a view. Views it
  *   doesn't name follow, as saved; IDs of views that are gone are skipped. Missing: as saved.
- * - workingIssuesGroupOrderBySite: the order of each Jira site's My Work groups (Issues and
- *   Pending Worklogs): { [site]: [groupId, …] } (WORKING_ISSUES_GROUP_IDS). Saved on its own, by
- *   saveWorkingIssuesGroupOrder(). Groups it doesn't name follow in their default order. Missing:
- *   the default order (Issues, then Pending Worklogs).
+ * - workingIssuesGroupOrderBySite: the order of each Jira site's My Work groups (Issues, Pending
+ *   Worklogs, and Worklog History): { [site]: [groupId, …] } (WORKING_ISSUES_GROUP_IDS). Saved on
+ *   its own, by saveWorkingIssuesGroupOrder(). Groups it doesn't name follow in their default order.
+ *   Missing: the default order (Issues, Pending Worklogs, then Worklog History).
  * - worklogGroupsBySite: the Worklog Queue's custom groups, per Jira site (`site` as above):
  *   { [site]: { version, groups: [{ id, name }] } } (src/worklog/worklogGroups.js). Saved on its own,
  *   by saveWorklogGroups(), which never touches another site's entry, nor one saved by another
@@ -110,8 +110,9 @@ const STORAGE_KEYS = [
   'workingHours'
 ];
 
-// My Work's groups, in their default order: Issues ('active'), then Pending Worklogs.
-export const WORKING_ISSUES_GROUP_IDS = Object.freeze(['active', 'pending']);
+// My Work's groups, in their default order: Issues ('active'), Pending Worklogs, then Worklog History.
+// An order saved before Worklog History existed has it last.
+export const WORKING_ISSUES_GROUP_IDS = Object.freeze(['active', 'pending', 'history']);
 
 /**
  * A stored My Work group order, checked: every group once, those the order names first, as it has

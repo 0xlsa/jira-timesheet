@@ -1,0 +1,655 @@
+process.env.TZ = 'Europe/London';
+
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { installFakeDocument } from './support/fakeDom.js';
+import { h } from '../src/ui/dom.js';
+import { JiraClient } from '../src/jira/JiraClient.js';
+import { JiraCloudTokenProvider } from '../src/auth/JiraCloudTokenProvider.js';
+import { JiraPatProvider } from '../src/auth/JiraPatProvider.js';
+import {
+  DEFAULT_HISTORY_DAYS, HISTORY_PERIODS, buildWorklogHistoryJql, historyPeriodLabel, historySince, normalizeHistoryDays
+} from '../src/jira/worklogHistory.js';
+import {
+  filterWorklogHistory, groupBySubmittedDay, hasHistoryFilters, isEditedWorklog, submittedSince, totalSeconds, worklogDayOffset
+} from '../src/worklog/worklogHistory.js';
+import { createWorklogHistoryLoader } from '../src/worklog/worklogHistoryLoader.js';
+import {
+  createWorklogHistoryPanel, dayOffsetLabel, submittedDayLabel, HISTORY_LOADING, HISTORY_NO_MATCHES, HISTORY_PAGE_SIZE, HISTORY_UPDATING
+} from '../src/ui/worklogHistory.js';
+import { renderWorkingIssues } from '../src/ui/weekView.js';
+import { formatShortDate } from '../src/worklog/worklogUtils.js';
+
+const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const local = (...parts) => new Date(...parts).toISOString();
+
+// Monday 30 November 2026, 15:00 in London (GMT).
+const NOW = new Date(2026, 10, 30, 15, 0);
+const ME = { accountId: 'me', displayName: 'Me' };
+const OTHER = { accountId: 'other', displayName: 'Someone else' };
+
+/** A Jira worklog as the REST API returns it. */
+const jiraWorklog = (id, { created, started = created, updated = created, author = ME, seconds = 3600, comment } = {}) =>
+  ({ id, author, created, updated, started, timeSpentSeconds: seconds, timeSpent: '1h', ...(comment !== undefined && { comment }) });
+
+describe('Worklog History - period and query', () => {
+  it('shows the last 7 days by default, and offers 7, 14, 30, 45, and 90 days', () => {
+    assert.equal(DEFAULT_HISTORY_DAYS, 7);
+    assert.deepEqual(HISTORY_PERIODS, [7, 14, 30, 45, 90]);
+    assert.equal(historyPeriodLabel(7), 'Last 7 days');
+    assert.equal(historyPeriodLabel(45), 'Last 45 days');
+    for (const value of [undefined, null, 0, 8, '90x', 365]) assert.equal(normalizeHistoryDays(value), 7);
+    assert.equal(normalizeHistoryDays('30'), 30);
+  });
+
+  it('starts a period at local midnight: today and the days before it, also across the end of summer time', () => {
+    assert.equal(historySince(NOW, 7).getTime(), new Date(2026, 10, 24).getTime());
+    assert.equal(historySince(NOW, 45).getTime(), new Date(2026, 9, 17).getTime());
+    // 17 October is in British Summer Time: midnight there is 23:00 UTC the day before.
+    assert.equal(historySince(NOW, 45).toISOString(), '2026-10-16T23:00:00.000Z');
+    assert.equal(historySince(new Date(2026, 10, 30, 0, 0), 7).getTime(), new Date(2026, 10, 24).getTime());
+  });
+
+  it('searches the issues the user logged work on, updated (or with work logged) since a day', () => {
+    assert.equal(buildWorklogHistoryJql('2026-11-23'),
+      'worklogAuthor = currentUser() AND (updated >= "2026-11-23" OR worklogDate >= "2026-11-23") ORDER BY updated DESC');
+    assert.throws(() => buildWorklogHistoryJql('23/11/2026" OR x'), /date/);
+  });
+});
+
+describe('Worklog History - JiraClient.getSubmittedWorklogs()', () => {
+  /** A Jira Cloud client whose search and worklog requests `handler` answers. */
+  function cloudClient(handler) {
+    const requests = [];
+    const fetchFn = async (url) => {
+      const parsed = new URL(url);
+      requests.push(parsed);
+      if (parsed.pathname.endsWith('/myself')) return json(200, ME);
+      return handler(parsed);
+    };
+    return { requests, client: new JiraClient('https://acme.atlassian.net', new JiraCloudTokenProvider('me@example.com', 'token'), { fetchFn }) };
+  }
+
+  it('finds the worklogs submitted in the period by their submission time, whatever day they were logged against (Jira Cloud)', async () => {
+    const since = historySince(NOW, 7);
+    const searches = [];
+    const issueWorklogPages = [];
+    const { client } = cloudClient((url) => {
+      if (url.pathname === '/rest/api/3/search/jql') {
+        searches.push(url.searchParams);
+        if (url.searchParams.get('nextPageToken') === 'page-2') {
+          return json(200, {
+            isLast: true,
+            issues: [
+              // Returned again as the pages moved: read once.
+              { id: '101', key: 'KAN-1', fields: { summary: 'Fix the login page', status: { name: 'Done', statusCategory: { key: 'done' } }, worklog: { total: 0, worklogs: [] } } },
+              // More worklogs than the search embeds: its full list is read.
+              { id: '102', key: 'KAN-2', fields: { summary: 'Meetings', worklog: { total: 25, worklogs: [] } } }
+            ]
+          });
+        }
+        return json(200, {
+          nextPageToken: 'page-2',
+          issues: [{
+            id: '101', key: 'KAN-1',
+            fields: {
+              summary: 'Fix the login page', status: { name: 'Done', statusCategory: { key: 'done' } },
+              worklog: {
+                total: 3,
+                worklogs: [
+                  // Submitted today against a day in June: worklogDate alone would miss it.
+                  jiraWorklog('1', { created: local(2026, 10, 30, 9, 0), started: local(2026, 5, 2, 9, 0), seconds: 28800, comment: 'Oops' }),
+                  // Submitted before the period.
+                  jiraWorklog('2', { created: local(2026, 10, 23, 23, 59), started: local(2026, 10, 30, 8, 0) }),
+                  // Someone else's.
+                  jiraWorklog('3', { created: local(2026, 10, 30, 10, 0), author: OTHER })
+                ]
+              }
+            }
+          }]
+        });
+      }
+      if (url.pathname === '/rest/api/3/issue/KAN-2/worklog') {
+        const startAt = Number(url.searchParams.get('startAt'));
+        issueWorklogPages.push(startAt);
+        return json(200, startAt === 0
+          ? { startAt: 0, total: 3, worklogs: [jiraWorklog('4', { created: local(2026, 10, 24, 0, 0) }), jiraWorklog('5', { created: local(2026, 10, 29, 12, 0), updated: local(2026, 10, 29, 13, 0) })] }
+          : { startAt: 2, total: 3, worklogs: [jiraWorklog('5', { created: local(2026, 10, 29, 12, 0) })] });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    const worklogs = await client.getSubmittedWorklogs(since);
+
+    assert.equal(searches[0].get('jql'), buildWorklogHistoryJql('2026-11-23'), 'a day before the period, for Jira\'s time zone');
+    assert.equal(searches[0].get('fields'), 'summary,status,worklog');
+    assert.deepEqual(searches.map((params) => params.get('nextPageToken')), [null, 'page-2']);
+    assert.deepEqual(issueWorklogPages, [0, 2]);
+    // Newest submission first, each once; the user's only, from the period's first instant.
+    assert.deepEqual(worklogs.map((wl) => wl.id), ['1', '5', '4']);
+    assert.deepEqual(worklogs[0], {
+      id: '1', issueId: '101', issueKey: 'KAN-1', issueSummary: 'Fix the login page', issueStatus: { name: 'Done', categoryKey: 'done' },
+      started: local(2026, 5, 2, 9, 0), created: local(2026, 10, 30, 9, 0), updated: local(2026, 10, 30, 9, 0),
+      timeSpentSeconds: 28800, timeSpent: '1h', comment: 'Oops', author: ME
+    });
+    assert.equal(worklogs[1].updated, local(2026, 10, 29, 13, 0));
+  });
+
+  it('pages with startAt on Data Center / Server, and knows the user by username', async () => {
+    const starts = [];
+    const fetchFn = async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === '/rest/api/2/myself') return json(200, { name: 'jdoe', key: 'JIRAUSER1', displayName: 'J Doe' });
+      assert.equal(parsed.pathname, '/rest/api/2/search');
+      const startAt = Number(parsed.searchParams.get('startAt'));
+      starts.push(startAt);
+      const issue = (id) => ({
+        id, key: `OPS-${id}`,
+        fields: { summary: `Ops ${id}`, worklog: { total: 2, worklogs: [
+          jiraWorklog(`${id}0`, { created: local(2026, 10, 28, 10, 0), author: { name: 'JDOE', displayName: 'J Doe' }, comment: 'Plain text' }),
+          jiraWorklog(`${id}1`, { created: local(2026, 10, 28, 11, 0), author: { name: 'asmith', displayName: 'A Smith' } })
+        ] } }
+      });
+      return json(200, startAt === 0 ? { startAt: 0, total: 2, issues: [issue('1')] } : { startAt: 1, total: 2, issues: [issue('2')] });
+    };
+    const client = new JiraClient('https://jira.example.com', new JiraPatProvider('pat'), { fetchFn });
+
+    const worklogs = await client.getSubmittedWorklogs(historySince(NOW, 7));
+
+    assert.deepEqual(starts, [0, 1]);
+    assert.deepEqual(worklogs.map((wl) => [wl.issueKey, wl.id, wl.comment]), [['OPS-2', '20', 'Plain text'], ['OPS-1', '10', 'Plain text']]);
+  });
+
+  it('rejects with Jira\'s status when Jira refuses the search, and needs a valid start', async () => {
+    const { client } = cloudClient(() => json(401, { errorMessages: ['Unauthorized'] }));
+    await assert.rejects(client.getSubmittedWorklogs(historySince(NOW, 7)), (err) => err.status === 401);
+    await assert.rejects(client.getSubmittedWorklogs('not a date'), /valid start/);
+  });
+});
+
+describe('Worklog History - filters and groups', () => {
+  const worklogs = [
+    { id: '3', issueKey: 'KAN-12', issueSummary: 'Fix the login page', created: local(2026, 10, 30, 14, 5), started: local(2026, 10, 3, 9, 0), timeSpentSeconds: 5400 },
+    { id: '2', issueKey: 'KAN-7', issueSummary: 'Write the release notes', created: local(2026, 10, 30, 9, 30), started: local(2026, 10, 30, 8, 0), timeSpentSeconds: 1800 },
+    { id: '1', issueKey: 'OPS-3', issueSummary: 'Weekly sync', created: local(2026, 10, 29, 18, 0), started: local(2026, 11, 1, 10, 0), timeSpentSeconds: 3600 }
+  ];
+  const ids = (list) => list.map((wl) => wl.id);
+
+  it('searches the issue key or summary, in any case, never the comment', () => {
+    assert.deepEqual(ids(filterWorklogHistory(worklogs, { query: 'login' })), ['3']);
+    assert.deepEqual(ids(filterWorklogHistory(worklogs, { query: '  ops-3 ' })), ['1']);
+    assert.deepEqual(ids(filterWorklogHistory(worklogs, { query: 'kan' })), ['3', '2']);
+    assert.deepEqual(ids(filterWorklogHistory([{ ...worklogs[0], comment: 'redirect' }], { query: 'redirect' })), []);
+  });
+
+  it('filters by the worklog date in local time, both ends included, either end optional', () => {
+    assert.deepEqual(ids(filterWorklogHistory(worklogs, { from: '2026-11-30' })), ['2', '1']);
+    assert.deepEqual(ids(filterWorklogHistory(worklogs, { to: '2026-11-30' })), ['3', '2']);
+    assert.deepEqual(ids(filterWorklogHistory(worklogs, { from: '2026-11-03', to: '2026-11-03' })), ['3']);
+    assert.deepEqual(ids(filterWorklogHistory(worklogs, { from: '2026-12-02', to: '2026-11-01' })), [], 'a range ending before it starts');
+    assert.deepEqual(ids(filterWorklogHistory(worklogs, { from: 'nonsense' })), ['3', '2', '1'], 'an end that is not a date is not set');
+    assert.equal(hasHistoryFilters({}), false);
+    assert.equal(hasHistoryFilters({ query: '  ' }), false);
+    assert.equal(hasHistoryFilters({ to: '2026-11-30' }), true);
+  });
+
+  it('keeps the worklogs submitted since an instant, and groups them by submission day with their totals', () => {
+    assert.deepEqual(ids(submittedSince(worklogs, new Date(2026, 10, 30))), ['3', '2']);
+    assert.equal(totalSeconds(worklogs), 10800);
+    assert.deepEqual(groupBySubmittedDay(worklogs).map((day) => [day.dateKey, ids(day.worklogs), day.seconds]),
+      [['2026-11-30', ['3', '2'], 7200], ['2026-11-29', ['1'], 3600]]);
+  });
+
+  it('says how many calendar days the worklog date is from the submission day, and whether it was edited since', () => {
+    assert.deepEqual(worklogs.map(worklogDayOffset), [-27, 0, 2]);
+    // Across the end of summer time (25 October): still whole days.
+    assert.equal(worklogDayOffset({ started: local(2026, 9, 20, 23, 30), created: local(2026, 9, 27, 0, 30) }), -7);
+    assert.equal(worklogDayOffset({ started: '', created: local(2026, 9, 27) }), null);
+    assert.equal(isEditedWorklog({ created: local(2026, 10, 30, 9, 0), updated: local(2026, 10, 30, 9, 0, 30) }), false, 'saved within a minute');
+    assert.equal(isEditedWorklog({ created: local(2026, 10, 30, 9, 0), updated: local(2026, 10, 30, 10, 0) }), true);
+    assert.equal(isEditedWorklog({ created: local(2026, 10, 30, 9, 0) }), false);
+    assert.equal(dayOffsetLabel(-27), '27 days earlier');
+    assert.equal(dayOffsetLabel(1), '1 day later');
+    assert.equal(formatShortDate(new Date(2026, 8, 3)), '03 Sep 2026', 'the month names used everywhere else');
+  });
+});
+
+describe('Worklog History - loader', () => {
+  /** A client whose getSubmittedWorklogs() calls are answered by the test. */
+  function fakeClient(baseUrl = 'https://acme.atlassian.net') {
+    const calls = [];
+    return {
+      deploymentType: 'cloud', baseUrl, calls,
+      getSubmittedWorklogs(since, { signal }) {
+        return new Promise((resolve, reject) => calls.push({ since, signal, resolve, reject }));
+      }
+    };
+  }
+  const since7 = historySince(NOW, 7);
+  const since45 = historySince(NOW, 45);
+  const since90 = historySince(NOW, 90);
+
+  it('loads once, and not again for a period the loaded worklogs cover', async () => {
+    let changes = 0;
+    const loader = createWorklogHistoryLoader(() => changes++);
+    const client = fakeClient();
+    assert.equal(loader.getState(client), null);
+
+    loader.load(client, since45);
+    assert.equal(loader.getState(client).status, 'loading');
+    loader.load(client, since7);
+    await tick();
+    assert.equal(client.calls.length, 1, 'a shorter period is a part of the one loading');
+    assert.equal(client.calls[0].since.getTime(), since45.getTime());
+
+    client.calls[0].resolve([{ id: '1' }]);
+    await tick();
+    assert.deepEqual(loader.getState(client), { site: 'cloud|https://acme.atlassian.net', status: 'ready', worklogs: [{ id: '1' }], since: since45.getTime(), message: '' });
+    loader.load(client, since7);
+    loader.load(client, since45);
+    await tick();
+    assert.equal(client.calls.length, 1);
+
+    // A longer period loads, the loaded worklogs shown meanwhile.
+    loader.load(client, since90);
+    assert.deepEqual(loader.getState(client), { site: 'cloud|https://acme.atlassian.net', status: 'loading', worklogs: [{ id: '1' }], since: since45.getTime(), message: '' });
+    await tick();
+    assert.equal(client.calls.length, 2);
+    assert.ok(changes >= 3);
+  });
+
+  it('asks Jira again once invalidated, and keeps the shown worklogs beside a failure', async () => {
+    const loader = createWorklogHistoryLoader(() => {}, { logError: () => {} });
+    const client = fakeClient();
+    loader.load(client, since7);
+    await tick();
+    client.calls[0].resolve([{ id: '1' }]);
+    await tick();
+
+    loader.invalidate();
+    loader.load(client, since7);
+    await tick();
+    assert.equal(client.calls.length, 2);
+    client.calls[1].reject(new Error('Jira is down'));
+    await tick();
+    assert.deepEqual(loader.getState(client), { site: 'cloud|https://acme.atlassian.net', status: 'error', worklogs: [{ id: '1' }], since: since7.getTime(), message: 'Jira is down' });
+  });
+
+  it('reports an error without worklogs when the first load fails, and loads again when asked', async () => {
+    const loader = createWorklogHistoryLoader(() => {}, { logError: () => {} });
+    const client = fakeClient();
+    loader.load(client, since7);
+    await tick();
+    client.calls[0].reject(Object.assign(new Error(''), { status: 500 }));
+    await tick();
+    assert.deepEqual(loader.getState(client), { site: 'cloud|https://acme.atlassian.net', status: 'error', worklogs: [], since: null, message: "Couldn't retrieve your worklogs from Jira." });
+    loader.load(client, since7);
+    await tick();
+    assert.equal(client.calls.length, 2);
+  });
+
+  it('cancels an older load for a newer one, whose late answer is never shown', async () => {
+    const loader = createWorklogHistoryLoader(() => {});
+    const client = fakeClient();
+    loader.load(client, since7);
+    await tick();
+    loader.invalidate();
+    loader.load(client, since7);
+    await tick();
+    assert.equal(client.calls[0].signal.aborted, true);
+    client.calls[0].resolve([{ id: 'late' }]);
+    await tick();
+    assert.equal(loader.getState(client).status, 'loading');
+    client.calls[1].resolve([{ id: 'new' }]);
+    await tick();
+    assert.deepEqual(loader.getState(client).worklogs, [{ id: 'new' }]);
+  });
+
+  it('never shows another Jira site\'s worklogs, and forgets everything when cleared', async () => {
+    const loader = createWorklogHistoryLoader(() => {});
+    const cloud = fakeClient();
+    const server = { ...fakeClient('https://jira.example.com'), deploymentType: 'server' };
+    loader.load(cloud, since7);
+    await tick();
+    cloud.calls[0].resolve([{ id: 'cloud' }]);
+    await tick();
+
+    loader.load(server, since7);
+    assert.equal(loader.getState(cloud), null);
+    assert.deepEqual(loader.getState(server).worklogs, [], 'the other site\'s worklogs aren\'t kept');
+
+    loader.clear();
+    assert.equal(loader.getState(server), null);
+    await tick();
+    assert.equal(server.calls[0].signal.aborted, true);
+  });
+});
+
+/** The rows the panel lists, by worklog ID. */
+const rowIds = (panel) => panel.element.querySelectorAll('.worklog-history-item').map((row) => row.dataset.worklogId);
+const row = (panel, id) => panel.element.querySelectorAll('.worklog-history-item').find((el) => el.dataset.worklogId === id);
+const text = (el) => el?.textContent ?? null;
+
+// Three worklogs submitted in the last 7 days (newest first, as Jira's answer is sorted), and one 45 days could show.
+const HISTORY = [
+  {
+    id: '11', issueId: '1012', issueKey: 'KAN-12', issueSummary: 'Fix the login page',
+    created: local(2026, 10, 30, 14, 5), updated: local(2026, 10, 30, 14, 5), started: local(2026, 10, 3, 9, 0), timeSpentSeconds: 5400,
+    comment: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Investigated the redirect loop' }] }] }
+  },
+  {
+    id: '10', issueId: '1007', issueKey: 'KAN-7', issueSummary: 'Write the release notes',
+    created: local(2026, 10, 30, 9, 30), updated: local(2026, 10, 30, 9, 30), started: local(2026, 10, 30, 8, 0), timeSpentSeconds: 1800, comment: 'Draft'
+  },
+  {
+    id: '9', issueId: '2003', issueKey: 'OPS-3', issueSummary: 'Weekly sync',
+    created: local(2026, 10, 29, 18, 0), updated: local(2026, 10, 29, 19, 0), started: local(2026, 11, 1, 10, 0), timeSpentSeconds: 3600
+  },
+  {
+    id: '8', issueId: '1012', issueKey: 'KAN-12', issueSummary: 'Fix the login page',
+    created: local(2026, 10, 1, 10, 0), updated: local(2026, 10, 1, 10, 0), started: local(2026, 10, 1, 9, 0), timeSpentSeconds: 7200
+  }
+];
+const ready = (since = historySince(NOW, 45), worklogs = HISTORY) => ({ site: 'cloud|https://acme.atlassian.net', status: 'ready', worklogs, since: since.getTime(), message: '' });
+
+describe('Worklog History - panel', () => {
+  let restoreDocument;
+  before(() => { restoreDocument = installFakeDocument(); });
+  after(() => restoreDocument());
+
+  function panelWith(state, { timeFormat = '24h', ...options } = {}) {
+    const calls = { periods: [], retries: 0 };
+    const panel = createWorklogHistoryPanel({ onPeriodChange: (days) => calls.periods.push(days), onRetry: () => calls.retries++, ...options });
+    panel.update({ state, baseUrl: 'https://acme.atlassian.net', timeFormat, now: NOW });
+    return { panel, calls };
+  }
+  const search = (panel) => panel.element.querySelector('.worklog-history-search');
+  const type = (input, value, event = 'input') => {
+    input.value = value;
+    input.dispatchEvent({ type: event });
+  };
+
+  it('lists the period\'s worklogs by the day they were submitted, newest first, with the time, issue, worklog date, duration, and comment', () => {
+    const { panel } = panelWith(ready());
+    assert.deepEqual(rowIds(panel), ['11', '10', '9'], 'the last 7 days only');
+    assert.deepEqual(panel.element.querySelectorAll('.worklog-history-day-heading').map(text),
+      ['Submitted today · 30 Nov 20262h 00m', 'Submitted yesterday · 29 Nov 20261h 00m']);
+    assert.equal(text(panel.element.querySelector('.worklog-history-summary')), '3 worklogs · 3h 00m');
+
+    const first = row(panel, '11');
+    assert.equal(text(first.querySelector('.worklog-history-submitted')), 'Submitted at 14:05');
+    assert.equal(first.querySelector('.worklog-history-submitted').title, 'Submitted 30 Nov 2026, Monday, 14:05');
+    const link = first.querySelector('a');
+    assert.equal(link.getAttribute('href'), 'https://acme.atlassian.net/browse/KAN-12');
+    assert.equal(link.getAttribute('target'), '_blank');
+    assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(text(link), 'KAN-12');
+    assert.equal(text(first.querySelector('.worklog-history-issue-summary')), 'Fix the login page');
+    assert.equal(text(first.querySelector('.worklog-history-date')), 'Worklog date 03 Nov 2026, 09:00');
+    assert.deepEqual(first.querySelectorAll('.worklog-history-flag').map(text), ['27 days earlier']);
+    assert.equal(first.querySelector('.worklog-history-flag').className, 'worklog-history-flag');
+    assert.equal(text(first.querySelector('.worklog-history-duration')), 'Time logged: 1h 30m');
+    assert.equal(text(row(panel, '10').querySelector('.worklog-history-duration')), 'Time logged: 0h 30m');
+    assert.equal(text(first.querySelector('.worklog-history-comment')), 'Investigated the redirect loop');
+
+    assert.deepEqual(row(panel, '10').querySelectorAll('.worklog-history-flag'), [], 'logged against the day it was submitted');
+    const later = row(panel, '9');
+    assert.deepEqual(later.querySelectorAll('.worklog-history-flag').map(text), ['2 days later', 'Edited']);
+    assert.ok(later.querySelector('.worklog-history-flag').classList.contains('is-warning'));
+    assert.equal(later.querySelector('.worklog-history-comment'), null);
+  });
+
+  it('only shows worklogs: no row can be edited or deleted', () => {
+    const { panel } = panelWith(ready());
+    for (const id of rowIds(panel)) assert.equal(row(panel, id).querySelectorAll('button').length, 0);
+  });
+
+  it('gives the group\'s header the period, and its count and total once the loaded worklogs cover it', () => {
+    const { panel } = panelWith(ready());
+    assert.deepEqual(panel.header(), { label: 'Last 7 days', count: 3, seconds: 10800 });
+    panel.update({ state: ready(historySince(NOW, 7), HISTORY.slice(0, 3)), baseUrl: '', now: NOW });
+    assert.deepEqual(panel.header(), { label: 'Last 7 days', count: 3, seconds: 10800 });
+    panel.update({ state: null, now: NOW });
+    assert.deepEqual(panel.header(), { label: 'Last 7 days', count: null, seconds: null });
+  });
+
+  it('searches by issue key or summary, saying how many of the period\'s worklogs match', () => {
+    const { panel } = panelWith(ready());
+    type(search(panel), 'login');
+    assert.deepEqual(rowIds(panel), ['11']);
+    assert.equal(text(panel.element.querySelector('.worklog-history-summary')), '1 of 3 worklogs · 1h 30m');
+    assert.equal(panel.element.querySelector('.worklog-history-clear').classList.contains('hidden'), false);
+    type(search(panel), 'OPS-3');
+    assert.deepEqual(rowIds(panel), ['9']);
+    type(search(panel), 'nothing like it');
+    assert.deepEqual(rowIds(panel), []);
+    assert.equal(text(panel.element.querySelector('.working-issues-empty')), HISTORY_NO_MATCHES);
+    assert.deepEqual(panel.header(), { label: 'Last 7 days', count: 3, seconds: 10800 }, 'the header counts the period, whatever the filters');
+  });
+
+  it('filters by worklog date, and Clear filters brings every worklog back', () => {
+    const { panel } = panelWith(ready());
+    const [from, to] = panel.element.querySelectorAll('.worklog-history-date-input');
+    type(from, '2026-11-30', 'change');
+    assert.deepEqual(rowIds(panel), ['10', '9']);
+    type(to, '2026-11-30', 'change');
+    assert.deepEqual(rowIds(panel), ['10']);
+    assert.equal(from.max, '2026-11-30');
+    assert.equal(to.min, '2026-11-30');
+
+    panel.element.querySelector('.worklog-history-clear').click();
+    assert.deepEqual(rowIds(panel), ['11', '10', '9']);
+    assert.deepEqual([from.value, to.value, search(panel).value], ['', '', '']);
+    assert.ok(panel.element.ownerDocument.activeElement === search(panel), 'on to the search');
+    assert.ok(panel.element.querySelector('.worklog-history-clear').classList.contains('hidden'));
+  });
+
+  it('changes the period from Submitted, reporting it, and shows what the loaded worklogs cover', () => {
+    const { panel, calls } = panelWith(ready());
+    const select = panel.element.querySelector('.worklog-history-period');
+    assert.equal(select.value, '7');
+    assert.deepEqual(select.querySelectorAll('option').map((option) => [option.getAttribute('value'), text(option)]),
+      [['7', 'Last 7 days'], ['14', 'Last 14 days'], ['30', 'Last 30 days'], ['45', 'Last 45 days'], ['90', 'Last 90 days']]);
+
+    type(select, '45', 'change');
+    assert.deepEqual(calls.periods, [45]);
+    assert.equal(panel.days, 45);
+    assert.deepEqual(rowIds(panel), ['11', '10', '9', '8']);
+    assert.deepEqual(panel.header(), { label: 'Last 45 days', count: 4, seconds: 18000 });
+
+    type(select, '90', 'change');
+    assert.deepEqual(panel.header(), { label: 'Last 90 days', count: null, seconds: null }, 'not loaded that far back yet');
+    type(select, '90', 'change');
+    assert.deepEqual(calls.periods, [45, 90], 'the same period again changes nothing');
+  });
+
+  it('says when it\'s loading, updating, empty, or failed, with Retry', () => {
+    const { panel, calls } = panelWith(null);
+    assert.equal(text(panel.element.querySelector('.working-issues-empty')), HISTORY_LOADING);
+    assert.ok(panel.element.querySelector('.worklog-history-summary').classList.contains('hidden'));
+
+    panel.update({ state: ready(historySince(NOW, 7), []), now: NOW });
+    assert.equal(text(panel.element.querySelector('.working-issues-empty')), 'No worklogs submitted in the last 7 days.');
+
+    panel.update({ state: { ...ready(), status: 'loading' }, now: NOW });
+    assert.equal(text(panel.element.querySelector('.working-issues-view-updating')), HISTORY_UPDATING);
+    assert.deepEqual(rowIds(panel), ['11', '10', '9'], 'the last worklogs stay shown');
+
+    panel.update({ state: { ...ready(), status: 'error', message: 'Jira is down' }, now: NOW });
+    assert.equal(text(panel.element.querySelector('.working-issues-message').querySelector('p')), 'Jira is down');
+    assert.deepEqual(rowIds(panel), ['11', '10', '9']);
+
+    panel.update({ state: { site: 'x', status: 'error', worklogs: [], since: null, message: 'Unauthorized' }, now: NOW });
+    assert.deepEqual(rowIds(panel), []);
+    const retry = panel.element.querySelectorAll('button').find((button) => text(button) === 'Retry');
+    retry.click();
+    assert.equal(calls.retries, 1);
+  });
+
+  it('shows the first rows, and more on request, from the first filter again after a change', () => {
+    const many = Array.from({ length: 65 }, (_, i) => ({
+      id: String(1000 - i), issueKey: `KAN-${i}`, issueSummary: `Issue ${i}`,
+      created: local(2026, 10, 30, 14, 0, -i), started: local(2026, 10, 30, 9, 0), timeSpentSeconds: 60
+    }));
+    const { panel } = panelWith(ready(historySince(NOW, 7), many));
+    assert.equal(rowIds(panel).length, HISTORY_PAGE_SIZE);
+    const more = () => panel.element.querySelector('.worklog-history-more');
+    assert.equal(text(more()), 'Show 30 more');
+    more().click();
+    assert.equal(rowIds(panel).length, 60);
+    assert.ok(panel.element.ownerDocument.activeElement === panel.element.querySelectorAll('.issue-key-badge')[30], 'on to the first row just shown');
+    assert.equal(text(more()), 'Show 5 more');
+    more().click();
+    assert.equal(rowIds(panel).length, 65);
+    assert.equal(more(), null);
+
+    type(search(panel), 'KAN');
+    assert.equal(rowIds(panel).length, HISTORY_PAGE_SIZE);
+  });
+
+  it('keeps its element, and what was typed, as new states come in; draws again only when something changed', () => {
+    const { panel } = panelWith(ready());
+    const element = panel.element;
+    type(search(panel), 'login');
+    const list = panel.element.querySelector('.worklog-history-days');
+    panel.update({ state: panel.header() && ready(), baseUrl: 'https://acme.atlassian.net', now: NOW });
+    assert.ok(panel.element === element);
+    assert.equal(search(panel).value, 'login');
+    assert.deepEqual(rowIds(panel), ['11']);
+    assert.ok(panel.element.querySelector('.worklog-history-days') !== list, 'a new state draws the list again');
+
+    const state = ready();
+    panel.update({ state, baseUrl: 'https://acme.atlassian.net', now: NOW });
+    const drawn = panel.element.querySelector('.worklog-history-days');
+    panel.update({ state, baseUrl: 'https://acme.atlassian.net', now: new Date(NOW.getTime() + 60_000) });
+    assert.ok(panel.element.querySelector('.worklog-history-days') === drawn, 'the same state, on the same day');
+  });
+
+  it('shows times in the 12-hour format when chosen', () => {
+    const { panel } = panelWith(ready(), { timeFormat: '12h' });
+    assert.ok(panel.element.classList.contains('is-12h'));
+    assert.equal(text(row(panel, '11').querySelector('.worklog-history-submitted')), 'Submitted at 2:05 PM');
+    assert.equal(text(row(panel, '11').querySelector('.worklog-history-date')), 'Worklog date 03 Nov 2026, 9:00 AM');
+  });
+
+  it('names a submission day today, yesterday, or by its weekday', () => {
+    assert.equal(submittedDayLabel(new Date(2026, 10, 30), NOW), 'Submitted today · 30 Nov 2026');
+    assert.equal(submittedDayLabel(new Date(2026, 10, 29), NOW), 'Submitted yesterday · 29 Nov 2026');
+    assert.equal(submittedDayLabel(new Date(2026, 8, 25), NOW), 'Submitted Friday · 25 Sep 2026');
+  });
+});
+
+describe('Worklog History - in My Work', () => {
+  let restoreDocument;
+  before(() => { restoreDocument = installFakeDocument(); });
+  after(() => restoreDocument());
+
+  function render({ groupOrder, groupsExpanded = { history: false }, history } = {}) {
+    const calls = { groups: [], moves: [] };
+    const panel = history ?? createWorklogHistoryPanel();
+    panel.update({ state: ready(), baseUrl: 'https://acme.atlassian.net', now: NOW });
+    const section = h('section', { id: 'workingIssues' });
+    const options = {
+      state: { status: 'ready', issues: [{ issueId: '1', issueKey: 'KAN-1', issueSummary: 'One' }] },
+      expanded: true,
+      baseUrl: 'https://acme.atlassian.net',
+      pending: { entries: [], site: 'cloud|https://acme.atlassian.net', onEdit() {}, onDiscard() {} },
+      history: panel,
+      groupsExpanded,
+      onGroupToggle: (group, expanded) => calls.groups.push([group, expanded]),
+      groupOrder,
+      onGroupMove: (order) => calls.moves.push(order)
+    };
+    renderWorkingIssues(section, options);
+    return { section, calls, panel, options };
+  }
+  const groupIds = (section) => section.querySelector('.working-issues-body').children.map((el) => el.dataset.group);
+  const toggle = (section, id) => section.querySelector(`#workingIssuesGroupToggle-${id}`);
+  const isOpen = (section, id) => toggle(section, id).getAttribute('aria-expanded') === 'true';
+
+  it('is a third group below Issues and Worklog Queue, with its icon, period, count, and total', () => {
+    const { section, panel } = render();
+    assert.deepEqual(groupIds(section), ['active', 'pending', 'history']);
+    assert.equal(toggle(section, 'history').textContent, 'Worklog History · Last 7 days (3)');
+    assert.ok(toggle(section, 'history').querySelector('.working-issues-group-icon').classList.contains('is-history'));
+    const group = section.querySelector('.working-issues-body').children[2];
+    assert.equal(group.querySelector('.working-issues-group-total').textContent, '3h 00m');
+    assert.ok(section.querySelector('#workingIssuesGroup-history').childNodes[0] === panel.element);
+  });
+
+  it('expands and collapses on its own, never another group', () => {
+    const { section, calls } = render();
+    assert.equal(isOpen(section, 'history'), false);
+    assert.ok(section.querySelector('#workingIssuesGroup-history').classList.contains('hidden'));
+    toggle(section, 'history').click();
+    assert.equal(isOpen(section, 'history'), true);
+    assert.ok(isOpen(section, 'active') && isOpen(section, 'pending'));
+    assert.deepEqual(calls.groups, [['history', true]]);
+    toggle(section, 'active').click();
+    assert.equal(isOpen(section, 'history'), true);
+    assert.deepEqual(calls.groups, [['history', true], ['active', false]]);
+  });
+
+  it('isn\'t shown without its option, as before', () => {
+    const { section, options } = render();
+    renderWorkingIssues(section, { ...options, history: undefined });
+    assert.deepEqual(groupIds(section), ['active', 'pending']);
+  });
+
+  it('keeps the same panel when My Work is drawn again, giving focus back to the search', () => {
+    const { section, panel, options } = render({ groupsExpanded: { history: true } });
+    const input = panel.element.querySelector('.worklog-history-search');
+    input.focus();
+    renderWorkingIssues(section, options);
+    assert.ok(section.querySelector('#workingIssuesGroup-history').childNodes[0] === panel.element);
+    assert.ok(section.ownerDocument.activeElement === input);
+  });
+
+  it('moves with the other groups, in the order saved', () => {
+    const { section, calls } = render({ groupOrder: ['history', 'active', 'pending'] });
+    assert.deepEqual(groupIds(section), ['history', 'active', 'pending']);
+    toggle(section, 'history').dispatchEvent({ type: 'keydown', key: 'ArrowDown', altKey: true, shiftKey: true });
+    assert.deepEqual(groupIds(section), ['active', 'history', 'pending']);
+    assert.deepEqual(calls.moves, [['active', 'history', 'pending']]);
+  });
+});
+
+describe('Worklog History - page wiring', () => {
+  const js = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
+  const functionSource = (name) => {
+    const start = js.indexOf(`function ${name}(`);
+    assert.ok(start >= 0, `${name} exists`);
+    return js.slice(start, js.indexOf('\n}\n', start));
+  };
+
+  it('starts collapsed, remembered in this browser like the other groups', () => {
+    assert.match(js, /history: localStorage\.getItem\('jts-working-issues-history-expanded'\) === 'true'/);
+    assert.match(functionSource('workingIssuesOptions'), /history: worklogHistoryOptions\(\),/);
+  });
+
+  it('asks Jira only while it shows: My Work and the group expanded', () => {
+    const load = functionSource('loadWorklogHistory');
+    assert.match(load, /if \(force\) worklogHistory\.invalidate\(\);\s*if \(!isWorkingIssuesExpanded \|\| !workingIssuesGroupsExpanded\.history\) return;/);
+    assert.match(load, /worklogHistory\.load\(currentClient, historySince\(new Date\(\), worklogHistoryPanel\.days\)\)/);
+    const options = functionSource('workingIssuesOptions');
+    assert.match(options, /if \(expanded\) loadWorklogHistory\(\);/);
+    assert.match(options, /if \(group === 'history' && expanded\) loadWorklogHistory\(\);/);
+  });
+
+  it('loads again on Sync, and after a worklog is logged, edited, deleted, or submitted', () => {
+    assert.match(functionSource('loadAndRenderWorklogs'), /loadWorklogHistory\(\{ force: Boolean\(options\.force\) \}\);/);
+    for (const name of ['openLogWork', 'openEditor', 'deleteWorklogAndRefresh', 'sendPendingWorklog']) {
+      assert.match(functionSource(name), /refreshActiveIssues\(\);\s*loadWorklogHistory\(\{ force: true \}\);/, name);
+    }
+  });
+
+  it('forgets the history without a Jira site, as Issues does', () => {
+    assert.equal(js.split('workingIssues.clear();\n').length, js.split(/workingIssues\.clear\(\);\n\s*worklogHistory\.clear\(\);/).length);
+  });
+
+  it('saves every group\'s place when only some are shown', () => {
+    assert.match(functionSource('moveWorkingIssuesGroups'), /order = normalizeWorkingIssuesGroupOrder\(\[\.\.\.order, \.\.\.workingIssuesGroupOrder\(\)\]\);/);
+  });
+});

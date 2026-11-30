@@ -313,25 +313,30 @@ describe('My Work - group order', () => {
 
 describe('Settings store - My Work group order', () => {
   it('reads the default order when none is saved, or a saved one isn\'t valid', () => {
-    assert.deepEqual(WORKING_ISSUES_GROUP_IDS, ['active', 'pending']);
+    assert.deepEqual(WORKING_ISSUES_GROUP_IDS, ['active', 'pending', 'history']);
     assert.deepEqual(normalizeSettings({}).workingIssuesGroupOrderBySite, {});
-    assert.deepEqual(workingIssuesGroupOrderForSite(normalizeSettings({}), SITE), ['active', 'pending']);
-    assert.deepEqual(workingIssuesGroupOrderForSite(null, SITE), ['active', 'pending']);
-    for (const raw of [null, 'pending', ['x'], [1, 2], {}]) assert.deepEqual(normalizeWorkingIssuesGroupOrder(raw), ['active', 'pending']);
-    assert.deepEqual(normalizeWorkingIssuesGroupOrder(['pending', 'pending', 'x']), ['pending', 'active']);
+    assert.deepEqual(workingIssuesGroupOrderForSite(normalizeSettings({}), SITE), ['active', 'pending', 'history']);
+    assert.deepEqual(workingIssuesGroupOrderForSite(null, SITE), ['active', 'pending', 'history']);
+    for (const raw of [null, 'pending', ['x'], [1, 2], {}]) assert.deepEqual(normalizeWorkingIssuesGroupOrder(raw), ['active', 'pending', 'history']);
+    assert.deepEqual(normalizeWorkingIssuesGroupOrder(['pending', 'pending', 'x']), ['pending', 'active', 'history']);
     assert.deepEqual(normalizeSettings({ workingIssuesGroupOrderBySite: ['pending'] }).workingIssuesGroupOrderBySite, {});
+  });
+
+  it('reads an order saved before Worklog History existed with Worklog History last', () => {
+    const settings = normalizeSettings({ workingIssuesGroupOrderBySite: { [SITE]: ['pending', 'active'] } });
+    assert.deepEqual(workingIssuesGroupOrderForSite(settings, SITE), ['pending', 'active', 'history']);
   });
 
   it('saves one site\'s order, keeps every other site\'s, and reads it back per site', async () => {
     const area = createMemoryStorageArea({ workingIssuesGroupOrderBySite: { [OTHER_SITE]: ['active', 'pending'] }, showRecentlyLoggedIssues: true });
     const store = createSettingsStore(area);
-    await store.saveWorkingIssuesGroupOrder(SITE, ['pending', 'active']);
+    await store.saveWorkingIssuesGroupOrder(SITE, ['history', 'pending', 'active']);
     const { workingIssuesGroupOrderBySite } = await area.get(['workingIssuesGroupOrderBySite']);
-    assert.deepEqual(workingIssuesGroupOrderBySite, { [OTHER_SITE]: ['active', 'pending'], [SITE]: ['pending', 'active'] });
+    assert.deepEqual(workingIssuesGroupOrderBySite, { [OTHER_SITE]: ['active', 'pending'], [SITE]: ['history', 'pending', 'active'] });
     const settings = await store.load();
-    assert.deepEqual(workingIssuesGroupOrderForSite(settings, SITE), ['pending', 'active']);
-    assert.deepEqual(workingIssuesGroupOrderForSite(settings, OTHER_SITE), ['active', 'pending']);
-    assert.deepEqual(workingIssuesGroupOrderForSite(settings, siteId('cloud', 'https://other.atlassian.net')), ['active', 'pending']);
+    assert.deepEqual(workingIssuesGroupOrderForSite(settings, SITE), ['history', 'pending', 'active']);
+    assert.deepEqual(workingIssuesGroupOrderForSite(settings, OTHER_SITE), ['active', 'pending', 'history']);
+    assert.deepEqual(workingIssuesGroupOrderForSite(settings, siteId('cloud', 'https://other.atlassian.net')), ['active', 'pending', 'history']);
     assert.equal(settings.showRecentlyLoggedIssues, true, 'other settings kept');
   });
 
@@ -339,7 +344,7 @@ describe('Settings store - My Work group order', () => {
     const area = createMemoryStorageArea();
     const store = createSettingsStore(area);
     await assert.rejects(store.saveWorkingIssuesGroupOrder('', ['pending', 'active']), /site is required/);
-    for (const ids of [['pending'], ['pending', 'pending'], ['pending', 'active', 'x'], 'pending', null]) {
+    for (const ids of [['pending'], ['pending', 'active'], ['pending', 'pending', 'history'], ['pending', 'active', 'history', 'x'], 'pending', null]) {
       await assert.rejects(store.saveWorkingIssuesGroupOrder(SITE, ids), /isn't valid/);
     }
     assert.equal((await area.get(['workingIssuesGroupOrderBySite'])).workingIssuesGroupOrderBySite, undefined);
