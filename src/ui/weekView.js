@@ -38,8 +38,6 @@ const LONG_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
   year: 'numeric'
 });
 
-// The add button's accessible label ("26 October").
-const DAY_LABEL_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
 
 // What Issues says while Active's issues load, and when Jira's answer has no message of its own.
 const WORKING_ISSUES_LOADING = 'Retrieving issues from Jira…';
@@ -2157,8 +2155,8 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
 
   const countLabel = `${selectedDay.worklogCount} ${selectedDay.worklogCount === 1 ? 'worklog' : 'worklogs'}`;
   const addButton = onAddWorklog && h('button', {
-    type: 'button', class: 'day-add-btn', 'data-date-key': selectedDay.dateKey, title: 'Add worklog',
-    'aria-label': `Add worklog for ${selectedDay.dayName}, ${DAY_LABEL_FORMAT.format(selectedDay.date)}`
+    // Logs work on today, whichever day is selected (the panel's date can be changed there).
+    type: 'button', class: 'day-add-btn', 'data-date-key': selectedDay.dateKey, title: 'Add worklog', 'aria-label': 'Add worklog'
   },
   buttonIcon(
     svg('line', { x1: '12', y1: '5', x2: '12', y2: '19' }),

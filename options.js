@@ -2207,24 +2207,32 @@ function selectedDayFocusTarget() {
 }
 
 /**
- * Opens the Log work panel on the given day, for an issue or, with `issue` null, for an
- * issue the user finds in the panel by its key.
+ * Opens the Log work panel for an issue or, with `issue` null, for an issue the user finds in the
+ * panel by its key. Whichever button opened it, the date starts on today and the start time on
+ * now; today is selected in the calendar when it's in the displayed week, since the selected day
+ * is the day being logged.
  *
  * @param {object} options
  * @param {object | null} options.issue - `issueId`, `issueKey`, `issueSummary`, `issueStatus`
- * @param {string} options.dateKey - Day the date field starts on
  * @param {() => HTMLElement | null} options.returnFocusTo - Element to focus once the panel closes
  */
-function openLogWork({ issue, dateKey, returnFocusTo }) {
+function openLogWork({ issue, returnFocusTo }) {
   const client = currentClient;
   if (!client) return;
+
+  const now = new Date();
+  const today = getLocalDateKey(now);
+  if (currentAggregatedData?.weekDays.some((d) => d.dateKey === today)) {
+    selectedDateKey = today;
+    updateSelectedDayMetric(today);
+  }
 
   worklogEditor = openWorklogEditor(worklogEditorRoot, {
     timeFormat,
     mode: 'create',
     worklog: issue,
     baseUrl: client.baseUrl,
-    initialForm: toNewWorklogForm({ dateKey }),
+    initialForm: toNewWorklogForm({ dateKey: today, now }),
     // Shown beside the issue's key once there's an issue and the timer's state is known; choosing an
     // issue never starts a timer.
     timer: logWorkTimerOptions(),
@@ -2276,7 +2284,7 @@ function openLogWork({ issue, dateKey, returnFocusTo }) {
 /**
  * Opens the Log work panel for the issue of a worklog in the displayed week (the card's
  * + button). The issue comes from the week already loaded, so opening makes no Jira requests.
- * The date defaults to the selected day and the start time to now.
+ * The date defaults to today and the start time to now (openLogWork()).
  * @param {string} worklogId - A worklog on the issue to log work against
  */
 function startLogWork(worklogId) {
@@ -2293,7 +2301,6 @@ function startLogWork(worklogId) {
       issueSummary: source.issueSummary,
       issueStatus: source.issueStatus
     },
-    dateKey: selectedDateKey,
     // Back to the + button it was opened from
     returnFocusTo: () => daysContainer.querySelector(`.worklog-log-btn[data-worklog-id="${CSS.escape(worklogId)}"]`)
   });
@@ -2301,7 +2308,7 @@ function startLogWork(worklogId) {
 
 /**
  * Opens the Log work panel for an issue in My Work or the Weekly Summary (the row's + button).
- * Like a worklog card's + button, the date defaults to the selected day and the start time to now.
+ * Like a worklog card's + button, the date defaults to today and the start time to now.
  * @param {{ issueId: string, issueKey: string, issueSummary: string, issueStatus?: object | null }} issue
  * @param {string} [buttonClass] - The + button's class, which gets focus back once the panel closes
  */
@@ -2316,28 +2323,26 @@ function startLogWorkOnIssue(issue, buttonClass = 'working-issue-log-btn') {
       issueSummary: issue.issueSummary,
       issueStatus: issue.issueStatus
     },
-    dateKey: selectedDateKey,
     // Back to the + button it was opened from
     returnFocusTo: () => daysContainer.querySelector(`.${buttonClass}[data-issue-key="${CSS.escape(issue.issueKey)}"]`)
   });
 }
 
 /**
- * Opens the Log work panel on a day (the + button in the selected day's panel). The date
- * starts on that day, and the user finds the issue in the panel by its key.
- * @param {string} dateKey - YYYY-MM-DD
+ * Opens the Log work panel from the + button in the selected day's panel. Like the other + buttons,
+ * the date starts on today and the start time on now; the user finds the issue in the panel by
+ * its key.
+ * @param {string} dateKey - The selected day the button was on (YYYY-MM-DD)
  */
 function startLogWorkOnDay(dateKey) {
   closeDrawers();
   if (worklogEditor && !worklogEditor.requestClose()) return;
   if (!currentAggregatedData?.weekDays.some((d) => d.dateKey === dateKey)) return;
 
-  selectedDateKey = dateKey;
-  updateSelectedDayMetric(dateKey);
   openLogWork({
     issue: null,
-    dateKey,
-    returnFocusTo: () => daysContainer.querySelector(`.day-add-btn[data-date-key="${dateKey}"]`)
+    // Back to the + button, on whichever day is selected once the panel closes
+    returnFocusTo: () => daysContainer.querySelector('.day-add-btn')
   });
 }
 

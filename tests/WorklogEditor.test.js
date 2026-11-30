@@ -1,5 +1,6 @@
 process.env.TZ = 'Europe/London';
 
+import { readFileSync } from 'node:fs';
 import { describe, it, before, after, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeDocument, toHtml } from './support/fakeDom.js';
@@ -834,4 +835,24 @@ describe('WorklogEditor panel - closing', () => {
     root.querySelector('[data-action="discard"]').click();
     assert.deepEqual(closed, ['closed']);
   });
+});
+
+describe('Log work - the date it opens on (options.js)', () => {
+  const js = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
+  const functionSource = (name) => {
+    const start = js.indexOf(`function ${name}(`);
+    assert.ok(start >= 0, `${name} exists`);
+    return js.slice(start, js.indexOf('\n}\n', start));
+  };
+
+  it('opens Log work on today and now from every + button, selecting today when it\'s in the week', () => {
+    const open = functionSource('openLogWork');
+    assert.match(open, /const now = new Date\(\);\s*const today = getLocalDateKey\(now\);/);
+    assert.match(open, /if \(currentAggregatedData\?\.weekDays\.some\(\(d\) => d\.dateKey === today\)\) \{\s*selectedDateKey = today;\s*updateSelectedDayMetric\(today\);/);
+    assert.match(open, /initialForm: toNewWorklogForm\(\{ dateKey: today, now \}\),/);
+    for (const name of ['startLogWork', 'startLogWorkOnIssue', 'startLogWorkOnDay']) {
+      assert.doesNotMatch(functionSource(name), /dateKey: |selectedDateKey = /, `${name} leaves the date to openLogWork()`);
+    }
+  });
+
 });
