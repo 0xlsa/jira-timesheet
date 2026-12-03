@@ -2,6 +2,103 @@
   "channel": "development",
   "releases": [
     {
+      "version": "1.2.3",
+      "date": "2026-12-03",
+      "sections": [
+        {
+          "type": "Added",
+          "items": [
+            {
+              "text": "Working Hours & Targets in Settings: set the hours you're expected to work each weekday, for full-time, part-time, or uneven schedules. The weekly total is the sum of the days; enter a total to spread it evenly across your working days. Without a schedule of your own, it's 8 hours, Monday to Friday.",
+              "highlight": true,
+              "subitems": [
+                "The weekday cards' totals and progress bars show each day against its target: amber below it, blue once it's reached, and green when it's exceeded by more than the overtime threshold you choose, as a percentage of each day's target (30% by default) or, in a linked field, as the time it adds to your first working day. Settings shows when overtime starts for each daily target. Days off and public holidays are neutral, and today and the days ahead are never shown as below target.",
+                "The Weekly Summary opens with the week's hours: total logged and weekly target side by side, how far you are from schedule so far (extra time, behind schedule, or on target), and a bar with the share of the target reached and the time remaining. Worklogs and Jira issues follow in a compact row. Each day's bar in Daily totals takes its status color, as on the weekday cards.",
+                "The Daily view shows the week's progress below the weekday cards: the time logged against the weekly target as a bar, and whether you're behind schedule, on target, or have extra time, and by how much, comparing what you logged with what's expected so far: the targets of the days already over, and today's as far as you've logged it, so the hours you haven't worked yet today never count against you (the whole week once it's over). It takes the colors chosen for below target, target reached, and overtime.",
+                "A public holiday on a working day counts as a day off. With several countries selected, choose whose holidays count with Primary holiday country, in Public Holidays' settings. Upcoming Public Holidays marks that country with a green circle before the flag. Removing it passes the choice to another of your countries. Choose its mark with Primary country indicator, below the countries: a green circle (the default), a green checkmark, or a favorite star. The flags, names, and dates stay lined up whichever you choose.",
+                "Turn it off with Enable Working Hours & Targets to go back to the usual day cards. Your schedule and colors are kept for when you turn it on again.",
+                "Choose the color of each status in Status Colors: amber, orange, green, purple, blue, red, teal, or grey. Reset to defaults brings back amber, blue, and green.",
+                "The section expands and collapses like Jira Connection; collapsed, it shows your weekly target."
+              ]
+            },
+            {
+              "text": "Log work has a Save button beside Log work. It keeps the work in the Worklog Queue, under Pending, without sending it to Jira, so you can submit it later. The form is checked as Log work checks it, and the new pending worklog is highlighted in the queue.",
+              "highlight": false
+            },
+            {
+              "text": "A worklog under Pending in the Worklog Queue has a play button that starts the timer from it. The timer keeps the worklog's issue, date and start time, and comment, and counts on from its duration. While it runs, the worklog is the timer rather than a row in the queue, so it's never listed twice. Stopping the timer puts it back under Pending with the time added, to edit, submit, or leave for later. A timer already running on another issue stops first and waits in the queue, as when you start one from Issues. Nothing goes to Jira until you submit it.",
+              "highlight": false
+            },
+            {
+              "text": "Edit pending worklog has a Submit to Jira button beside Save. It sends the form's values, saved or not, and closes the panel once Jira has the worklog. If Jira refuses it, the panel stays open and says why.",
+              "highlight": false
+            },
+            {
+              "text": "A worklog you've just saved is highlighted in its list for 3 seconds: a soft green band with a check, which brightens once and then fades away. This covers logging work, editing a worklog, saving a pending worklog, and a pending worklog submitted to Jira, once it shows in the week.",
+              "highlight": false
+            },
+            {
+              "text": "Public Holidays can show the holidays of several countries at once. Add each country from the list in Settings, and remove one with its ✕ button. A country you selected before is kept.",
+              "highlight": true,
+              "subitems": [
+                "The weekday cards show the flags of the countries with a holiday that day, after the weekday's name: up to two flags, then \"+N\" for the others (one flag and \"+N\" on a narrow card). Hover over them, or select the day, to see each holiday with its country and date."
+              ]
+            },
+            {
+              "text": "The Next Public Holiday banner is now Upcoming Public Holidays: the next public holiday in each of your selected countries, however far away, in date order, each with its country's flag and name, its festive icon, and its date. Click a holiday to go to its week.",
+              "highlight": false,
+              "subitems": [
+                "Click the banner's header to expand or collapse it. Its header always shows how many holidays are coming and the date of the next one. It stays as you left it.",
+                "Boxing Day, St. Stephen's Day, and the Day of Goodwill on December 26 have their own icon, a gift.",
+                "The Show Next Public Holiday setting is now Show Upcoming Public Holidays, and keeps its value."
+              ]
+            },
+            {
+              "text": "Calendar Preferences in Settings, before Working Hours & Targets: choose whether your weeks start on Monday (the default) or Sunday. Sunday weeks run Sunday to Saturday everywhere: the weekday cards, the week's dates, Previous and Next week, the week picker, the Weekly Summary, the weekly totals, and the weekly target and progress. Working Hours & Targets lists the weekdays from the same day. Week numbers still follow ISO 8601: a week starting on Sunday takes the number of its Monday. The section expands and collapses like the others; collapsed, it shows your week (\"Mon–Sun\" or \"Sun–Sat\").",
+              "highlight": false,
+              "subitems": [
+                "Choose the time format in the same section: 24-hour (the default, such as 13:45) or 12-hour (such as 1:45 PM). It applies to every time shown: worklog start times, the Worklog Queue, the delete confirmation, the connection test, and the start time field in Log work and Edit worklog, where you can type a time either way. Only how times are shown changes: durations and what's sent to Jira stay the same. Collapsed, the section shows both choices (\"Mon–Sun · 24-hour\")."
+              ]
+            },
+            {
+              "text": "The week navigation shows the week's ISO 8601 number after its dates, on the same line: \"Nov 23 – 29, 2026 · Week 48\". It follows ISO 8601 whichever day your weeks start on, also around New Year.",
+              "highlight": false
+            },
+            {
+              "text": "Worklog History, a third view beside Daily and Weekly Summary: the worklogs you submitted to Jira in the last 7 days, newest first, grouped by the day you submitted them, with each day's total. It lists every worklog of yours, whether it was logged in Jira, in Timesheet for Jira, or in another tool, so you can spot a mistake, such as too many hours on an issue or work logged against the wrong date.",
+              "highlight": true,
+              "subitems": [
+                "Each row shows when you submitted the worklog, its issue (the key and summary open it in Jira), its worklog date (the day the work was logged against), its duration, and its comment. When the worklog date isn't the day you submitted it, the row says how far apart they are (\"27 days earlier\"), in amber for a later date. A worklog changed since it was submitted is marked Edited.",
+                "Choose a longer period with Submitted: the last 7, 14, 30, 45, or 90 days. Search by issue key or summary; Clear search shows every worklog again. Sort lists them Newest first (the default) or Oldest first, by when you submitted them: the days and the worklogs in each day; your choice is remembered in this browser. The period, the search, and the order work together, and the line above the list counts the worklogs shown and their total time.",
+                "It asks Jira for your worklogs only once you open it, and again on Sync or after you log, edit, delete, or submit a worklog here. It stays open, with your search and filters, as you move between weeks. It's for reviewing your worklogs: change them from the week, as before."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "Changed",
+          "items": [
+            {
+              "text": "Log work opens on today's date and the current time, whichever + button opened it: the selected day's, a worklog's, or an issue's in Issues or the Weekly Summary. Today is selected in the week when it's shown; choose another day in the calendar, or change the date, to log work on it.",
+              "highlight": false
+            },
+            {
+              "text": "The Weekly Summary shows Daily totals before Time distribution.",
+              "highlight": false
+            },
+            {
+              "text": "My Work shows a running or paused timer in a container of its own, under its header: Active timer (or Timer paused), then the issue's key and summary with the time, Pause or Resume, and Stop. The header has just My Work's title. The timer still shows while My Work is collapsed.",
+              "highlight": false
+            },
+            {
+              "text": "In Settings, Additional Assignment Fields and Public Holidays expand and collapse from their headers, like Jira Connection, and start collapsed. Collapsed, each header sums up its settings: how many fields you chose (\"3 fields\", or \"Not configured\"), and how many countries (\"2 countries\", or \"Disabled\" while it's off).",
+              "highlight": false
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.2",
       "date": "2026-11-16",
       "sections": [

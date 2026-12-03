@@ -12,7 +12,8 @@ const {
 } = await import('../src/ui/deleteWorklogDialog.js');
 
 // Start times use the locale's default time format, like the worklog cards.
-const localTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// 12:00 UTC on 21 October is 14:00 in Rome (CEST), in the default 24-hour format.
+const localTime = () => '14:00';
 
 
 const worklog = {
@@ -32,6 +33,11 @@ describe('Delete worklog dialog - details', () => {
     assert.equal(details.date, 'Wednesday, 21 October 2026');
     assert.equal(details.startTime, localTime('2026-10-21T12:00:00.000Z'));
     assert.equal(details.duration, '2h 00m');
+  });
+
+  it('shows the start time in the time format, the rest unchanged', () => {
+    assert.equal(describeWorklogForDeletion(worklog, '24h').startTime, '14:00');
+    assert.deepEqual(describeWorklogForDeletion(worklog, '12h'), { ...describeWorklogForDeletion(worklog), startTime: '2:00 PM' });
   });
 
   it('uses the local date for a start near midnight', () => {

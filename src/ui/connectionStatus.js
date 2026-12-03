@@ -4,6 +4,7 @@
  */
 
 import { h, svg } from './dom.js';
+import { formatClockTime } from '../worklog/worklogUtils.js';
 
 /** Status area class for each kind of status, next to `status-container`. */
 export const STATUS_CLASSES = {
@@ -19,7 +20,8 @@ const headerIcon = (...shapes) => svg('svg', {
 
 const header = (icon, text) => h('div', { class: 'status-header' }, icon, h('span', {}, text));
 
-const timeOf = (payload) => new Date(payload.testedAt || Date.now()).toLocaleTimeString();
+// When the test ran, to the second, in the time format ("14:05:07" or "2:05:07 PM").
+const timeOf = (payload) => formatClockTime(new Date(payload.testedAt || Date.now()), payload.timeFormat, { seconds: true });
 
 /**
  * Builds the status area contents.
@@ -33,6 +35,7 @@ const timeOf = (payload) => new Date(payload.testedAt || Date.now()).toLocaleTim
  * @param {string} [payload.title] - info, and error (default "Connection Failed")
  * @param {string} [payload.message] - info
  * @param {string} [payload.testedAt] - success and error
+ * @param {'24h' | '12h'} [payload.timeFormat='24h'] - success and error: how the time it ran is shown
  * @returns {Node[]}
  */
 export function renderConnectionStatus(type, payload = {}) {

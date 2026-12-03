@@ -8,7 +8,7 @@
  */
 
 import { h } from './dom.js';
-import { formatDuration } from '../worklog/worklogUtils.js';
+import { formatClockTime, formatDuration } from '../worklog/worklogUtils.js';
 
 // Same "Wednesday, 21 October 2026" shape as the day panel heading in weekView.js.
 const WEEKDAY_FORMAT = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
@@ -24,12 +24,14 @@ export const DELETE_WORDING = {
 };
 
 /**
- * Describes a worklog for the confirmation, in the browser's local time zone.
+ * Describes a worklog for the confirmation, in the browser's local time zone, its start time in
+ * the time format ("09:30" or "9:30 AM").
  *
  * @param {{ issueKey: string, issueSummary?: string, started: string | Date, timeSpentSeconds: number }} worklog
+ * @param {'24h' | '12h'} [timeFormat='24h']
  * @returns {{ issueKey: string, issueSummary: string, date: string, startTime: string, duration: string }}
  */
-export function describeWorklogForDeletion(worklog) {
+export function describeWorklogForDeletion(worklog, timeFormat) {
   const started = new Date(worklog.started);
   const valid = !isNaN(started.getTime());
 
@@ -37,7 +39,7 @@ export function describeWorklogForDeletion(worklog) {
     issueKey: worklog.issueKey || '',
     issueSummary: worklog.issueSummary || '',
     date: valid ? `${WEEKDAY_FORMAT.format(started)}, ${LONG_DATE_FORMAT.format(started)}` : '',
-    startTime: valid ? started.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+    startTime: valid ? formatClockTime(started, timeFormat) : '',
     duration: formatDuration(worklog.timeSpentSeconds, { padZeroMinutes: true, alwaysShowHours: true })
   };
 }

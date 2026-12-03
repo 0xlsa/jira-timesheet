@@ -297,3 +297,133 @@ describe('Submitting a pending worklog - outcomes', () => {
     assert.doesNotMatch(JSON.stringify((await page.storage.get(TIME_TRACKING_KEY))[TIME_TRACKING_KEY]), /token|dev@example\.com/);
   });
 });
+
+describe('Submitting a pending worklog with unsaved edits (Edit pending worklog panel)', () => {
+  // What the panel started from: the stored values.
+  const expectedOf = (page) => ({ startedAt: page.entry.startedAt, timeSpentSeconds: page.entry.timeSpentSeconds, comment: page.entry.comment });
+  const EDITS = { startedAt: T0 + 3_600_000, timeSpentSeconds: 2700, comment: 'Reviewed the guide' };
+
+  it('sends the edited values, never the stored ones, once, then removes the pending worklog', async () => {
+    const page = await pageWithPending();
+    const { client, posts } = jira(created);
+
+    const result = await submit(page, client, { expected: expectedOf(page), changes: EDITS });
+
+    assert.equal(result.status, 'submitted');
+    assert.equal(posts().length, 1);
+    assert.equal(posts()[0].body.started, '2026-10-26T10:15:00.000+0000');
+    assert.equal(posts()[0].body.timeSpentSeconds, 2700);
+    assert.equal(posts()[0].body.comment.content[0].content[0].text, 'Reviewed the guide');
+    assert.deepEqual(page.pending(), []);
+  });
+
+  it('leaves fields without a change as stored, to the second', async () => {
+    const page = await pageWithPending({ seconds: 1530 });
+    const { client, posts } = jira(created);
+    await submit(page, client, { expected: expectedOf(page), changes: { comment: 'Only the comment' } });
+    assert.equal(posts()[0].body.timeSpentSeconds, 1530);
+    assert.equal(posts()[0].body.started, '2026-10-26T09:15:00.000+0000');
+  });
+
+  it('stores the edits in the same write that marks it as being submitted', async () => {
+    const page = await pageWithPending();
+    let answer;
+    const { client } = jira((request) => new Promise((resolve) => { answer = () => resolve(created(request)); }));
+    const writes = [];
+    const set = page.storage.set;
+    page.storage.set = async (items) => {
+      writes.push(structuredClone(items[TIME_TRACKING_KEY].pending));
+      return set.call(page.storage, items);
+    };
+
+    const submitting = submit(page, client, { expected: expectedOf(page), changes: EDITS });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(writes.length, 1);
+    const [marked] = writes[0];
+    assert.equal(marked.submission.state, 'submitting');
+    assert.deepEqual([marked.startedAt, marked.timeSpentSeconds, marked.comment], [EDITS.startedAt, 2700, 'Reviewed the guide']);
+    assert.equal(marked.stoppedAt, EDITS.startedAt + 2700 * 1000);
+    // A second click (or tab) can't send it again meanwhile.
+    await assert.rejects(submit(page, client, { changes: EDITS }), /already being submitted/);
+
+    answer();
+    assert.equal((await submitting).status, 'submitted');
+    assert.deepEqual(page.pending(), []);
+  });
+
+  it('keeps the edited worklog pending when Jira refuses it, and a retry sends the edited values', async () => {
+    const page = await pageWithPending();
+    let refuse = true;
+    const { client, posts } = jira((request) => (refuse ? json(400, { errorMessages: ['Worklog is invalid.'] }) : created(request)));
+
+    const result = await submit(page, client, { expected: expectedOf(page), changes: EDITS });
+    assert.equal(result.status, 'failed');
+    assert.equal(result.entry.timeSpentSeconds, 2700);
+    assert.equal(page.pending()[0].submission.state, 'failed');
+    assert.equal(page.pending()[0].timeSpentSeconds, 2700, 'what was sent is what is stored');
+
+    refuse = false;
+    const stored = { startedAt: EDITS.startedAt, timeSpentSeconds: 2700, comment: 'Reviewed the guide' };
+    assert.equal((await submit(page, client, { expected: stored, changes: EDITS })).status, 'submitted');
+    assert.deepEqual(posts().map((p) => p.body.timeSpentSeconds), [2700, 2700]);
+    assert.deepEqual(page.pending(), []);
+  });
+
+  it('after an uncertain submission of edits, checks Jira for the edited values and never sends them twice', async () => {
+    const page = await pageWithPending();
+    let jiraHasIt = false;
+    const { client, posts } = jira((request) => {
+      if (request.method === 'POST') {
+        jiraHasIt = true;
+        throw new TypeError('Failed to fetch');
+      }
+      if (request.url.pathname.endsWith('/myself')) return json(200, ME);
+      return json(200, { startAt: 0, total: 1, worklogs: jiraHasIt ? [{ id: '50001', author: ME, started: '2026-10-26T10:15:00.000+0000', timeSpentSeconds: 2700 }] : [] });
+    });
+
+    assert.equal((await submit(page, client, { expected: expectedOf(page), changes: EDITS })).status, 'uncertain');
+    const stored = { startedAt: EDITS.startedAt, timeSpentSeconds: 2700, comment: 'Reviewed the guide' };
+
+    // Edited again: refused, since Jira may have it; nothing is sent or stored.
+    await assert.rejects(submit(page, client, { expected: stored, changes: { ...EDITS, comment: 'Changed again' } }),
+      /Jira may already have KAN-20's worklog, so it can't be edited/);
+    assert.equal(page.pending()[0].comment, 'Reviewed the guide');
+
+    // The same values again (the panel's form, unchanged): Jira is checked first.
+    const result = await submit(page, client, { expected: stored, changes: EDITS });
+    assert.equal(result.status, 'already-in-jira');
+    assert.equal(posts().length, 1, 'sent once only');
+    assert.deepEqual(page.pending(), []);
+  });
+
+  it('refuses edits under a minute, storing and sending nothing; raising a short session to a minute submits it', async () => {
+    const page = await pageWithPending({ seconds: 45 });
+    const { client, posts } = jira(created);
+
+    await assert.rejects(submit(page, client, { expected: expectedOf(page), changes: { comment: 'Call' } }), /at least 1 minute/);
+    assert.equal(page.pending()[0].comment, 'Wrote the setup guide');
+    assert.equal(posts().length, 0);
+
+    assert.equal((await submit(page, client, { expected: expectedOf(page), changes: { timeSpentSeconds: 60 } })).status, 'submitted');
+    assert.equal(posts()[0].body.timeSpentSeconds, 60);
+  });
+
+  it('refuses edits to a worklog changed in another tab, storing and sending nothing', async () => {
+    const page = await pageWithPending();
+    const { client, requests } = jira(created);
+    const expected = expectedOf(page);
+    await page.store.updatePending(page.entry.id, { comment: 'Other tab' });
+    await assert.rejects(submit(page, client, { expected, changes: EDITS }), /changed in another tab/);
+    assert.equal(requests.length, 0);
+    assert.equal(page.pending()[0].comment, 'Other tab');
+    assert.equal(page.pending()[0].submission, undefined);
+  });
+
+  it('refuses invalid edits before anything is stored', async () => {
+    const page = await pageWithPending();
+    const { client, requests } = jira(created);
+    await assert.rejects(submit(page, client, { changes: { timeSpentSeconds: -1 } }), /valid date, start time, and duration/);
+    assert.equal(requests.length, 0);
+    assert.equal(page.pending()[0].submission, undefined);
+  });
+});

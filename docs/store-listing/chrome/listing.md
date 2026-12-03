@@ -47,7 +47,7 @@ FEATURES
 
 • Delete worklogs safely: Review the details of a worklog before confirming its deletion.
 
-• Public holidays (optional): Choose a country to see its official public holidays on your timesheet, plus the next upcoming one.
+• Public holidays (optional): Choose one or more countries to see their official public holidays on your timesheet, plus each country's next holiday, however far away.
 
 • What's New: See what each update brings, with a short summary of the highlights after the extension updates.
 
@@ -65,7 +65,7 @@ JIRA COMPATIBILITY
 
 PRIVACY
 
-Your Jira address, authentication token, settings, custom views, timer, and pending worklogs are stored locally in your browser. The extension communicates with the Jira instance you configure over HTTPS. If you turn on public holidays, it also requests holiday dates from the public Nager.Date service, sending only the country you chose and the year. It does not use analytics or display ads, and it never sends your Jira data or token anywhere other than your Jira instance.
+Your Jira address, authentication token, settings, custom views, timer, and pending worklogs are stored locally in your browser. The extension communicates with the Jira instance you configure over HTTPS. If you turn on public holidays, it also requests holiday dates from the public Nager.Date service, sending only the countries you chose and the year. It does not use analytics or display ads, and it never sends your Jira data or token anywhere other than your Jira instance.
 
 PLEASE NOTE
 

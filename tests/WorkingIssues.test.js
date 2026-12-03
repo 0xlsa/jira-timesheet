@@ -802,7 +802,7 @@ describe('WeekView - My Work section', () => {
         workingIssues: { state: { status: 'loading' }, expanded: true }
       });
       assert.deepEqual(container.childNodes.map((node) => node.className.split(' ')[0]), ['week-views', 'working-issues'], `dayExpanded: ${dayExpanded}`);
-      assert.deepEqual(container.querySelector('#dailyView').childNodes.map((node) => node.className.split(' ')[0]), ['week-strip', 'day-panel']);
+      assert.deepEqual(container.querySelector('#dailyView').childNodes.map((node) => node.className.split(' ')[0]), ['week-strip', 'week-progress', 'day-panel']);
       assert.equal(container.childNodes[1].id, 'workingIssues');
     }
   });

@@ -5,7 +5,7 @@
  */
 
 import { createJiraClient } from './src/jira/createJiraClient.js';
-import { getMondayOfWeek } from './src/worklog/worklogUtils.js';
+import { getWeekStart } from './src/worklog/worklogUtils.js';
 import { loadWeek } from './src/worklog/weeklyWorklogService.js';
 import { createSettingsStore } from './src/settings/settingsStore.js';
 import { ext, isExtensionContext, createPlatform } from './src/compat/browser-api.js';
@@ -53,7 +53,10 @@ if (isExtensionContext()) {
       }
 
       if (message.action === 'FETCH_WORKLOGS') {
-        handleFetchWorklogs(message.payload)
+        // Without a start date, the current week starts on the saved first day of the week.
+        createSettingsStore(createPlatform().storage).load()
+          .then(({ firstDayOfWeek }) => firstDayOfWeek, () => undefined)
+          .then((firstDayOfWeek) => handleFetchWorklogs(message.payload && { firstDayOfWeek, ...message.payload }))
           .then((result) => sendResponse(result))
           .catch((err) => {
             sendResponse({
@@ -111,8 +114,10 @@ async function handleTestConnection(payload) {
  * @param {'cloud' | 'server'} payload.deploymentType
  * @param {string} [payload.email]
  * @param {string} payload.token
- * @param {string | Date} [payload.startDate]
+ * @param {string | Date} [payload.startDate] - The week's first day; the current week's when missing
  * @param {string | Date} [payload.endDate]
+ * @param {'monday' | 'sunday'} [payload.firstDayOfWeek='monday'] - The first day of the current
+ *   week, when there's no start date (Calendar Preferences' Week starts on)
  * @param {object} [clientOptions] - Passed to JiraClient (e.g. fetchFn in tests)
  * @returns {Promise<object>}
  */
@@ -130,7 +135,7 @@ export async function handleFetchWorklogs(payload, clientOptions = {}) {
   }
 
   const week = await loadWeek(client, {
-    monday: payload.startDate ? new Date(payload.startDate) : getMondayOfWeek(new Date()),
+    monday: payload.startDate ? new Date(payload.startDate) : getWeekStart(new Date(), payload.firstDayOfWeek),
     sunday: payload.endDate ? new Date(payload.endDate) : undefined
   });
 

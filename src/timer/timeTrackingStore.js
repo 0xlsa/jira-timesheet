@@ -18,10 +18,11 @@
  * - running: null, or { id, site, issueId, issueKey, issueSummary, startedAt, accumulatedMs, resumedAt, comment? }
  *   `startedAt` is the session's start (the worklog's start in Jira); `accumulatedMs` the active time
  *   banked by pauses, and by the duration already entered when a timer starts from the Log work
- *   form (see start()); `resumedAt` when the current active stretch began (its start, for a timer
+ *   form (see start()) or the duration of the Pending worklog it continues (see startFromPending());
+ *   `resumedAt` when the current active stretch began (its start, for a timer
  *   started from the form with no duration), or null while paused.
- *   `comment` is the work description the timer started with (from the Log work form), absent
- *   without one; its pending worklog keeps it.
+ *   `comment` is the work description the timer started with (from the Log work form, or the
+ *   Pending worklog it continues), absent without one; its pending worklog keeps it.
  * - pending: [{ id, site, issueId, issueKey, issueSummary, startedAt, stoppedAt, timeSpentSeconds, comment,
  *   classification?, submission? }] `submission` is set while a submission to Jira runs or after one didn't
  *   succeed: { state: 'submitting' | 'failed' | 'uncertain', at, message? } (see submissionStatus()).
@@ -529,6 +530,65 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
     },
 
     /**
+     * Continues a Pending worklog as the running timer (its row's Play button), in one write: the
+     * worklog leaves the Worklog Queue and becomes the timer, so it's never in both. The timer keeps
+     * its issue, start (the worklog's date and time in Jira), and comment, and its duration is banked
+     * as active time, counting on from now, as a timer started from the Log work form with a
+     * duration. Stopping it puts the worklog back under Pending with all of that and the time added,
+     * to edit, submit, or leave there; nothing goes to Jira.
+     *
+     * A timer running or paused stops first and becomes a pending worklog, as start() does. Refused
+     * for a worklog that isn't under Pending (On Hold or a custom group), that's being submitted or
+     * that Jira may already have, that was tracked on another Jira site, or that starts later than
+     * now (there's no time to count yet). A failed submission is forgotten, as after an edit: it
+     * created nothing in Jira, and the duration it was for is changing.
+     *
+     * @param {string} id
+     * @param {{ site: string }} options - The connected Jira site's ID
+     * @returns {Promise<{ state: object, running: object, stopped: object | null, resumed: object }>}
+     *   `resumed` is the pending worklog the timer continues; `stopped` the one the timer it replaced left
+     * @throws {TimeTrackingError} PENDING_NOT_FOUND, SUBMISSION_IN_PROGRESS, SUBMISSION_UNCERTAIN,
+     *   INVALID_CLASSIFICATION, OTHER_SITE, or INVALID_TIMER_START
+     */
+    startFromPending(id, { site } = {}) {
+      return transition((state) => {
+        const resumed = state.pending.find((entry) => entry.id === id);
+        if (!resumed) throw pendingNotFound();
+        const at = now();
+        refuseWhileSubmitted(resumed, at);
+        if (classificationOf(resumed) !== DEFAULT_CLASSIFICATION) {
+          throw new TimeTrackingError(
+            `${resumed.issueKey}'s worklog isn't under Pending, so its timer can't start. Move it to Pending first.`,
+            'INVALID_CLASSIFICATION');
+        }
+        if (resumed.site !== site) {
+          throw new TimeTrackingError(
+            `This worklog was tracked on ${siteHost(resumed.site)}, not the Jira site you're connected to, so it can't be timed here.`,
+            'OTHER_SITE');
+        }
+        if (resumed.startedAt > at) {
+          throw new TimeTrackingError(
+            `${resumed.issueKey}'s worklog starts later than now, so its timer can't start yet. Edit its start first.`,
+            'INVALID_TIMER_START');
+        }
+        const stopped = state.running ? toStoppedSession(state.running, at) : null;
+        const { site: entrySite, issueId, issueKey, issueSummary, startedAt, timeSpentSeconds, comment } = resumed;
+        const running = {
+          id: newId(), site: entrySite, issueId, issueKey, issueSummary, startedAt,
+          accumulatedMs: timeSpentSeconds * 1000, resumedAt: at
+        };
+        if (comment !== '') running.comment = comment;
+        const pending = state.pending.filter((entry) => entry.id !== id);
+        return {
+          state: { ...state, running, pending: stopped ? [...pending, stopped] : pending },
+          running,
+          stopped,
+          resumed
+        };
+      });
+    },
+
+    /**
      * Stops the running timer, leaving a pending worklog. With no timer running, nothing changes.
      * @returns {Promise<{ state: object, stopped: object | null }>}
      */
@@ -572,6 +632,31 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
     },
 
     /**
+     * Adds a pending worklog straight from the Log work form (its Save), as a stopped timer would
+     * leave one: filed under Pending, at the end of the list, its stop time following the start and
+     * duration. The running timer and the other pending worklogs stay as they are. Nothing goes to
+     * Jira.
+     *
+     * @param {{ site: string, issueId?: string | number, issueKey: string, issueSummary?: string }} issue
+     * @param {{ startedAt: number, timeSpentSeconds: number, comment?: string }} worklog - Epoch
+     *   milliseconds; whole seconds, more than 0; the work description
+     * @returns {Promise<{ state: object, added: object }>}
+     * @throws {TimeTrackingError} INVALID_ISSUE or INVALID_PENDING
+     */
+    async addPending(issue, worklog) {
+      const timed = toTimedIssue(issue);
+      const { startedAt, timeSpentSeconds, comment = '' } = worklog ?? {};
+      checkPendingChanges({ startedAt, timeSpentSeconds, comment });
+      if (startedAt === undefined || !(timeSpentSeconds > 0)) {
+        throw new TimeTrackingError('Enter a valid date, start time, and duration.', 'INVALID_PENDING');
+      }
+      return transition((state) => {
+        const added = withPendingChanges({ id: newId(), ...timed, startedAt, timeSpentSeconds, comment }, {});
+        return { state: { ...state, pending: [...state.pending, added] }, added };
+      });
+    },
+
+    /**
      * Changes a pending worklog's start, duration, or comment, keeping its ID, issue, and place in
      * the list; the other pending worklogs and the running timer stay as they are. Its stop time
      * follows the start and duration. Nothing goes to Jira.
@@ -588,12 +673,7 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
      * @throws {TimeTrackingError} INVALID_PENDING, PENDING_NOT_FOUND, or PENDING_CHANGED
      */
     async updatePending(id, changes, expected) {
-      const { startedAt, timeSpentSeconds, comment } = changes ?? {};
-      if ((startedAt !== undefined && !isTimestamp(startedAt)) ||
-          (timeSpentSeconds !== undefined && (!Number.isSafeInteger(timeSpentSeconds) || timeSpentSeconds < 0)) ||
-          (comment !== undefined && typeof comment !== 'string')) {
-        throw new TimeTrackingError('Enter a valid date, start time, and duration.', 'INVALID_PENDING');
-      }
+      checkPendingChanges(changes);
 
       return transition((state) => {
         const current = state.pending.find((entry) => entry.id === id);
@@ -605,14 +685,9 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
             'PENDING_CHANGED');
         }
 
-        const next = { ...current };
+        const next = withPendingChanges(current, changes);
         // A refused submission created nothing in Jira; after an edit, it no longer describes this worklog.
         delete next.submission;
-        if (startedAt !== undefined) next.startedAt = startedAt;
-        if (timeSpentSeconds !== undefined) next.timeSpentSeconds = timeSpentSeconds;
-        if (comment !== undefined) next.comment = comment;
-        // Keeps the record valid (a stop never before its start) wherever the start moved.
-        next.stoppedAt = next.startedAt + next.timeSpentSeconds * 1000;
 
         return {
           state: { ...state, pending: state.pending.map((entry) => (entry.id === id ? next : entry)) },
@@ -727,17 +802,27 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
      * under a minute, belongs to another Jira site, or changed since the user chose to submit it.
      * Nothing is removed until completeSubmission().
      *
+     * With `changes` (unsaved edits from the Edit pending worklog panel), they're stored in the same
+     * write, as updatePending() would store them, and the edited worklog is the one sent: what's
+     * stored is always what Jira was sent, so an uncertain submission is checked against those
+     * values. `expected` is compared before the changes apply. Changes are refused once Jira may
+     * have the worklog (SUBMISSION_UNCERTAIN), unless they match what's stored.
+     *
      * @param {string} id
      * @param {object} options
      * @param {string} options.site - The connected Jira site's ID
      * @param {{ startedAt: number, timeSpentSeconds: number, comment: string }} [options.expected] - The
-     *   values the user chose to submit
+     *   values the user chose to submit (or, with `changes`, the values the edit started from)
+     * @param {{ startedAt?: number, timeSpentSeconds?: number, comment?: string }} [options.changes] - Edits
+     *   to store and submit
      * @returns {Promise<{ state: object, entry: object, previous: null | 'failed' | 'uncertain' }>} `entry`
      *   is the stored worklog to send; `previous` its state before, 'uncertain' meaning Jira may have
      *   it already (check before sending)
-     * @throws {TimeTrackingError} PENDING_NOT_FOUND, SUBMISSION_IN_PROGRESS, OTHER_SITE, TOO_SHORT, or PENDING_CHANGED
+     * @throws {TimeTrackingError} PENDING_NOT_FOUND, SUBMISSION_IN_PROGRESS, OTHER_SITE, TOO_SHORT,
+     *   PENDING_CHANGED, INVALID_PENDING, or SUBMISSION_UNCERTAIN
      */
-    beginSubmission(id, { site, expected } = {}) {
+    beginSubmission(id, { site, expected, changes } = {}) {
+      if (changes !== undefined) checkPendingChanges(changes);
       return transition((state) => {
         const current = state.pending.find((entry) => entry.id === id);
         if (!current) throw pendingNotFound();
@@ -751,13 +836,16 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
             `This worklog was tracked on ${siteHost(current.site)}, not the Jira site you're connected to, so it can't be submitted here.`,
             'OTHER_SITE');
         }
-        if (isTooShort(current)) {
+        const edited = changes === undefined ? current : withPendingChanges(current, changes);
+        if (isTooShort(edited)) {
           throw new TimeTrackingError('Jira needs a worklog of at least 1 minute. Edit the duration before submitting it.', 'TOO_SHORT');
         }
         if (expected && changedSince(current, expected)) {
           throw new TimeTrackingError('This pending worklog was changed in another tab. Check it, then submit it again.', 'PENDING_CHANGED');
         }
-        const entry = { ...current, submission: { state: 'submitting', at } };
+        // An edit once Jira may have the worklog could add it twice (as updatePending() refuses).
+        if (edited !== current && changedSince(current, edited)) refuseWhileSubmitted(current, at);
+        const entry = { ...edited, submission: { state: 'submitting', at } };
         return {
           state: { ...state, pending: state.pending.map((p) => (p.id === id ? entry : p)) },
           entry,
@@ -799,6 +887,39 @@ export function createTimeTrackingStore(storageArea, { lock, now = Date.now, new
       });
     }
   };
+}
+
+/**
+ * Refuses edits to a pending worklog that aren't valid values (see updatePending()).
+ * @param {{ startedAt?: number, timeSpentSeconds?: number, comment?: string }} [changes]
+ * @throws {TimeTrackingError} INVALID_PENDING
+ */
+function checkPendingChanges(changes) {
+  const { startedAt, timeSpentSeconds, comment } = changes ?? {};
+  if ((startedAt !== undefined && !isTimestamp(startedAt)) ||
+      (timeSpentSeconds !== undefined && (!Number.isSafeInteger(timeSpentSeconds) || timeSpentSeconds < 0)) ||
+      (comment !== undefined && typeof comment !== 'string')) {
+    throw new TimeTrackingError('Enter a valid date, start time, and duration.', 'INVALID_PENDING');
+  }
+}
+
+/**
+ * A pending worklog with edits applied (an undefined field is left as it is), its stop time
+ * following the start and duration.
+ * @param {object} entry
+ * @param {{ startedAt?: number, timeSpentSeconds?: number, comment?: string }} [changes] - Checked
+ *   with checkPendingChanges()
+ * @returns {object} A new object
+ */
+function withPendingChanges(entry, changes) {
+  const { startedAt, timeSpentSeconds, comment } = changes ?? {};
+  const next = { ...entry };
+  if (startedAt !== undefined) next.startedAt = startedAt;
+  if (timeSpentSeconds !== undefined) next.timeSpentSeconds = timeSpentSeconds;
+  if (comment !== undefined) next.comment = comment;
+  // Keeps the record valid (a stop never before its start) wherever the start moved.
+  next.stoppedAt = next.startedAt + next.timeSpentSeconds * 1000;
+  return next;
 }
 
 /** True when a pending worklog's values differ from the ones a user acted on. */

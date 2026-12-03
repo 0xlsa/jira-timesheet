@@ -8,11 +8,16 @@
  * week shown was today's week and today is now in a later week, the page opens on today again,
  * never on a day or week that was "today" only when it was saved.
  *
+ * The week is saved with the first day of the week it started on (the Week starts on setting), and
+ * these rules use that same definition of a week: the page loads before the setting does, then
+ * shows the week with the selected day in it as the setting has it. An entry saved before the
+ * setting existed is a week starting on Monday.
+ *
  * No DOM; the storage is passed in, and any failure to use it (storage turned off, a damaged
  * entry) just means the page opens on today.
  */
 
-import { getMondayOfWeek, getLocalDateKey } from './worklogUtils.js';
+import { getWeekStart, getLocalDateKey, normalizeFirstDayOfWeek } from './worklogUtils.js';
 
 export const WEEK_SELECTION_KEY = 'jts-shown-week';
 
@@ -26,19 +31,21 @@ function dateOf(key) {
   return getLocalDateKey(date) === key ? date : null;
 }
 
-const mondayKeyOf = (date) => getLocalDateKey(getMondayOfWeek(date));
+const weekKeyOf = (date, firstDayOfWeek) => getLocalDateKey(getWeekStart(date, firstDayOfWeek));
 
 /**
  * Saves the week and day shown, for the next load of this tab.
  *
  * @param {() => Storage} getStorage - The tab's sessionStorage (reading it may throw)
- * @param {{ monday: Date, selectedDateKey: string }} selection
+ * @param {{ weekStart: Date, selectedDateKey: string, firstDayOfWeek?: 'monday' | 'sunday' }} selection
  * @param {Date} [now=new Date()]
  */
-export function rememberWeekSelection(getStorage, { monday, selectedDateKey }, now = new Date()) {
+export function rememberWeekSelection(getStorage, { weekStart, selectedDateKey, firstDayOfWeek }, now = new Date()) {
+  const firstDay = normalizeFirstDayOfWeek(firstDayOfWeek);
   try {
     getStorage().setItem(WEEK_SELECTION_KEY, JSON.stringify({
-      monday: mondayKeyOf(monday),
+      weekStart: weekKeyOf(weekStart, firstDay),
+      firstDayOfWeek: firstDay,
       day: selectedDateKey,
       savedOn: getLocalDateKey(now)
     }));
@@ -53,7 +60,9 @@ export function rememberWeekSelection(getStorage, { monday, selectedDateKey }, n
  *
  * @param {() => Storage} getStorage - The tab's sessionStorage (reading it may throw)
  * @param {Date} [now=new Date()]
- * @returns {{ monday: Date, selectedDateKey: string } | null} The selected day is always in the week
+ * @returns {{ weekStart: Date, firstDayOfWeek: 'monday' | 'sunday', selectedDateKey: string } | null}
+ *   The week as it was saved, starting on the first day it was saved with; the selected day is
+ *   always in it
  */
 export function restoreWeekSelection(getStorage, now = new Date()) {
   let saved;
@@ -62,15 +71,18 @@ export function restoreWeekSelection(getStorage, now = new Date()) {
   } catch {
     return null;
   }
-  const monday = dateOf(saved?.monday);
+  // Saved before the setting existed: a week starting on Monday, under its earlier key.
+  const firstDayOfWeek = normalizeFirstDayOfWeek(saved?.firstDayOfWeek);
+  const start = dateOf(saved?.weekStart ?? saved?.monday);
   const savedOn = dateOf(saved?.savedOn);
-  if (!monday || !savedOn) return null;
-  const mondayKey = mondayKeyOf(monday);
+  if (!start || !savedOn) return null;
+  const weekKeyOfDate = (date) => weekKeyOf(date, firstDayOfWeek);
+  const weekKey = weekKeyOfDate(start);
   const day = dateOf(saved.day);
   // Today was selected then: follow today.
   if (saved.day === saved.savedOn) return null;
   // Today's week was shown then, and today is in another week now: follow today.
-  if (mondayKey === mondayKeyOf(savedOn) && mondayKeyOf(now) !== mondayKey) return null;
-  const selectedDateKey = day && mondayKeyOf(day) === mondayKey ? saved.day : mondayKey;
-  return { monday: getMondayOfWeek(monday), selectedDateKey };
+  if (weekKey === weekKeyOfDate(savedOn) && weekKeyOfDate(now) !== weekKey) return null;
+  const selectedDateKey = day && weekKeyOfDate(day) === weekKey ? saved.day : weekKey;
+  return { weekStart: getWeekStart(start, firstDayOfWeek), firstDayOfWeek, selectedDateKey };
 }

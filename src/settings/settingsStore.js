@@ -13,11 +13,18 @@
  * - cloudBaseUrl, serverBaseUrl, cloudToken, serverToken: per-edition values kept
  *   by the settings form, so switching edition never overwrites the other one
  * - lastTestResult: last successful connection test
- * - publicHolidaysEnabled, publicHolidaysCountry: the Public Holidays switch, and the country the
- *   user selected (an ISO 3166-1 alpha-2 code, or ''). The country is only ever what the user
- *   chose; it's kept when the feature is turned off.
- * - publicHolidaysShowNext: the Show Next Public Holiday switch (the dashboard banner). Missing
+ * - publicHolidaysEnabled, publicHolidaysCountries: the Public Holidays switch, and the countries
+ *   the user selected (ISO 3166-1 alpha-2 codes, in the order they were added; none by default).
+ *   The countries are only ever what the user chose; they're kept when the feature is turned off.
+ * - publicHolidaysCountry: the single country saved before several could be selected. Read only
+ *   while publicHolidaysCountries is missing (it then becomes the one selected country), and still
+ *   written, as the first selected country or '', so an earlier version keeps working.
+ * - publicHolidaysShowNext: the Show Upcoming Public Holidays switch (the dashboard banner; it was
+ *   Show Next Public Holiday, with the same key). Missing
  *   (saved before the switch existed) reads as on; it's kept when the feature is turned off.
+ * - upcomingHolidaysExpanded: whether the Upcoming Public Holidays banner is expanded (true) or
+ *   collapsed. Collapsed unless expanded: missing reads as collapsed. Saved on its own, and kept
+ *   whatever the Public Holidays settings, so turning them off and on never resets it.
  * - showRecentlyLoggedIssues: the Show Recently Logged Issues switch (My Work). Off unless
  *   turned on: missing reads as off. Saved on its own.
  * - assignmentFieldsBySite: Additional Assignment Fields, per Jira site, so one site's fields never
@@ -31,18 +38,41 @@
  *   first): { [site]: [viewId, …] } (src/jira/customViews.js orderViews()). Saved on its own, by
  *   saveCustomViewOrder(), apart from the views, so reordering never rewrites a view. Views it
  *   doesn't name follow, as saved; IDs of views that are gone are skipped. Missing: as saved.
- * - workingIssuesGroupOrderBySite: the order of each Jira site's My Work groups (Issues and
- *   Pending Worklogs): { [site]: [groupId, …] } (WORKING_ISSUES_GROUP_IDS). Saved on its own, by
- *   saveWorkingIssuesGroupOrder(). Groups it doesn't name follow in their default order. Missing:
- *   the default order (Issues, then Pending Worklogs).
+ * - workingIssuesGroupOrderBySite: the order of each Jira site's My Work groups (Issues, Pending
+ *   Worklogs, and Worklog History): { [site]: [groupId, …] } (WORKING_ISSUES_GROUP_IDS). Saved on
+ *   its own, by saveWorkingIssuesGroupOrder(). Groups it doesn't name follow in their default order.
+ *   Missing: the default order (Issues, Pending Worklogs, then Worklog History).
  * - worklogGroupsBySite: the Worklog Queue's custom groups, per Jira site (`site` as above):
  *   { [site]: { version, groups: [{ id, name }] } } (src/worklog/worklogGroups.js). Saved on its own,
  *   by saveWorklogGroups(), which never touches another site's entry, nor one saved by another
  *   version of the extension. Which worklogs are in a group is stored with the worklogs
  *   (src/timer/timeTrackingStore.js), not here.
+ * - firstDayOfWeek: Calendar Preferences' Week starts on, 'monday' (weeks run Monday to Sunday) or
+ *   'sunday' (Sunday to Saturday), for every week the timesheet shows, navigates, and totals; ISO
+ *   8601 week numbers don't change with it. Saved on its own, by saveFirstDayOfWeek(). Missing
+ *   (saved before it existed) or anything else: Monday.
+ * - primaryCountryIndicator: Public Holidays' Primary country indicator, the mark before the
+ *   primary holiday country's flag in Upcoming Public Holidays: 'check' (a green checkmark),
+ *   'circle' (a green circle), or 'star' (a favorite star); PRIMARY_COUNTRY_INDICATORS in
+ *   src/holidays/holidayIcons.js. Only how that country is marked, never which it is. Saved on its
+ *   own, by savePrimaryCountryIndicator(). Missing (saved before it existed) or anything else: the
+ *   green circle, the default.
+ * - timeFormat: Calendar Preferences' Time format, '24h' or '12h', for every clock time the
+ *   timesheet shows; only how they're shown (src/worklog/worklogUtils.js formatClockTime()). Saved
+ *   on its own, by saveTimeFormat(). Missing (saved before it existed) or anything else: 24-hour.
+ * - workingHours: Working Hours & Targets (src/worklog/workingHours.js), one schedule for every
+ *   Jira site, like Public Holidays: the user's working week doesn't depend on the site.
+ *   { enabled, days: [{ enabled, minutes }] (seven, Monday first), overtimePercent (to two decimals;
+ *   Settings also shows it as a time, derived from it, never stored), holidayDaysOff,
+ *   colors: { below, met, overtime } }, `enabled` being the Enable Working Hours & Targets switch,
+ *   which keeps the rest when off, and `colors` the Status Colors (STATUS_COLORS IDs; each missing
+ *   or unknown one reads as its default: amber, blue, green).
+ *   Saved on its own, by saveWorkingHours(). Missing (saved before it existed): on, Monday to
+ *   Friday, 8 hours a day, overtime past 30%; `enabled` missing reads as on.
  */
 
 import { normalizeCountryCode } from '../holidays/nagerDateClient.js';
+import { normalizePrimaryCountryIndicator } from '../holidays/holidayIcons.js';
 import { normalizeAssignmentFields, normalizeAssignmentFieldsBySite } from '../jira/assignmentFields.js';
 import {
   normalizeCustomViewsBySite, normalizeSiteViews, normalizeView, normalizeCustomViewOrderBySite, normalizeViewOrder, CUSTOM_VIEWS_VERSION, MAX_CUSTOM_VIEWS
@@ -50,6 +80,8 @@ import {
 import {
   normalizeWorklogGroupsBySite, normalizeSiteGroups, normalizeGroup, WORKLOG_GROUPS_VERSION, MAX_WORKLOG_GROUPS
 } from '../worklog/worklogGroups.js';
+import { normalizeWorkingHours } from '../worklog/workingHours.js';
+import { normalizeFirstDayOfWeek, normalizeTimeFormat } from '../worklog/worklogUtils.js';
 
 const STORAGE_KEYS = [
   'jiraBaseUrl',
@@ -62,18 +94,25 @@ const STORAGE_KEYS = [
   'serverToken',
   'lastTestResult',
   'publicHolidaysEnabled',
+  'publicHolidaysCountries',
   'publicHolidaysCountry',
   'publicHolidaysShowNext',
+  'upcomingHolidaysExpanded',
   'showRecentlyLoggedIssues',
   'assignmentFieldsBySite',
   'customViewsBySite',
   'customViewOrderBySite',
   'workingIssuesGroupOrderBySite',
-  'worklogGroupsBySite'
+  'worklogGroupsBySite',
+  'firstDayOfWeek',
+  'timeFormat',
+  'primaryCountryIndicator',
+  'workingHours'
 ];
 
-// My Work's groups, in their default order: Issues ('active'), then Pending Worklogs.
-export const WORKING_ISSUES_GROUP_IDS = Object.freeze(['active', 'pending']);
+// My Work's groups, in their default order: Issues ('active'), Pending Worklogs, then Worklog History.
+// An order saved before Worklog History existed has it last.
+export const WORKING_ISSUES_GROUP_IDS = Object.freeze(['active', 'pending', 'history']);
 
 /**
  * A stored My Work group order, checked: every group once, those the order names first, as it has
@@ -115,13 +154,18 @@ function normalizeWorkingIssuesGroupOrderBySite(raw) {
  *   baseUrlsByType: { cloud: string, server: string },
  *   tokensByType: { cloud: string, server: string },
  *   lastTestResult: object | null,
- *   publicHolidays: { enabled: boolean, countryCode: string, showNext: boolean },
+ *   publicHolidays: { enabled: boolean, countryCodes: string[], showNext: boolean },
+ *   upcomingHolidaysExpanded: boolean,
  *   showRecentlyLoggedIssues: boolean,
  *   assignmentFieldsBySite: Record<string, Array<{ id: string, name: string }>>,
  *   customViewsBySite: Record<string, { version: number, views: Array<object>, unsupported?: true }>,
  *   customViewOrderBySite: Record<string, string[]>,
  *   workingIssuesGroupOrderBySite: Record<string, string[]>,
- *   worklogGroupsBySite: Record<string, { version: number, groups: Array<{ id: string, name: string }>, unsupported?: true }>
+ *   worklogGroupsBySite: Record<string, { version: number, groups: Array<{ id: string, name: string }>, unsupported?: true }>,
+ *   firstDayOfWeek: 'monday' | 'sunday',
+ *   timeFormat: '24h' | '12h',
+ *   primaryCountryIndicator: 'check' | 'circle' | 'star',
+ *   workingHours: ReturnType<typeof normalizeWorkingHours>
  * }}
  */
 export function normalizeSettings(raw = {}) {
@@ -142,12 +186,17 @@ export function normalizeSettings(raw = {}) {
     tokensByType: forEdition(raw.cloudToken, raw.serverToken, activeToken),
     lastTestResult: raw.lastTestResult || null,
     publicHolidays: normalizePublicHolidays(raw),
+    upcomingHolidaysExpanded: raw.upcomingHolidaysExpanded === true,
     showRecentlyLoggedIssues: raw.showRecentlyLoggedIssues === true,
     assignmentFieldsBySite: normalizeAssignmentFieldsBySite(raw.assignmentFieldsBySite),
     customViewsBySite: normalizeCustomViewsBySite(raw.customViewsBySite),
     customViewOrderBySite: normalizeCustomViewOrderBySite(raw.customViewOrderBySite),
     workingIssuesGroupOrderBySite: normalizeWorkingIssuesGroupOrderBySite(raw.workingIssuesGroupOrderBySite),
-    worklogGroupsBySite: normalizeWorklogGroupsBySite(raw.worklogGroupsBySite)
+    worklogGroupsBySite: normalizeWorklogGroupsBySite(raw.worklogGroupsBySite),
+    firstDayOfWeek: normalizeFirstDayOfWeek(raw.firstDayOfWeek),
+    timeFormat: normalizeTimeFormat(raw.timeFormat),
+    primaryCountryIndicator: normalizePrimaryCountryIndicator(raw.primaryCountryIndicator),
+    workingHours: normalizeWorkingHours(raw.workingHours)
   };
 }
 
@@ -204,16 +253,38 @@ export function assignmentFieldsForSite(settings, site) {
 }
 
 /**
- * The feature is only on with a country: a stored "on" without one reads as off. The banner
- * switch is on unless it was turned off.
+ * The selected countries, checked: valid codes only, each once, in their order.
+ * @param {unknown} codes
+ * @returns {string[]}
+ */
+export function normalizeCountryCodes(codes) {
+  if (!Array.isArray(codes)) return [];
+  return [...new Set(codes.map(normalizeCountryCode).filter(Boolean))];
+}
+
+/**
+ * The feature is only on with a country: a stored "on" without one reads as off. Settings saved
+ * before several countries could be selected have only `publicHolidaysCountry`, which becomes the
+ * one selected country. The banner switch is on unless it was turned off.
  */
 function normalizePublicHolidays(raw) {
-  const countryCode = normalizeCountryCode(raw.publicHolidaysCountry);
+  const countryCodes = Array.isArray(raw.publicHolidaysCountries)
+    ? normalizeCountryCodes(raw.publicHolidaysCountries)
+    : normalizeCountryCodes([raw.publicHolidaysCountry]);
   return {
-    enabled: raw.publicHolidaysEnabled === true && Boolean(countryCode),
-    countryCode,
+    enabled: raw.publicHolidaysEnabled === true && countryCodes.length > 0,
+    countryCodes,
     showNext: raw.publicHolidaysShowNext !== false
   };
+}
+
+/**
+ * The stored keys of the selected countries: the list, and the first of them for earlier versions.
+ * @param {string[]} countryCodes
+ */
+function storedCountries(countryCodes) {
+  const codes = normalizeCountryCodes(countryCodes);
+  return { publicHolidaysCountries: codes, publicHolidaysCountry: codes[0] ?? '' };
 }
 
 /**
@@ -244,7 +315,7 @@ export function createSettingsStore(storageArea) {
      *   email: string,
      *   baseUrlsByType: { cloud: string, server: string },
      *   tokensByType: { cloud: string, server: string },
-     *   publicHolidays?: { enabled: boolean, countryCode: string, showNext?: boolean }
+     *   publicHolidays?: { enabled: boolean, countryCodes: string[], showNext?: boolean }
      * }} settings - Without `publicHolidays`, the saved Public Holidays settings are kept (and
      *   without `showNext`, the saved banner switch)
      */
@@ -252,7 +323,7 @@ export function createSettingsStore(storageArea) {
       await storageArea.set({
         ...(publicHolidays && {
           publicHolidaysEnabled: publicHolidays.enabled,
-          publicHolidaysCountry: publicHolidays.countryCode,
+          ...storedCountries(publicHolidays.countryCodes),
           ...(typeof publicHolidays.showNext === 'boolean' && { publicHolidaysShowNext: publicHolidays.showNext })
         }),
         jiraBaseUrl: baseUrlsByType[deploymentType],
@@ -280,13 +351,51 @@ export function createSettingsStore(storageArea) {
 
     /**
      * Saves the Public Holidays settings on their own, as they change; the other settings are kept.
-     * @param {{ enabled: boolean, countryCode: string, showNext: boolean }} publicHolidays
+     * @param {{ enabled: boolean, countryCodes: string[], showNext: boolean }} publicHolidays
      */
-    async savePublicHolidays({ enabled, countryCode, showNext }) {
+    async savePublicHolidays({ enabled, countryCodes, showNext }) {
       await storageArea.set({
         publicHolidaysEnabled: Boolean(enabled),
-        publicHolidaysCountry: countryCode,
+        ...storedCountries(countryCodes),
         publicHolidaysShowNext: Boolean(showNext)
+      });
+    },
+
+    /**
+     * Saves Calendar Preferences' Week starts on, on its own, as it changes; the other settings are
+     * kept.
+     * @param {'monday' | 'sunday'} firstDayOfWeek - Anything else is saved as Monday
+     */
+    async saveFirstDayOfWeek(firstDayOfWeek) {
+      await storageArea.set({ firstDayOfWeek: normalizeFirstDayOfWeek(firstDayOfWeek) });
+    },
+
+    /**
+     * Saves Calendar Preferences' Time format, on its own, as it changes; the other settings are
+     * kept.
+     * @param {'24h' | '12h'} timeFormat - Anything else is saved as 24-hour
+     */
+    async saveTimeFormat(timeFormat) {
+      await storageArea.set({ timeFormat: normalizeTimeFormat(timeFormat) });
+    },
+
+    /**
+     * Saves Public Holidays' Primary country indicator, on its own, as it changes; the other
+     * settings are kept.
+     * @param {'check' | 'circle' | 'star'} indicator - Anything else is saved as the green circle
+     */
+    async savePrimaryCountryIndicator(indicator) {
+      await storageArea.set({ primaryCountryIndicator: normalizePrimaryCountryIndicator(indicator) });
+    },
+
+    /**
+     * Saves Working Hours & Targets on their own, as they change; the other settings are kept.
+     * @param {{ enabled: boolean, days: Array<{ enabled: boolean, minutes: number }>, overtimePercent: number, holidayDaysOff: string, colors: object }} workingHours
+     */
+    async saveWorkingHours(workingHours) {
+      const valid = normalizeWorkingHours(workingHours);
+      await storageArea.set({
+        workingHours: { enabled: valid.enabled, days: valid.days.map(({ enabled, minutes }) => ({ enabled, minutes })), overtimePercent: valid.overtimePercent, holidayDaysOff: valid.holidayDaysOff, colors: { ...valid.colors } }
       });
     },
 
@@ -300,7 +409,16 @@ export function createSettingsStore(storageArea) {
     },
 
     /**
-     * Saves the Show Next Public Holiday switch on its own, as it changes; the other settings
+     * Saves whether the Upcoming Public Holidays banner is expanded, on its own; the other settings
+     * are kept.
+     * @param {boolean} expanded
+     */
+    async saveUpcomingHolidaysExpanded(expanded) {
+      await storageArea.set({ upcomingHolidaysExpanded: Boolean(expanded) });
+    },
+
+    /**
+     * Saves the Show Upcoming Public Holidays switch on its own, as it changes; the other settings
      * are kept.
      * @param {boolean} showNext
      */

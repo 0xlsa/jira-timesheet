@@ -53,6 +53,9 @@ export function timerErrorMessage(err, operation) {
  * @param {(state: object) => void} options.onChange - Called with each new state (see getState())
  * @param {() => void} options.onTick - Called about once a second while a timer runs and the page is active
  * @param {(message: string) => void} options.onError - Shows a user-facing error message
+ * @param {(entry: object) => void} [options.onStopped] - Called with the pending worklog a stopped
+ *   timer left in the Worklog Queue (by Stop, or by starting a timer on another issue or from a
+ *   Pending worklog), once it's stored and before the change's own onChange(); never after a failure
  * @param {(err: Error) => void} [options.logError=console.error]
  * @param {Function} [options.setInterval=globalThis.setInterval]
  * @param {Function} [options.clearInterval=globalThis.clearInterval]
@@ -64,6 +67,7 @@ export function createTimerController({
   onChange,
   onTick,
   onError,
+  onStopped = () => {},
   logError = (err) => console.error('Timer error:', err),
   setInterval = (fn, ms) => globalThis.setInterval(fn, ms),
   clearInterval = (id) => globalThis.clearInterval(id),
@@ -180,8 +184,16 @@ export function createTimerController({
     return failure ? false : result;
   }
 
-  /** mutate() for start, stop, pause, and resume: true once stored, false after a shown failure. */
-  const act = async (change) => Boolean(await mutate(change));
+  /**
+   * mutate() for start, stop, pause, and resume: true once stored, false after a shown failure. A
+   * timer stopped by the change is reported once it's stored, before the change's new state is
+   * shown, so that render draws its pending worklog highlighted.
+   */
+  const act = async (change) => Boolean(await mutate(async () => {
+    const result = await change();
+    if (result?.stopped) onStopped(result.stopped);
+    return result;
+  }));
 
   function onStorageChange(changes) {
     if (changes && Object.prototype.hasOwnProperty.call(changes, TIME_TRACKING_KEY)) refresh();
@@ -229,6 +241,17 @@ export function createTimerController({
     start: (issue, from) => act(() => store.start(issue, from)),
 
     /**
+     * Continues a Pending worklog as the running timer (see timeTrackingStore's startFromPending()):
+     * it leaves the Worklog Queue until the timer stops, and a timer on another issue stops and
+     * becomes a pending worklog. Ignored while another change is in progress; a failure is shown
+     * with onError().
+     * @param {string} id
+     * @param {string} site - The connected Jira site's ID
+     * @returns {Promise<boolean>} True once the timer is running
+     */
+    startFromPending: (id, site) => act(() => store.startFromPending(id, { site })),
+
+    /**
      * Stops the running timer, keeping its session as a pending worklog. Nothing goes to Jira.
      * @returns {Promise<boolean>}
      */
@@ -245,6 +268,19 @@ export function createTimerController({
      * @returns {Promise<boolean>}
      */
     resume: () => act(() => store.resume()),
+
+    /**
+     * Adds a pending worklog from the Log work form, in this browser only (see timeTrackingStore's
+     * addPending()). Rejects with a user-facing Error, for the panel to show.
+     * @param {{ site: string, issueId?: string, issueKey: string, issueSummary?: string }} issue
+     * @param {{ startedAt: number, timeSpentSeconds: number, comment?: string }} worklog
+     * @returns {Promise<object>} The pending worklog added
+     */
+    addPending: async (issue, worklog) => {
+      const result = await mutate(() => store.addPending(issue, worklog), { rethrow: true });
+      if (!result) throw new Error("Pending worklogs aren't available right now, so nothing was saved. Reload the page and try again.");
+      return result.added;
+    },
 
     /**
      * Changes a pending worklog in this browser only (see timeTrackingStore's updatePending()).
@@ -289,10 +325,11 @@ export function createTimerController({
     releaseGroup: async (groupId) => (await mutate(() => store.releaseGroup(groupId), { rethrow: true, queue: true })).released,
 
     /**
-     * Marks a pending worklog as being submitted (see timeTrackingStore's beginSubmission()).
-     * Rejects with a user-facing Error when it can't be submitted.
+     * Marks a pending worklog as being submitted (see timeTrackingStore's beginSubmission()), storing
+     * any `changes` (unsaved edits) in the same write. Rejects with a user-facing Error when it can't
+     * be submitted.
      * @param {string} id
-     * @param {{ site: string, expected?: object }} options
+     * @param {{ site: string, expected?: object, changes?: object }} options
      * @returns {Promise<{ entry: object, previous: null | 'failed' | 'uncertain' }>}
      */
     beginSubmission: async (id, options) => {

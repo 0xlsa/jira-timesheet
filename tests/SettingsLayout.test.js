@@ -15,14 +15,16 @@ const at = (marker) => {
 const rule = (selector) => css.match(new RegExp(`^${selector.replace('.', '\\.')} \\{([^}]*)\\}`, 'm'))?.[1] ?? '';
 
 describe('Connection Settings layout - section dividers', () => {
-  it('separates Jira Connection (with the edition selector), Additional Assignment Fields, and Public Holidays with a divider each', () => {
+  it('separates Jira Connection (with the edition selector), Additional Assignment Fields, Calendar Preferences, Public Holidays, and Working Hours & Targets with a divider each', () => {
     const dividers = [...form.matchAll(/<hr class="settings-divider">/g)].map((match) => match.index);
-    assert.equal(dividers.length, 2);
-    const [first, second] = dividers;
+    assert.equal(dividers.length, 4);
+    const [first, second, third, fourth] = dividers;
     assert.ok(at('id="connectionSection"') < at('id="typeCloud"'));
     assert.ok(at('id="typeCloud"') < first);
     assert.ok(first < at('id="assignmentFieldsTitle"') && at('id="assignmentFieldsStatus"') < second);
-    assert.ok(second < at('id="publicHolidaysEnabled"'));
+    assert.ok(second < at('id="calendarPreferencesSection"') && at('id="weekStartHint"') < third);
+    assert.ok(third < at('id="publicHolidaysEnabled"') && at('id="publicHolidaysHint"') < fourth);
+    assert.ok(fourth < at('id="workingHoursDays"'), 'Working Hours & Targets last');
   });
 
   it('adds no divider inside the collapsible connection details', () => {
@@ -46,5 +48,18 @@ describe('Connection Settings layout - section dividers', () => {
     // No separate divider before About: its border-top is the divider.
     assert.doesNotMatch(html.slice(html.indexOf('</form>'), about), /<hr/);
     assert.match(html.slice(about), /^id="aboutSection"[^>]*><\/section>\s*<\/div>\s*<\/div>\s*<\/aside>/);
+  });
+});
+
+describe('Settings drawer - width', () => {
+  it('is a little wider than the other side panels, which keep 380px, never wider than the window', () => {
+    const shared = css.match(/\.worklog-editor,\n\.shortcuts-drawer,\n\.changelog-drawer,\n\.custom-view-editor,\n\.settings-drawer \{([^}]*)\}/)[1];
+    assert.match(shared, /width: var\(--panel-width, 380px\);\s*max-width: 100%;/);
+    assert.match(css, /\n\.settings-drawer \{\s*--panel-width: 424px;\s*\}/);
+    assert.equal([...css.matchAll(/--panel-width:/g)].length, 1, 'only Settings sets its own width');
+  });
+
+  it('still takes the full width of narrow windows, like the other panels', () => {
+    assert.match(css, /@media \(max-width: 720px\) \{\s*\.worklog-editor,\s*\.shortcuts-drawer,\s*\.changelog-drawer,\s*\.custom-view-editor,\s*\.settings-drawer \{\s*width: 100%;/);
   });
 });

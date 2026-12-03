@@ -109,7 +109,7 @@ describe('WeekView - weekday cards, selected-day panel, and add button', () => {
     assert.equal(container.querySelector('.day-card.is-selected').dataset.dateKey, '2026-10-28');
   });
 
-  it('puts a circular add button beside the selected day total, labelled with the date', () => {
+  it('puts a circular add button beside the selected day total, labelled without a date (it logs on today)', () => {
     const container = h('div', {});
     renderWeek(container, buildEmptyWeek(monday), { selectedDateKey: '2026-10-27', onSelectDay: () => {}, onAddWorklog: () => {} });
 
@@ -118,7 +118,7 @@ describe('WeekView - weekday cards, selected-day panel, and add button', () => {
     const [button] = buttons;
     assert.equal(button.getAttribute('type'), 'button');
     assert.equal(button.getAttribute('title'), 'Add worklog');
-    assert.equal(button.getAttribute('aria-label'), 'Add worklog for Tuesday, 27 October');
+    assert.equal(button.getAttribute('aria-label'), 'Add worklog');
     assert.equal(button.dataset.dateKey, '2026-10-27');
     assert.equal(container.querySelector('.day-panel-side').querySelector('.day-add-btn'), button);
     assert.equal(container.querySelector('.day-card').querySelector('.day-add-btn'), null, 'no button inside the day cards');

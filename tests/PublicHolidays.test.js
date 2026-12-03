@@ -11,7 +11,11 @@ const DATA = {
   'IT:2026': [{ date: '2026-12-25', name: 'Natale' }, { date: '2026-12-26', name: 'Santo Stefano' }],
   'IT:2027': [{ date: '2027-01-01', name: "New Year's Day" }],
   'FR:2026': [{ date: '2026-07-14', name: 'Bastille Day' }],
-  'GB:2026': [{ date: '2026-12-25', name: 'Christmas Day' }]
+  'GB:2026': [{ date: '2026-12-25', name: 'Christmas Day' }],
+  'ZA:2026': [{ date: '2026-12-16', name: 'Day of Reconciliation' }, { date: '2026-12-25', name: 'Christmas Day' }, { date: '2026-12-26', name: 'Day of Goodwill' }],
+  'DE:2026': [{ date: '2026-12-25', name: 'Christmas Day' }, { date: '2026-12-26', name: 'Second Day of Christmas' }],
+  // The same holiday listed twice by the API.
+  'AT:2026': [{ date: '2026-12-25', name: 'Christmas Day' }, { date: '2026-12-25', name: 'Christmas Day' }]
 };
 
 /** A cache whose answers can be held back, per country and year; records every request. */
@@ -50,9 +54,9 @@ const JANUARY_2025 = week('2025-01-13', '2025-01-14', '2025-01-15', '2025-01-16'
 describe('Public holidays', () => {
   it('downloads nothing while the feature is off or no country is selected', async () => {
     const { holidays, cache } = setup();
-    holidays.configure({ enabled: false, countryCode: 'IT' });
+    holidays.configure({ enabled: false, countryCodes: ['IT'] });
     assert.equal(holidays.indicatorsFor(CHRISTMAS_2026).size, 0);
-    holidays.configure({ enabled: true, countryCode: '' });
+    holidays.configure({ enabled: true, countryCodes: [] });
     assert.equal(holidays.indicatorsFor(CHRISTMAS_2026).size, 0);
     await flush();
     assert.deepEqual(cache.calls, []);
@@ -60,7 +64,7 @@ describe('Public holidays', () => {
 
   it('loads the current calendar year as soon as it is turned on, and not the years around it', async () => {
     const { holidays, cache, changes } = setup({ year: 2026 });
-    holidays.configure({ enabled: true, countryCode: 'IT' });
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
     await flush();
     assert.deepEqual(cache.calls, ['IT:2026']);
     assert.ok(changes.length >= 2, 'the page is told when the data arrives');
@@ -68,17 +72,17 @@ describe('Public holidays', () => {
 
   it('shows the icons on the right dates, with the names as tooltips', async () => {
     const { holidays } = setup();
-    holidays.configure({ enabled: true, countryCode: 'IT' });
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
     await flush();
     const indicators = holidays.indicatorsFor(CHRISTMAS_2026);
     assert.deepEqual([...indicators.keys()], ['2026-12-25', '2026-12-26']);
-    assert.deepEqual(indicators.get('2026-12-25'), { icon: '🎉', label: 'Natale' });
+    assert.deepEqual(indicators.get('2026-12-25'), { icon: '🎉', label: 'Natale', holidays: [{ name: 'Natale', countryCodes: ['IT'] }] });
     assert.equal(holidays.indicatorsFor(JULY_2026).size, 0);
   });
 
   it('loads another year only when a week in it is displayed, and reuses it when going back', async () => {
     const { holidays, cache } = setup();
-    holidays.configure({ enabled: true, countryCode: 'IT' });
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
     await flush();
 
     holidays.indicatorsFor(JANUARY_2027);
@@ -97,7 +101,7 @@ describe('Public holidays', () => {
 
   it('loads both years of a week that spans the new year', async () => {
     const { holidays, cache } = setup();
-    holidays.configure({ enabled: true, countryCode: 'IT' });
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
     holidays.indicatorsFor(NEW_YEAR_2027);
     await flush();
     assert.deepEqual(cache.calls, ['IT:2026', 'IT:2027']);
@@ -110,13 +114,13 @@ describe('Public holidays', () => {
     const cache = createHolidayCache(storage, { api, now: () => NOW, lock: { run: (_n, fn) => fn() } });
     const { holidays } = setup({ cache });
 
-    holidays.configure({ enabled: true, countryCode: 'IT' });
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
     await flush();
-    holidays.configure({ enabled: true, countryCode: 'GB' });
+    holidays.configure({ enabled: true, countryCodes: ['GB'] });
     await flush();
-    assert.deepEqual([...holidays.indicatorsFor(CHRISTMAS_2026).values()], [{ icon: '🎄', label: 'Christmas Day' }]);
+    assert.deepEqual([...holidays.indicatorsFor(CHRISTMAS_2026).values()], [{ icon: '🎄', label: 'Christmas Day', holidays: [{ name: 'Christmas Day', countryCodes: ['GB'] }] }]);
 
-    holidays.configure({ enabled: true, countryCode: 'IT' });
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
     await flush();
     assert.deepEqual([...holidays.indicatorsFor(CHRISTMAS_2026).keys()], ['2026-12-25', '2026-12-26']);
     assert.deepEqual(api.calls, ['IT:2026', 'GB:2026'], 'switching back reuses the cache');
@@ -126,8 +130,8 @@ describe('Public holidays', () => {
     const cache = fakeCache();
     cache.hold('IT:2026');
     const { holidays, changes } = setup({ cache });
-    holidays.configure({ enabled: true, countryCode: 'IT' });
-    holidays.configure({ enabled: true, countryCode: 'FR' });
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
+    holidays.configure({ enabled: true, countryCodes: ['FR'] });
     await flush();
     const before = changes.length;
 
@@ -142,11 +146,11 @@ describe('Public holidays', () => {
     const cache = fakeCache();
     cache.hold('IT:2027');
     const { holidays, changes } = setup({ cache });
-    holidays.configure({ enabled: true, countryCode: 'IT' });
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
     holidays.indicatorsFor(JANUARY_2027);
     await flush();
 
-    holidays.configure({ enabled: false, countryCode: 'IT' });
+    holidays.configure({ enabled: false, countryCodes: ['IT'] });
     const before = changes.length;
     cache.release('IT:2027');
     await flush();
@@ -163,7 +167,7 @@ describe('Public holidays', () => {
     t.mock.method(console, 'warn', () => {});
     const cache = fakeCache({ fail: true });
     const { holidays, advance } = setup({ cache });
-    holidays.configure({ enabled: true, countryCode: 'IT' });
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
     await flush();
     for (let i = 0; i < 5; i++) assert.equal(holidays.indicatorsFor(CHRISTMAS_2026).size, 0);
     await flush();
@@ -179,10 +183,91 @@ describe('Public holidays', () => {
     t.mock.method(console, 'warn', () => {});
     const cache = fakeCache({ fail: true });
     const { holidays } = setup({ cache });
-    holidays.configure({ enabled: true, countryCode: 'IT' });
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
     await flush();
-    holidays.configure({ enabled: true, countryCode: 'IT' });
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
     await flush();
     assert.deepEqual(cache.calls, ['IT:2026', 'IT:2026']);
+  });
+});
+
+describe('Public holidays - several countries', () => {
+  const DECEMBER_2026 = week('2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20');
+
+  it('loads the current year for each selected country, and merges their holidays by date', async () => {
+    const { holidays, cache } = setup();
+    holidays.configure({ enabled: true, countryCodes: ['IT', 'ZA'] });
+    await flush();
+    assert.deepEqual(cache.calls, ['IT:2026', 'ZA:2026']);
+    const indicators = holidays.indicatorsFor(CHRISTMAS_2026);
+    assert.deepEqual([...indicators.keys()], ['2026-12-25', '2026-12-26']);
+    assert.deepEqual(indicators.get('2026-12-25').holidays, [{ name: 'Natale', countryCodes: ['IT'] }, { name: 'Christmas Day', countryCodes: ['ZA'] }]);
+    assert.equal(indicators.get('2026-12-25').icon, '🎄', "South Africa's Christmas Day is classified");
+    assert.deepEqual(holidays.indicatorsFor(DECEMBER_2026).get('2026-12-16').holidays, [{ name: 'Day of Reconciliation', countryCodes: ['ZA'] }]);
+  });
+
+  it('shows the same holiday in several countries once, with each country, and never twice for one', async () => {
+    const { holidays } = setup();
+    holidays.configure({ enabled: true, countryCodes: ['GB', 'ZA', 'DE', 'AT'] });
+    await flush();
+    const christmas = holidays.indicatorsFor(CHRISTMAS_2026).get('2026-12-25');
+    assert.deepEqual(christmas.holidays, [{ name: 'Christmas Day', countryCodes: ['GB', 'ZA', 'DE', 'AT'] }]);
+    assert.equal(christmas.label, 'Christmas Day');
+    assert.deepEqual(holidays.indicatorsFor(CHRISTMAS_2026).get('2026-12-26').holidays,
+      [{ name: 'Day of Goodwill', countryCodes: ['ZA'] }, { name: 'Second Day of Christmas', countryCodes: ['DE'] }]);
+  });
+
+  it('ignores a country selected twice', async () => {
+    const { holidays, cache } = setup();
+    holidays.configure({ enabled: true, countryCodes: ['IT', 'IT', 'it', ''] });
+    await flush();
+    assert.deepEqual(cache.calls, ['IT:2026']);
+    assert.deepEqual(holidays.indicatorsFor(CHRISTMAS_2026).get('2026-12-25').holidays, [{ name: 'Natale', countryCodes: ['IT'] }]);
+  });
+
+  it("removes a country's holidays when it's removed, keeping its data for later", async () => {
+    const { holidays, cache } = setup();
+    holidays.configure({ enabled: true, countryCodes: ['IT', 'ZA'] });
+    await flush();
+    holidays.configure({ enabled: true, countryCodes: ['ZA'] });
+    assert.deepEqual(holidays.indicatorsFor(CHRISTMAS_2026).get('2026-12-25').holidays, [{ name: 'Christmas Day', countryCodes: ['ZA'] }]);
+    holidays.configure({ enabled: true, countryCodes: ['ZA', 'IT'] });
+    await flush();
+    assert.deepEqual(cache.calls, ['IT:2026', 'ZA:2026'], 'adding it back downloads nothing');
+    assert.deepEqual(holidays.indicatorsFor(CHRISTMAS_2026).get('2026-12-25').holidays.map((h) => h.countryCodes[0]), ['ZA', 'IT'], 'in the selected order');
+  });
+
+  it('loads another year for every selected country, once', async () => {
+    const { holidays, cache } = setup();
+    holidays.configure({ enabled: true, countryCodes: ['IT', 'ZA', 'DE'] });
+    await flush();
+    holidays.indicatorsFor(JANUARY_2027);
+    holidays.indicatorsFor(JANUARY_2027);
+    await flush();
+    assert.deepEqual(cache.calls, ['IT:2026', 'ZA:2026', 'DE:2026', 'IT:2027', 'ZA:2027', 'DE:2027']);
+  });
+
+  it('only tells the page about a download for a country still selected', async () => {
+    const cache = fakeCache();
+    cache.hold('ZA:2026');
+    const { holidays, changes } = setup({ cache });
+    holidays.configure({ enabled: true, countryCodes: ['IT', 'ZA'] });
+    holidays.configure({ enabled: true, countryCodes: ['IT'] });
+    await flush();
+    const before = changes.length;
+    cache.release('ZA:2026');
+    await flush();
+    assert.equal(changes.length, before);
+    assert.deepEqual(holidays.indicatorsFor(CHRISTMAS_2026).get('2026-12-25').holidays, [{ name: 'Natale', countryCodes: ['IT'] }]);
+  });
+
+  it('names a country as the cached country list does, else as the browser does', async () => {
+    const cache = { ...fakeCache(), async peekCountries() { return [{ countryCode: 'ZA', name: 'South Africa (Nager)' }]; } };
+    const { holidays } = setup({ cache });
+    assert.equal(holidays.countryName('IT'), 'Italy');
+    holidays.configure({ enabled: true, countryCodes: ['ZA'] });
+    await flush();
+    assert.equal(holidays.countryName('ZA'), 'South Africa (Nager)');
+    assert.equal(holidays.countryName('IT'), 'Italy');
   });
 });

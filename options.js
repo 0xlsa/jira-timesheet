@@ -14,7 +14,10 @@ import { JiraUrlValidator } from './src/validation/JiraUrlValidator.js';
 import { EMAIL_REGEX } from './src/auth/JiraCloudTokenProvider.js';
 import { createJiraClient } from './src/jira/createJiraClient.js';
 import {
-  getMondayOfWeek,
+  getWeekStart,
+  getIsoWeekOfWeek,
+  normalizeFirstDayOfWeek,
+  normalizeTimeFormat,
   getLocalDateKey,
   getWeekRange,
   formatWeekRange,
@@ -31,14 +34,14 @@ import {
 } from './src/worklog/weeklyWorklogService.js';
 import {
   createSettingsStore, normalizeSettings, isConfigured, assignmentFieldsForSite, customViewsForSite, customViewOrderForSite,
-  workingIssuesGroupOrderForSite, worklogGroupsForSite, WORKING_ISSUES_GROUP_IDS
+  workingIssuesGroupOrderForSite, worklogGroupsForSite, normalizeWorkingIssuesGroupOrder, WORKING_ISSUES_GROUP_IDS
 } from './src/settings/settingsStore.js';
 import { createSettingsDraft, switchDraftEdition } from './src/settings/settingsDraft.js';
 import { createPlatform, ext, isExtensionContext } from './src/compat/browser-api.js';
 import { SHOW_TIMESHEET, SETTINGS_HASH } from './src/background/launch.js';
 import { h, svg } from './src/ui/dom.js';
 import { renderConnectionStatus, STATUS_CLASSES } from './src/ui/connectionStatus.js';
-import { renderWeek, renderWorkingIssues, updateWorkingIssuesTimer, updateWeekSummaryTimer, updateHolidays, orderWorkingIssuesGroups, VIEW_TAB_SHORTCUTS, GROUP_SHORTCUTS } from './src/ui/weekView.js';
+import { renderWeek, renderWorkingIssues, updateWorkingIssuesTimer, updateWeekSummaryTimer, updateHolidays, updateTargets, setTargetStatusClass, orderWorkingIssuesGroups, VIEW_TAB_SHORTCUTS, GROUP_SHORTCUTS } from './src/ui/weekView.js';
 import { openWorklogEditor, WORKLOG_FORM_SHORTCUTS } from './src/ui/worklogEditor.js';
 import { ISSUE_PICKER_SHORTCUTS } from './src/ui/issuePicker.js';
 import { createShortcutRegistry } from './src/ui/shortcuts.js';
@@ -49,6 +52,9 @@ import { DISCARD_PENDING_WORDING, formatPendingDuration, siteBaseUrl } from './s
 import { createTokenVisibilityToggle } from './src/ui/tokenVisibility.js';
 import { toNewWorklogForm } from './src/worklog/worklogEdit.js';
 import { createWorkingIssuesLoader } from './src/worklog/workingIssuesLoader.js';
+import { createWorklogHistoryLoader } from './src/worklog/worklogHistoryLoader.js';
+import { historySince } from './src/jira/worklogHistory.js';
+import { createWorklogHistoryPanel } from './src/ui/worklogHistory.js';
 import { createTimeTrackingStore, createTimeTrackingLock, siteId, isSameIssue, submissionStatus, RELEASED_CLASSIFICATION } from './src/timer/timeTrackingStore.js';
 import {
   createPendingSelection, classifyPendingWorklogs, entriesIn, isClassification, resolveClassification, rowActions, settleBulkSelection
@@ -56,17 +62,22 @@ import {
 import { MAX_WORKLOG_GROUPS, newGroupId, validateGroupDraft } from './src/worklog/worklogGroups.js';
 import { openWorklogGroupEditor } from './src/ui/worklogGroupEditor.js';
 import { createPendingActionsMenu } from './src/ui/pendingActionsMenu.js';
+import { createSavedHighlight, clearSavedRows } from './src/ui/savedHighlight.js';
 import { submitPendingWorklog } from './src/worklog/pendingSubmission.js';
 import { createTimerController } from './src/timer/timerController.js';
 import { loadAboutInfo, renderAboutSection, renderSettingsVersion } from './src/ui/aboutSection.js';
 import { createNagerDateClient } from './src/holidays/nagerDateClient.js';
 import { createHolidayCache } from './src/holidays/holidayCache.js';
 import { createPublicHolidays } from './src/holidays/publicHolidays.js';
+import { normalizePrimaryCountryIndicator } from './src/holidays/holidayIcons.js';
 import { createPublicHolidaysSettings } from './src/ui/publicHolidaysSettings.js';
+import { createWorkingHoursSettings, applyStatusColors } from './src/ui/workingHoursSettings.js';
+import { createCalendarPreferences } from './src/ui/calendarPreferences.js';
+import { evaluateWeek, effectiveHolidayDaysOff, normalizeWorkingHours, HOLIDAYS_ALL, HOLIDAYS_NONE } from './src/worklog/workingHours.js';
 import { createAssignmentFieldsSettings } from './src/ui/assignmentFieldsSettings.js';
-import { createConnectionSection, shouldCollapseConnection } from './src/ui/connectionSection.js';
+import { createCollapsibleSection, createConnectionSection, shouldCollapseConnection } from './src/ui/connectionSection.js';
 import { createWeekPicker } from './src/ui/weekPicker.js';
-import { dateFromKey, renderNextHolidayBanner } from './src/ui/nextHolidayBanner.js';
+import { dateFromKey, renderUpcomingHolidaysBanner, setUpcomingHolidaysExpanded } from './src/ui/nextHolidayBanner.js';
 import { rememberWeekSelection, restoreWeekSelection } from './src/worklog/weekSelection.js';
 import {
   loadChangelog,
@@ -116,8 +127,9 @@ const prevWeekBtn = document.getElementById('prevWeekBtn');
 const thisWeekBtn = document.getElementById('thisWeekBtn');
 const nextWeekBtn = document.getElementById('nextWeekBtn');
 const weekDateRangeText = document.getElementById('weekDateRangeText');
+const weekNumberText = document.getElementById('weekNumberText');
 const weekPickerBtn = document.getElementById('weekPickerBtn');
-const nextHolidayBanner = document.getElementById('nextHolidayBanner');
+const upcomingHolidaysBanner = document.getElementById('upcomingHolidaysBanner');
 const refreshWorklogsBtn = document.getElementById('refreshWorklogsBtn');
 
 // Weekly Stats Elements
@@ -187,15 +199,54 @@ const connectionSetupHint = document.getElementById('connectionSetupHint');
 // Public Holidays section of the Connection Settings form
 const publicHolidaysToggle = document.getElementById('publicHolidaysEnabled');
 const publicHolidaysCountry = document.getElementById('publicHolidaysCountry');
+const publicHolidaysCountries = document.getElementById('publicHolidaysCountries');
 const publicHolidaysStatus = document.getElementById('publicHolidaysStatus');
 const publicHolidaysError = document.getElementById('publicHolidaysError');
 const publicHolidaysShowNext = document.getElementById('publicHolidaysShowNext');
+const publicHolidaysSection = document.getElementById('publicHolidaysSection');
+const publicHolidaysSectionToggle = document.getElementById('publicHolidaysToggle');
+const publicHolidaysBody = document.getElementById('publicHolidaysBody');
+const publicHolidaysSummary = document.getElementById('publicHolidaysSummary');
+const primaryCountryIndicatorOptions = document.getElementById('primaryCountryIndicator');
+const primaryHolidayCountrySelect = document.getElementById('primaryHolidayCountry');
+
+// Calendar Preferences section of the Settings form
+const calendarPreferencesSection = document.getElementById('calendarPreferencesSection');
+const calendarPreferencesToggle = document.getElementById('calendarPreferencesToggle');
+const calendarPreferencesBody = document.getElementById('calendarPreferencesBody');
+const calendarPreferencesSummary = document.getElementById('calendarPreferencesSummary');
+const weekStartMonday = document.getElementById('weekStartMonday');
+const weekStartSunday = document.getElementById('weekStartSunday');
+const timeFormat24h = document.getElementById('timeFormat24h');
+const timeFormat12h = document.getElementById('timeFormat12h');
+
+// Working Hours & Targets section of the Settings form
+const workingHoursSection = document.getElementById('workingHoursSection');
+const workingHoursToggle = document.getElementById('workingHoursToggle');
+const workingHoursBody = document.getElementById('workingHoursBody');
+const workingHoursSummary = document.getElementById('workingHoursSummary');
+const workingHoursEnabled = document.getElementById('workingHoursEnabled');
+const workingHoursControls = document.getElementById('workingHoursControls');
+const workingHoursDays = document.getElementById('workingHoursDays');
+const workingHoursWeekly = document.getElementById('workingHoursWeekly');
+const workingHoursThreshold = document.getElementById('workingHoursThreshold');
+const workingHoursOvertimeHours = document.getElementById('workingHoursOvertimeHours');
+const workingHoursOvertimeMinutes = document.getElementById('workingHoursOvertimeMinutes');
+const workingHoursTimeReference = document.getElementById('workingHoursTimeReference');
+const workingHoursOvertimePreview = document.getElementById('workingHoursOvertimePreview');
+const workingHoursColorsReset = document.getElementById('workingHoursColorsReset');
+const workingHoursLegend = document.getElementById('workingHoursLegend');
+const workingHoursError = document.getElementById('workingHoursError');
 
 // Additional Assignment Fields section of the Settings form
 const assignmentFieldsList = document.getElementById('assignmentFieldsList');
 const assignmentFieldsAddBtn = document.getElementById('assignmentFieldsAddBtn');
 const assignmentFieldsMenu = document.getElementById('assignmentFieldsMenu');
 const assignmentFieldsStatus = document.getElementById('assignmentFieldsStatus');
+const assignmentFieldsSection = document.getElementById('assignmentFieldsSection');
+const assignmentFieldsToggle = document.getElementById('assignmentFieldsToggle');
+const assignmentFieldsBody = document.getElementById('assignmentFieldsBody');
+const assignmentFieldsSummary = document.getElementById('assignmentFieldsSummary');
 
 // ============================================================================
 // State
@@ -205,8 +256,17 @@ const assignmentFieldsStatus = document.getElementById('assignmentFieldsStatus')
 // again; a new tab, or a reload that was following today, opens on today (src/worklog/weekSelection.js).
 const tabSessionStorage = () => window.sessionStorage;
 const restoredWeek = restoreWeekSelection(tabSessionStorage);
-let currentMonday = restoredWeek?.monday ?? getMondayOfWeek(new Date());
+// The first day of the week (Calendar Preferences' Week starts on), which every week shown,
+// navigated, and totaled starts on: the one the restored week was saved with, or Monday, until the
+// settings load, then the saved one (applyFirstDayOfWeek()). Only ever changed there.
+let firstDayOfWeek = restoredWeek?.firstDayOfWeek ?? normalizeFirstDayOfWeek();
+/** The first day of the week a date is in, as the timesheet's weeks start. */
+const weekStartOf = (date) => getWeekStart(date, firstDayOfWeek);
+let currentWeekStart = restoredWeek?.weekStart ?? weekStartOf(new Date());
 let selectedDateKey = restoredWeek?.selectedDateKey ?? getLocalDateKey(new Date());
+// How clock times are shown (Calendar Preferences' Time format): 24-hour until the settings load,
+// then the saved one (applyTimeFormat()). Only how they're shown, never what's stored or sent.
+let timeFormat = normalizeTimeFormat();
 // Whether the selected day's panel shows its worklogs: one state for every day, changed only by its
 // header. Selecting a day or a week, or switching views, leaves it as it is; kept while the page
 // is open and expanded when it opens again (not stored).
@@ -214,8 +274,8 @@ let isDayPanelExpanded = true;
 // The selected day's tab (Worklogs or Summary): one for every day, kept while the page is open
 // and back to Worklogs when it opens again (not stored).
 let selectedDayTab = 'worklogs';
-// The week's view (Daily or Weekly Summary): kept while the page is open, across weeks, and back to
-// Daily when it opens again (not stored).
+// The week's view (Daily, Weekly Summary, or Worklog History): kept while the page is open, across
+// weeks, and back to Daily when it opens again (not stored).
 let selectedView = 'daily';
 
 // The date range opens a calendar; the chosen day's week is shown with that day selected, through
@@ -223,9 +283,9 @@ let selectedView = 'daily';
 const weekPicker = createWeekPicker({
   trigger: weekPickerBtn,
   container: document.body,
-  getSelection: () => ({ monday: currentMonday, selectedDateKey }),
+  getSelection: () => ({ weekStart: currentWeekStart, selectedDateKey, firstDayOfWeek }),
   onSelect: (date) => {
-    currentMonday = getMondayOfWeek(date);
+    currentWeekStart = weekStartOf(date);
     selectedDateKey = getLocalDateKey(date);
     loadAndRenderWorklogs();
   }
@@ -239,6 +299,9 @@ const pendingActionsMenu = createPendingActionsMenu({
 });
 
 let currentAggregatedData = null;
+// The connection status shown in Settings (renderStatus()), to show its time again in another time
+// format; null while it's hidden.
+let shownStatus = null;
 let isBusyFetching = false;
 
 // Jira client and instance URL of the displayed week; set when worklogs load.
@@ -269,6 +332,9 @@ let pendingNotMoved = null;
 
 // Open Edit Worklog panel (see src/ui/worklogEditor.js), or null.
 let worklogEditor = null;
+// The worklog just saved from the panel, highlighted in its list for a few seconds by its ID
+// (src/ui/savedHighlight.js). Rows drawn since lose the highlight once it's over or replaced.
+const savedHighlight = createSavedHighlight({ onClear: () => clearSavedRows(daysContainer) });
 // True while the delete worklog confirmation is open.
 let isDeleteDialogOpen = false;
 // Open keyboard shortcuts drawer (see src/ui/shortcutsDrawer.js), or null.
@@ -323,18 +389,31 @@ const holidayCache = createHolidayCache(platform.storage, { api: createNagerDate
 const publicHolidays = createPublicHolidays({
   cache: holidayCache,
   // Data that arrives after the week was rendered is added to its weekday cards in place, and the
-  // Next Public Holiday banner follows it (and any change of settings).
+  // Upcoming Public Holidays banner follows it (and any change of settings).
   onChange: () => {
-    if (currentAggregatedData) updateHolidays(daysContainer, currentAggregatedData, holidaysForWeek(currentAggregatedData));
-    showNextHoliday();
+    if (currentAggregatedData) {
+      const holidays = holidaysForWeek(currentAggregatedData);
+      updateHolidays(daysContainer, currentAggregatedData, holidays, { countryName: holidayCountryName });
+      // A public holiday on a working day takes it off, so the targets follow the holidays.
+      showTargets(holidays);
+    }
+    showUpcomingHolidays();
   }
 });
+const holidayCountryName = (code) => publicHolidays.countryName(code);
+// Collapsible like Working Hours & Targets, independently of the other sections: collapsed when the
+// page opens, then as the user leaves it. Collapsing only hides the settings.
+createCollapsibleSection({ section: publicHolidaysSection, toggle: publicHolidaysSectionToggle, body: publicHolidaysBody }, { expanded: false });
 const publicHolidaysSettings = createPublicHolidaysSettings({
   toggle: publicHolidaysToggle,
   select: publicHolidaysCountry,
+  list: publicHolidaysCountries,
   status: publicHolidaysStatus,
   error: publicHolidaysError,
-  showNext: publicHolidaysShowNext
+  showNext: publicHolidaysShowNext,
+  summary: publicHolidaysSummary,
+  indicator: primaryCountryIndicatorOptions,
+  primarySelect: primaryHolidayCountrySelect
 }, holidayCache, {
   // The section applies at once, without Save Settings: saved on its own, then the weekday cards'
   // holidays and the banner follow (configure() loads what's needed and calls their onChange).
@@ -346,37 +425,340 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
       console.warn('Could not save the Public Holidays settings:', err);
       return;
     }
+    showPrimaryCountry();
     publicHolidays.configure(savedSettings.publicHolidays);
+  },
+  // A country chosen in Primary holiday country (or the one added when there was none, or the next
+  // one when the chosen one is removed) becomes the primary holiday country: Working Hours &
+  // Targets' public holidays choice, saved with its schedule, so its targets, weekly progress, and
+  // the banner's mark follow at once. None left: every selected country's again (there are none),
+  // the choice's default.
+  async onPrimaryChange(countryCode) {
+    const hours = { ...workingHoursSettings.value, holidayDaysOff: countryCode ?? HOLIDAYS_ALL };
+    try {
+      await settingsStore.saveWorkingHours(hours);
+      savedSettings = await settingsStore.load();
+    } catch (err) {
+      console.warn('Could not save the primary holiday country:', err);
+      showPrimaryCountry();
+      return;
+    }
+    workingHoursSettings.fill(savedSettings.workingHours);
+    showTargets();
+    showUpcomingHolidays();
+  },
+  // Primary country indicator: only the mark changes, on the countries that had it, in the list
+  // (already) and the banner; the holidays, and which country is primary, are as they were.
+  async onIndicatorChange(indicator) {
+    try {
+      await settingsStore.savePrimaryCountryIndicator(indicator);
+      savedSettings = await settingsStore.load();
+    } catch (err) {
+      console.warn('Could not save the primary country indicator:', err);
+      showPrimaryCountry();
+      return;
+    }
+    showUpcomingHolidays();
   },
   async onShowNextChange(showNext) {
     try {
       await settingsStore.saveShowNextHoliday(showNext);
       savedSettings = await settingsStore.load();
     } catch (err) {
-      console.warn('Could not save the Show Next Public Holiday setting:', err);
+      console.warn('Could not save the Show Upcoming Public Holidays setting:', err);
       return;
     }
-    showNextHoliday();
+    showUpcomingHolidays();
   }
 });
 
 /**
- * Shows the next public holiday from today in the banner under the week navigation, when the
- * feature is on with its banner switch; otherwise hides it. Doesn't depend on the week displayed.
+ * Shows each selected country's next public holiday in the banner above the week navigation,
+ * when the feature is on with its banner switch; otherwise hides it. Doesn't depend on
+ * the week displayed, and keeps the banner expanded or collapsed as the user left it.
  */
-function showNextHoliday() {
+function showUpcomingHolidays() {
   const todayKey = getLocalDateKey(new Date());
-  const holiday = savedSettings?.publicHolidays.showNext ? publicHolidays.nextHoliday(todayKey) : null;
-  renderNextHolidayBanner(nextHolidayBanner, holiday, todayKey);
+  const holidays = savedSettings?.publicHolidays.showNext ? publicHolidays.upcomingHolidays(todayKey) : null;
+  renderUpcomingHolidaysBanner(upcomingHolidaysBanner, holidays, todayKey, {
+    countryName: holidayCountryName,
+    expanded: Boolean(savedSettings?.upcomingHolidaysExpanded),
+    targetCountryCodes: holidayTargetCountries(),
+    indicator: savedSettings?.primaryCountryIndicator
+  });
+  // The same primary country, and its mark, in Public Holidays' settings.
+  showPrimaryCountry();
 }
+
+/**
+ * The selected countries whose public holidays Working Hours & Targets counts as days off (its
+ * public holidays choice): one of them, every one, or none; none while it's off.
+ * @returns {Array<string>}
+ */
+function holidayTargetCountries() {
+  return savedSettings?.workingHours?.enabled ? primaryHolidayCountries(savedSettings) : [];
+}
+
+/**
+ * The primary holiday countries, chosen in Public Holidays' Countries list: Working Hours &
+ * Targets' public holidays choice, whether or not the feature is on. One of the selected
+ * countries, every one (a choice saved before the list chose it), or none.
+ * @param {object | null} settings - From settingsStore.load()
+ * @returns {Array<string>}
+ */
+function primaryHolidayCountries(settings) {
+  const hours = settings?.workingHours;
+  const countryCodes = settings?.publicHolidays.countryCodes ?? [];
+  if (!hours) return [];
+  const choice = effectiveHolidayDaysOff(hours.holidayDaysOff, countryCodes);
+  if (choice === HOLIDAYS_NONE) return [];
+  return choice === HOLIDAYS_ALL ? countryCodes : [choice];
+}
+
+/**
+ * Expands or collapses the Upcoming Public Holidays banner, here and (through storage) in the
+ * extension's other tabs, keeping the choice for later visits.
+ * @param {boolean} expanded
+ */
+async function setUpcomingHolidaysBannerExpanded(expanded) {
+  if (savedSettings) savedSettings = { ...savedSettings, upcomingHolidaysExpanded: expanded };
+  setUpcomingHolidaysExpanded(upcomingHolidaysBanner, expanded);
+  try {
+    await settingsStore.saveUpcomingHolidaysExpanded(expanded);
+  } catch (err) {
+    console.warn('Could not save whether the upcoming public holidays are expanded:', err);
+  }
+}
+
+// The banner was expanded or collapsed in another tab or window: follow it here.
+platform.watchStorage((changes) => {
+  if (!('upcomingHolidaysExpanded' in changes)) return;
+  const expanded = changes.upcomingHolidaysExpanded.newValue === true;
+  if (savedSettings) savedSettings = { ...savedSettings, upcomingHolidaysExpanded: expanded };
+  setUpcomingHolidaysExpanded(upcomingHolidaysBanner, expanded);
+});
+
+// Calendar Preferences (src/ui/calendarPreferences.js): Week starts on, Monday or Sunday, for every
+// week the timesheet shows, navigates, and totals; and Time format, 24-hour or 12-hour, for every
+// clock time shown. One choice each for every Jira site. Saved as they change; the page follows at
+// once. Collapsible like the other sections, independently of them: collapsed when the page opens,
+// then as the user leaves it.
+createCollapsibleSection({ section: calendarPreferencesSection, toggle: calendarPreferencesToggle, body: calendarPreferencesBody }, { expanded: false });
+const calendarPreferences = createCalendarPreferences({
+  weekStartRadios: [weekStartMonday, weekStartSunday],
+  timeFormatRadios: [timeFormat24h, timeFormat12h],
+  summary: calendarPreferencesSummary
+}, {
+  async onFirstDayOfWeekChange(day) {
+    try {
+      await settingsStore.saveFirstDayOfWeek(day);
+      savedSettings = await settingsStore.load();
+    } catch (err) {
+      console.warn('Could not save the Calendar Preferences settings:', err);
+      calendarPreferences.fill({ firstDayOfWeek });
+      return;
+    }
+    if (applyFirstDayOfWeek(day)) loadAndRenderWorklogs({ afterBusy: true });
+  },
+  async onTimeFormatChange(format) {
+    try {
+      await settingsStore.saveTimeFormat(format);
+      savedSettings = await settingsStore.load();
+    } catch (err) {
+      console.warn('Could not save the Calendar Preferences settings:', err);
+      calendarPreferences.fill({ timeFormat });
+      return;
+    }
+    applyTimeFormat(format);
+  }
+});
+
+/**
+ * Shows every clock time in the saved time format, at once and in place: the selected day's
+ * worklogs and the Worklog Queue (drawn again from the data already loaded; nothing is asked of
+ * Jira), an open worklog panel's start time, and a connection test's time. Only how they're shown
+ * changes: the times themselves, the totals, and what's saved or sent are the same.
+ *
+ * @param {unknown} next - The saved time format (normalizeTimeFormat())
+ * @returns {boolean} Whether it changed
+ */
+function applyTimeFormat(next) {
+  const format = normalizeTimeFormat(next);
+  if (format === timeFormat) return false;
+  timeFormat = format;
+  if (currentAggregatedData) renderDays(currentAggregatedData, currentBaseUrl);
+  worklogEditor?.setTimeFormat(timeFormat);
+  if (shownStatus) renderStatus(shownStatus.type, shownStatus.payload);
+  return true;
+}
+
+/**
+ * Follows the first day of the week everywhere it's used: the week shown becomes the one with the
+ * selected day in it, from its new first day (so the selected day stays selected, and today's week
+ * stays today's), the week picker shows the new weeks, and Working Hours & Targets lists the
+ * weekdays from that day. Doesn't load the week itself.
+ *
+ * @param {unknown} next - The saved first day of the week (normalizeFirstDayOfWeek())
+ * @returns {boolean} Whether the weeks changed, so the week shown needs loading
+ */
+function applyFirstDayOfWeek(next) {
+  const day = normalizeFirstDayOfWeek(next);
+  workingHoursSettings.setFirstDayOfWeek(day);
+  if (day === firstDayOfWeek) return false;
+  // The selected day, while it's in the week shown; otherwise (a week still loading) the middle of
+  // that week, which keeps six of its days.
+  const shown = getWeekRange(currentWeekStart);
+  const selected = dateFromKey(selectedDateKey);
+  const anchor = selected >= shown.monday && selected <= shown.sunday
+    ? selected
+    : new Date(currentWeekStart.getFullYear(), currentWeekStart.getMonth(), currentWeekStart.getDate() + 3);
+  firstDayOfWeek = day;
+  currentWeekStart = weekStartOf(anchor);
+  weekPicker.close();
+  return true;
+}
+
+// Calendar Preferences changed in another tab or window: follow them here. This tab's own saves
+// come back too; the week already follows them, so nothing happens again.
+platform.watchStorage((changes) => {
+  if (!('firstDayOfWeek' in changes)) return;
+  const day = normalizeFirstDayOfWeek(changes.firstDayOfWeek.newValue);
+  if (savedSettings) savedSettings = { ...savedSettings, firstDayOfWeek: day };
+  calendarPreferences.fill({ firstDayOfWeek: day });
+  if (applyFirstDayOfWeek(day)) loadAndRenderWorklogs({ afterBusy: true });
+});
+
+// The time format changed in another tab or window: follow it here (this tab's own saves come back
+// too, and change nothing again).
+platform.watchStorage((changes) => {
+  if (!('timeFormat' in changes)) return;
+  const format = normalizeTimeFormat(changes.timeFormat.newValue);
+  if (savedSettings) savedSettings = { ...savedSettings, timeFormat: format };
+  calendarPreferences.fill({ timeFormat: format });
+  applyTimeFormat(format);
+});
+
+// The primary country indicator changed in another tab or window: mark the primary holiday
+// country with it here too.
+platform.watchStorage((changes) => {
+  if (!('primaryCountryIndicator' in changes)) return;
+  const indicator = normalizePrimaryCountryIndicator(changes.primaryCountryIndicator.newValue);
+  if (savedSettings) savedSettings = { ...savedSettings, primaryCountryIndicator: indicator };
+  // The banner, and the Countries list and its Primary country indicator in Settings.
+  showUpcomingHolidays();
+});
+
+// Working Hours & Targets (src/worklog/workingHours.js): the expected hours for each weekday, which
+// color the weekday cards and give the Weekly Summary's balance. One schedule for every Jira site.
+// Saved as it changes; the week shown follows at once, in place. Collapsible like Jira Connection,
+// independently of it: collapsed when the page opens, then as the user leaves it (opening Settings
+// again doesn't reset it).
+createCollapsibleSection({ section: workingHoursSection, toggle: workingHoursToggle, body: workingHoursBody }, { expanded: false });
+const workingHoursSettings = createWorkingHoursSettings({
+  enabled: workingHoursEnabled,
+  controls: workingHoursControls,
+  summary: workingHoursSummary,
+  days: workingHoursDays,
+  weekly: workingHoursWeekly,
+  threshold: workingHoursThreshold,
+  overtimeHours: workingHoursOvertimeHours,
+  overtimeMinutes: workingHoursOvertimeMinutes,
+  timeReference: workingHoursTimeReference,
+  overtimePreview: workingHoursOvertimePreview,
+  legend: workingHoursLegend,
+  colorsReset: workingHoursColorsReset,
+  error: workingHoursError
+}, {
+  async onChange(hours) {
+    // Chosen colors show at once, everywhere, before they're saved.
+    applyStatusColors(document.documentElement, hours.colors);
+    try {
+      await settingsStore.saveWorkingHours(hours);
+      savedSettings = await settingsStore.load();
+    } catch (err) {
+      console.warn('Could not save the Working Hours & Targets settings:', err);
+      return;
+    }
+    showTargets();
+    showUpcomingHolidays();
+  }
+});
+
+/**
+ * Shows the primary holiday country in Public Holidays' settings (Primary holiday country), and its
+ * mark (Primary country indicator): Working Hours & Targets' public holidays choice.
+ */
+function showPrimaryCountry(settings = savedSettings) {
+  publicHolidaysSettings.setPrimary({ countryCodes: primaryHolidayCountries(settings), indicator: settings?.primaryCountryIndicator });
+}
+
+/**
+ * A loaded week's targets and balance (src/worklog/workingHours.js), from the saved schedule and
+ * the public holidays shown. Null for a week that isn't loaded (not connected yet, or loading), so
+ * it's never shown short of a target it can't have logged against, and while Working Hours &
+ * Targets is off: the cards are then as they've always been, with no balance. Nothing here asks
+ * Jira for anything.
+ *
+ * @param {object} week
+ * @param {Map<string, object>} [holidays] - The week's public holidays (holidaysForWeek())
+ */
+function targetsForWeek(week, holidays = holidaysForWeek(week)) {
+  const hours = savedSettings?.workingHours ?? normalizeWorkingHours();
+  if (!week?.sourceWorklogs || !hours.enabled) return null;
+  return evaluateWeek(week.weekDays || [], hours, {
+    todayKey: getLocalDateKey(new Date()),
+    holidays,
+    holidayDaysOff: effectiveHolidayDaysOff(hours.holidayDaysOff, savedSettings?.publicHolidays.countryCodes)
+  });
+}
+
+/**
+ * Shows the saved schedule's targets on the week shown, in place: the weekday cards, the selected
+ * day's totals, and the Weekly Summary's balance.
+ * @param {Map<string, object>} [holidays] - The week's public holidays, when already known
+ */
+function showTargets(holidays) {
+  if (!currentAggregatedData) return;
+  const targets = targetsForWeek(currentAggregatedData, holidays);
+  updateTargets(daysContainer, currentAggregatedData, targets);
+  showSelectedDayStatus(targets);
+}
+
+/**
+ * The selected day's total in the summary card, in its status color, as on its weekday card.
+ * @param {object | null} [targets] - The week's targets (targetsForWeek())
+ */
+function showSelectedDayStatus(targets = currentAggregatedData ? targetsForWeek(currentAggregatedData) : null) {
+  setTargetStatusClass(selectedDayDuration, targets?.days.get(selectedDateKey)?.status);
+}
+
+// Working Hours & Targets changed in another tab or window: follow them here. This tab's own saves
+// come back too; they're what the section shows already, so it's left as it is (keeping anything
+// being typed in it).
+platform.watchStorage((changes) => {
+  if (!('workingHours' in changes)) return;
+  settingsStore.load().then((settings) => {
+    savedSettings = settings;
+    applyStatusColors(document.documentElement, settings.workingHours.colors);
+    if (JSON.stringify(settings.workingHours) !== JSON.stringify(workingHoursSettings.value)) {
+      workingHoursSettings.fill(settings.workingHours);
+    }
+    showTargets();
+    showUpcomingHolidays();
+  }, (err) => console.warn('Could not read the Working Hours & Targets settings:', err));
+});
 
 // Additional Assignment Fields (src/jira/assignmentFields.js): Jira user fields that also count as
 // assigning an issue to the user in My Work, per Jira site. Saved as they change.
+// Collapsible like the other sections, independently of them: collapsed when the page opens, then
+// as the user leaves it. Collapsing only hides the fields.
+createCollapsibleSection({ section: assignmentFieldsSection, toggle: assignmentFieldsToggle, body: assignmentFieldsBody }, { expanded: false });
 const assignmentFieldsSettings = createAssignmentFieldsSettings({
   list: assignmentFieldsList,
   addButton: assignmentFieldsAddBtn,
   menu: assignmentFieldsMenu,
-  status: assignmentFieldsStatus
+  status: assignmentFieldsStatus,
+  summary: assignmentFieldsSummary
 }, {
   async onChange(site, fields) {
     await settingsStore.saveAssignmentFields(site, fields);
@@ -578,7 +960,7 @@ function updateSelectedDayMetric(targetDateKey) {
   // Find day descriptor in current week
   let day = currentAggregatedData.weekDays.find((d) => d.dateKey === targetDateKey);
 
-  // If selected day is not in current week, default to Monday
+  // If selected day is not in current week, default to the week's first day
   if (!day) {
     day = currentAggregatedData.weekDays[0];
     if (day) {
@@ -593,6 +975,7 @@ function updateSelectedDayMetric(targetDateKey) {
   selectedDayIndicator.textContent = isToday ? 'Today' : day.formattedDate;
   selectedDayDuration.textContent = day.formattedTotal;
   selectedDayCount.textContent = `${day.worklogCount} worklog${day.worklogCount === 1 ? '' : 's'}`;
+  showSelectedDayStatus();
 }
 
 /**
@@ -603,6 +986,10 @@ function updateSelectedDayMetric(targetDateKey) {
  * @param {string} baseUrl
  */
 function renderDays(aggregatedData, baseUrl = '') {
+  const holidays = holidaysForWeek(aggregatedData);
+  // Worklog History's panel is put back as it is: what had focus in it (its search, say) keeps it.
+  // (Only with a Jira site, which is set once the page's script has run, as is the panel.)
+  const historyFocus = currentClient && worklogHistoryPanel.element.contains(document.activeElement) ? document.activeElement : null;
   renderWeek(daysContainer, aggregatedData, {
     selectedDateKey,
     baseUrl,
@@ -619,18 +1006,28 @@ function renderDays(aggregatedData, baseUrl = '') {
     onLogWork: aggregatedData.sourceWorklogs ? startLogWork : undefined,
     onDeleteWorklog: aggregatedData.sourceWorklogs ? confirmDeleteWorklog : undefined,
     editingWorklogId: worklogEditor?.worklogId,
+    justSaved: savedHighlight.get('worklog'),
     workingIssues: workingIssuesOptions(),
-    holidays: holidaysForWeek(aggregatedData),
+    holidays,
+    holidayCountryName,
+    targets: targetsForWeek(aggregatedData, holidays),
     dayExpanded: isDayPanelExpanded,
     onToggleDay: (expanded) => { isDayPanelExpanded = expanded; },
     dayTab: selectedDayTab,
     onSelectDayTab: (tab) => { selectedDayTab = tab; },
     view: selectedView,
-    onSelectView: (view) => { selectedView = view; },
+    onSelectView: (view) => {
+      selectedView = view;
+      // Worklog History asks Jira once it shows.
+      if (view === 'history') loadWorklogHistory();
+    },
+    history: worklogHistoryOptions(),
+    timeFormat,
     // Each Weekly Summary issue's + and timer buttons, as in My Work
     onLogWorkOnIssue: aggregatedData.sourceWorklogs ? (issue) => startLogWorkOnIssue(issue, 'day-summary-log-btn') : undefined,
     timer: timerOptions()
   });
+  if (historyFocus?.isConnected && document.activeElement !== historyFocus) historyFocus.focus();
   pendingActionsMenu.sync();
 }
 
@@ -689,6 +1086,9 @@ function workingIssuesGroupOrder() {
  * @param {string[]} order - Every group ID, in their new order
  */
 function moveWorkingIssuesGroups(client, order) {
+  // A group that isn't shown (the Worklog Queue, until the timer's state is known) keeps its place
+  // among the others, after those that moved.
+  order = normalizeWorkingIssuesGroupOrder([...order, ...workingIssuesGroupOrder()]);
   const site = siteId(client.deploymentType, client.baseUrl);
   savedSettings = { ...savedSettings, workingIssuesGroupOrderBySite: { ...savedSettings?.workingIssuesGroupOrderBySite, [site]: order } };
   settingsStore.saveWorkingIssuesGroupOrder(site, order).catch(async (err) => {
@@ -756,7 +1156,10 @@ const timer = createTimerController({
       updateWorkingIssuesTimer(section, Date.now());
     }
   },
-  onError: (message) => showToast(message, { durationMs: 8000 })
+  onError: (message) => showToast(message, { durationMs: 8000 }),
+  // A stopped timer's worklog, now in the Worklog Queue, gets the same highlight as one saved there
+  // (src/ui/savedHighlight.js); only once it's stored, so never for a stop that failed.
+  onStopped: (entry) => savedHighlight.show('pending', entry.id)
 });
 
 /**
@@ -813,9 +1216,17 @@ function pendingOptions() {
     entries,
     site: siteId(currentClient.deploymentType, currentClient.baseUrl),
     now: Date.now(),
+    timeFormat,
     onEdit: startEditPending,
     onDiscard: confirmDiscardPending,
     onSubmit: submitPending,
+    timer: {
+      running: state.tracking.running,
+      busy: state.busy,
+      unavailable: state.status === 'unavailable' ? state.message : '',
+      onStart: startPendingTimer
+    },
+    justSaved: savedHighlight.get('pending'),
     tab: pendingSelection.tab,
     onSelectTab: selectPendingTab,
     onMenu: togglePendingActions,
@@ -975,9 +1386,31 @@ async function classifyPending(ids, classification, { bulk = false } = {}) {
  * @param {string} id
  */
 async function submitPending(id) {
+  const outcome = await sendPendingWorklog(id);
+  if (outcome.status === 'refused' && outcome.message) showToast(outcome.message, { durationMs: 8000 });
+  else if (outcome.status === 'failed') showToast(outcome.message, { durationMs: 10000 });
+}
+
+/**
+ * Sends a pending worklog to Jira (see submitPending()), for its row's Submit button or the Edit
+ * pending worklog panel's Submit to Jira. Once Jira has it, it's shown in the displayed week, with a
+ * toast; otherwise the caller shows why.
+ *
+ * @param {string} id
+ * @param {object} [options]
+ * @param {{ startedAt?: number, timeSpentSeconds?: number, comment?: string }} [options.changes] - The
+ *   panel's unsaved edits: stored with the submission, and sent instead of the stored values
+ * @param {{ startedAt: number, timeSpentSeconds: number, comment: string }} [options.expected] - With
+ *   `changes`, the values the edit started from; otherwise the stored ones, as the user saw them
+ * @returns {Promise<{ status: 'submitted' } | { status: 'refused', message?: string } |
+ *   { status: 'failed', message: string, stored: { startedAt: number, timeSpentSeconds: number, comment: string } }>}
+ *   'refused': nothing was sent or stored (no message when there's nothing to submit or no site);
+ *   'failed': Jira refused it or didn't answer, and it's kept in Pending with `stored`, the values sent
+ */
+async function sendPendingWorklog(id, { changes, expected } = {}) {
   const entry = findPendingWorklog(id);
   const client = currentClient;
-  if (!entry || !client) return;
+  if (!entry || !client) return { status: 'refused' };
 
   let result;
   try {
@@ -987,31 +1420,70 @@ async function submitPending(id) {
       id,
       site: siteId(client.deploymentType, client.baseUrl),
       // What the user saw when choosing to submit: a change made meanwhile in another tab is refused.
-      expected: { startedAt: entry.startedAt, timeSpentSeconds: entry.timeSpentSeconds, comment: entry.comment },
+      expected: expected ?? { startedAt: entry.startedAt, timeSpentSeconds: entry.timeSpentSeconds, comment: entry.comment },
+      changes,
       author: currentAggregatedData?.user
     });
   } catch (err) {
     // Refused before anything was sent: says why (too short, another site, already being submitted).
-    showToast(err.message, { durationMs: 8000 });
-    return;
+    return { status: 'refused', message: err.message };
   }
 
   if (result.status === 'failed' || result.status === 'uncertain') {
-    showToast(result.message, { durationMs: 10000 });
-    return;
+    const { startedAt, timeSpentSeconds, comment } = result.entry;
+    return { status: 'failed', message: result.message, stored: { startedAt, timeSpentSeconds, comment } };
   }
 
-  // In Jira: show it in the displayed week (no reload), as after logging work by hand.
+  // In Jira: show it in the displayed week (no reload), as after logging work by hand, highlighted
+  // there like a saved worklog. Its pending row is gone: the toast says it was submitted.
   const startedOn = new Date(result.worklog.started);
   if (currentAggregatedData?.sourceWorklogs && currentAggregatedData.weekDays.some((d) => d.dateKey === getLocalDateKey(startedOn))) {
+    savedHighlight.show('worklog', result.worklog.id);
     showWeek(replaceWorklogInWeek(currentAggregatedData, result.worklog), currentBaseUrl);
   }
   refreshActiveIssues();
+  loadWorklogHistory({ force: true });
   showToast(result.status === 'already-in-jira' ? `${entry.issueKey} was already in Jira` : `Submitted ${entry.issueKey}`, {
     success: true,
     subtitle: result.message || formatWorklogDate(startedOn),
     durationMs: result.message ? 10000 : 5000
   });
+  return { status: 'submitted' };
+}
+
+/**
+ * Continues a Pending worklog as the running timer (its row's Start timer): the timer keeps its
+ * issue, start, comment, and duration, counting on from now, and the worklog leaves the Worklog
+ * Queue until the timer stops, when it's back under Pending with the time added, to edit or submit
+ * as before. A timer on another issue stops first and waits in the Worklog Queue, as when a timer
+ * starts on an Issues row. Nothing goes to Jira.
+ *
+ * The Edit pending worklog panel open on the same worklog closes first (asking about unsaved
+ * changes), since the worklog it edits is about to become the timer.
+ * @param {string} id
+ */
+async function startPendingTimer(id) {
+  const entry = findPendingWorklog(id);
+  if (!entry || !currentClient) return;
+  if (worklogEditor?.mode === 'pending' && worklogEditor.worklogId === id && !worklogEditor.requestClose()) return;
+  const replaced = timer.getState().tracking?.running ?? null;
+  if (!await timer.startFromPending(id, siteId(currentClient.deploymentType, currentClient.baseUrl))) return;
+  showToast(`Timer started on ${entry.issueKey}`, {
+    success: true,
+    subtitle: replaced
+      ? `${replaced.issueKey}'s timer stopped: its time is in Worklog Queue`
+      : 'Stopping it returns the worklog to Pending'
+  });
+}
+
+/**
+ * The Edit pending worklog panel's changed fields as a pending worklog's changes (see
+ * timeTrackingStore's updatePending()); a field left undefined stays as it is.
+ * @param {{ started?: Date, timeSpentSeconds?: number, comment?: string }} changes
+ * @returns {{ startedAt?: number, timeSpentSeconds?: number, comment?: string }}
+ */
+function toPendingChanges(changes) {
+  return { startedAt: changes.started?.getTime(), timeSpentSeconds: changes.timeSpentSeconds, comment: changes.comment };
 }
 
 /**
@@ -1059,8 +1531,10 @@ function focusPendingWorklog(id, buttonClass) {
 
 /**
  * Opens a pending worklog in the worklog panel, to change its date, start time, duration, or
- * comment in this browser. Nothing is sent to Jira: saving changes only the pending worklog, and
- * only if no other tab changed it meanwhile.
+ * comment in this browser. Save sends nothing to Jira: it changes only the pending worklog, and
+ * only if no other tab changed it meanwhile. Submit to Jira (the paper plane) submits the form's
+ * values, saved or not, as the row's Submit does, and closes the panel once Jira has the worklog;
+ * otherwise the panel stays open with the form, showing why.
  * @param {string} id
  */
 function startEditPending(id) {
@@ -1078,10 +1552,12 @@ function startEditPending(id) {
     { durationMs: 8000 });
     return;
   }
-  // What the edit starts from: saving is refused if another tab changed these meanwhile.
-  const expected = { startedAt: entry.startedAt, timeSpentSeconds: entry.timeSpentSeconds, comment: entry.comment };
+  // What the edit starts from: saving is refused if another tab changed these meanwhile. A failed
+  // submission from the panel stores what it sent, which the panel's form then starts from.
+  let expected = { startedAt: entry.startedAt, timeSpentSeconds: entry.timeSpentSeconds, comment: entry.comment };
 
   worklogEditor = openWorklogEditor(worklogEditorRoot, {
+    timeFormat,
     mode: 'pending',
     worklog: {
       id: entry.id,
@@ -1094,12 +1570,17 @@ function startEditPending(id) {
     },
     baseUrl: siteBaseUrl(entry.site),
     onSave: async (changes) => {
-      await timer.updatePending(id, {
-        startedAt: changes.started?.getTime(),
-        timeSpentSeconds: changes.timeSpentSeconds,
-        comment: changes.comment
-      }, expected);
+      await timer.updatePending(id, toPendingChanges(changes), expected);
+      savedHighlight.show('pending', id);
       showToast(`Saved pending worklog for ${entry.issueKey}`, { success: true, subtitle: 'Kept in this browser until you submit it' });
+    },
+    onSubmit: async (changes) => {
+      const outcome = await sendPendingWorklog(id, { changes: toPendingChanges(changes), expected });
+      if (outcome.status === 'submitted') return;
+      if (outcome.stored) expected = outcome.stored;
+      const error = new Error(outcome.message || 'This pending worklog is no longer here, or no Jira site is connected, so nothing was sent.');
+      error.stored = Boolean(outcome.stored);
+      throw error;
     },
     onClose: () => {
       worklogEditor = null;
@@ -1127,7 +1608,7 @@ function confirmDiscardPending(id) {
   isDeleteDialogOpen = true;
   openDeleteWorklogDialog(deleteWorklogDialog, {
     details: {
-      ...describeWorklogForDeletion({ ...entry, started: new Date(entry.startedAt) }),
+      ...describeWorklogForDeletion({ ...entry, started: new Date(entry.startedAt) }, timeFormat),
       duration: formatPendingDuration(entry.timeSpentSeconds)
     },
     wording: DISCARD_PENDING_WORDING,
@@ -1169,6 +1650,52 @@ function refreshActiveIssues({ keepShown = false } = {}) {
     includeRecentlyLogged: savedSettings?.showRecentlyLoggedIssues === true,
     keepShown
   });
+}
+
+// ============================================================================
+// Worklog History of My Work
+// ============================================================================
+
+// The worklogs the user submitted to Jira recently (src/ui/worklogHistory.js), from Jira alone: the
+// week's third view, beside Daily and Weekly Summary. Loaded once its tab is selected, for the period
+// chosen in Submitted (the last 7 days when the page opens; never remembered), and again on Sync,
+// Retry, or after a worklog is logged, edited, deleted, or submitted here. Each answer updates the
+// panel in place.
+const worklogHistory = createWorklogHistoryLoader(() => worklogHistoryOptions());
+
+// The view's contents: one panel for the page, which keeps its search and filters as the week is
+// drawn again. A new period loads what isn't loaded yet.
+// Its order (Newest first unless the user chose Oldest first) is remembered in this browser; the
+// period isn't, so it opens on the last 7 days.
+const worklogHistoryPanel = createWorklogHistoryPanel({
+  sort: localStorage.getItem('jts-worklog-history-sort') ?? undefined,
+  onSortChange: (sort) => localStorage.setItem('jts-worklog-history-sort', sort),
+  onPeriodChange: () => loadWorklogHistory(),
+  onRetry: () => loadWorklogHistory({ force: true })
+});
+
+/**
+ * Loads the worklog history for the period shown, while it shows (its tab selected): nothing when
+ * it's loaded, or loading, already, unless forced. Forced while it's hidden, it loads from Jira
+ * again the next time it shows.
+ * @param {{ force?: boolean }} [options] - `force`: Sync, Retry, or a worklog changed here
+ */
+function loadWorklogHistory({ force = false } = {}) {
+  if (!currentClient) return;
+  if (force) worklogHistory.invalidate();
+  if (selectedView !== 'history') return;
+  worklogHistory.load(currentClient, historySince(new Date(), worklogHistoryPanel.days));
+}
+
+/**
+ * Worklog History's options for the week's views (the panel, brought up to date), or undefined
+ * without a Jira site.
+ * @returns {object | undefined}
+ */
+function worklogHistoryOptions() {
+  if (!currentClient) return undefined;
+  worklogHistoryPanel.update({ state: worklogHistory.getState(currentClient), baseUrl: currentBaseUrl, timeFormat, now: new Date() });
+  return worklogHistoryPanel;
 }
 
 // ============================================================================
@@ -1680,23 +2207,32 @@ function selectedDayFocusTarget() {
 }
 
 /**
- * Opens the Log work panel on the given day, for an issue or, with `issue` null, for an
- * issue the user finds in the panel by its key.
+ * Opens the Log work panel for an issue or, with `issue` null, for an issue the user finds in the
+ * panel by its key. Whichever button opened it, the date starts on today and the start time on
+ * now; today is selected in the calendar when it's in the displayed week, since the selected day
+ * is the day being logged.
  *
  * @param {object} options
  * @param {object | null} options.issue - `issueId`, `issueKey`, `issueSummary`, `issueStatus`
- * @param {string} options.dateKey - Day the date field starts on
  * @param {() => HTMLElement | null} options.returnFocusTo - Element to focus once the panel closes
  */
-function openLogWork({ issue, dateKey, returnFocusTo }) {
+function openLogWork({ issue, returnFocusTo }) {
   const client = currentClient;
   if (!client) return;
 
+  const now = new Date();
+  const today = getLocalDateKey(now);
+  if (currentAggregatedData?.weekDays.some((d) => d.dateKey === today)) {
+    selectedDateKey = today;
+    updateSelectedDayMetric(today);
+  }
+
   worklogEditor = openWorklogEditor(worklogEditorRoot, {
+    timeFormat,
     mode: 'create',
     worklog: issue,
     baseUrl: client.baseUrl,
-    initialForm: toNewWorklogForm({ dateKey }),
+    initialForm: toNewWorklogForm({ dateKey: today, now }),
     // Shown beside the issue's key once there's an issue and the timer's state is known; choosing an
     // issue never starts a timer.
     timer: logWorkTimerOptions(),
@@ -1708,6 +2244,17 @@ function openLogWork({ issue, dateKey, returnFocusTo }) {
       updateSelectedDayMetric(enteredDateKey);
       renderDays(currentAggregatedData, currentBaseUrl);
     },
+    // Save: the work goes to the Worklog Queue in this browser, as a stopped timer's would; nothing
+    // goes to Jira until it's submitted from there.
+    onQueue: async (newWorklog, queuedIssue) => {
+      const added = await timer.addPending(timedIssue(queuedIssue), {
+        startedAt: newWorklog.started.getTime(),
+        timeSpentSeconds: newWorklog.timeSpentSeconds,
+        comment: newWorklog.comment ?? ''
+      });
+      savedHighlight.show('pending', added.id);
+      showToast(`Saved ${queuedIssue.issueKey} to Worklog Queue`, { success: true, subtitle: 'Kept in this browser until you submit it' });
+    },
     onSave: async (newWorklog, loggedIssue) => {
       const created = await logWork(client, loggedIssue, newWorklog, currentAggregatedData?.user);
       const startedOn = new Date(created.started);
@@ -1716,9 +2263,11 @@ function openLogWork({ issue, dateKey, returnFocusTo }) {
       // Add it to the displayed week (no reload) and show its day; another week loads it from Jira.
       if (currentAggregatedData?.sourceWorklogs && currentAggregatedData.weekDays.some((d) => d.dateKey === createdDateKey)) {
         selectedDateKey = createdDateKey;
+        savedHighlight.show('worklog', created.id);
         showWeek(replaceWorklogInWeek(currentAggregatedData, created), currentBaseUrl);
       }
       refreshActiveIssues();
+      loadWorklogHistory({ force: true });
       // The issue key and the worklog's own (logged) date, as Jira stored them.
       showToast(`Saved ${loggedIssue.issueKey}`, { success: true, subtitle: formatWorklogDate(startedOn), durationMs: 5000 });
     },
@@ -1735,7 +2284,7 @@ function openLogWork({ issue, dateKey, returnFocusTo }) {
 /**
  * Opens the Log work panel for the issue of a worklog in the displayed week (the card's
  * + button). The issue comes from the week already loaded, so opening makes no Jira requests.
- * The date defaults to the selected day and the start time to now.
+ * The date defaults to today and the start time to now (openLogWork()).
  * @param {string} worklogId - A worklog on the issue to log work against
  */
 function startLogWork(worklogId) {
@@ -1752,7 +2301,6 @@ function startLogWork(worklogId) {
       issueSummary: source.issueSummary,
       issueStatus: source.issueStatus
     },
-    dateKey: selectedDateKey,
     // Back to the + button it was opened from
     returnFocusTo: () => daysContainer.querySelector(`.worklog-log-btn[data-worklog-id="${CSS.escape(worklogId)}"]`)
   });
@@ -1760,7 +2308,7 @@ function startLogWork(worklogId) {
 
 /**
  * Opens the Log work panel for an issue in My Work or the Weekly Summary (the row's + button).
- * Like a worklog card's + button, the date defaults to the selected day and the start time to now.
+ * Like a worklog card's + button, the date defaults to today and the start time to now.
  * @param {{ issueId: string, issueKey: string, issueSummary: string, issueStatus?: object | null }} issue
  * @param {string} [buttonClass] - The + button's class, which gets focus back once the panel closes
  */
@@ -1775,28 +2323,26 @@ function startLogWorkOnIssue(issue, buttonClass = 'working-issue-log-btn') {
       issueSummary: issue.issueSummary,
       issueStatus: issue.issueStatus
     },
-    dateKey: selectedDateKey,
     // Back to the + button it was opened from
     returnFocusTo: () => daysContainer.querySelector(`.${buttonClass}[data-issue-key="${CSS.escape(issue.issueKey)}"]`)
   });
 }
 
 /**
- * Opens the Log work panel on a day (the + button in the selected day's panel). The date
- * starts on that day, and the user finds the issue in the panel by its key.
- * @param {string} dateKey - YYYY-MM-DD
+ * Opens the Log work panel from the + button in the selected day's panel. Like the other + buttons,
+ * the date starts on today and the start time on now; the user finds the issue in the panel by
+ * its key.
+ * @param {string} dateKey - The selected day the button was on (YYYY-MM-DD)
  */
 function startLogWorkOnDay(dateKey) {
   closeDrawers();
   if (worklogEditor && !worklogEditor.requestClose()) return;
   if (!currentAggregatedData?.weekDays.some((d) => d.dateKey === dateKey)) return;
 
-  selectedDateKey = dateKey;
-  updateSelectedDayMetric(dateKey);
   openLogWork({
     issue: null,
-    dateKey,
-    returnFocusTo: () => daysContainer.querySelector(`.day-add-btn[data-date-key="${dateKey}"]`)
+    // Back to the + button, on whichever day is selected once the panel closes
+    returnFocusTo: () => daysContainer.querySelector('.day-add-btn')
   });
 }
 
@@ -1813,6 +2359,7 @@ async function deleteWorklogAndRefresh(client, worklog) {
     showWeek(removeWorklogFromWeek(currentAggregatedData, String(worklog.id)), currentBaseUrl);
   }
   refreshActiveIssues();
+  loadWorklogHistory({ force: true });
   showToast('Worklog deleted.');
 }
 
@@ -1833,6 +2380,7 @@ function confirmDeleteWorklog(worklogId) {
   isDeleteDialogOpen = true;
   openDeleteWorklogDialog(deleteWorklogDialog, {
     worklog,
+    details: describeWorklogForDeletion(worklog, timeFormat),
     onDelete: () => deleteWorklogAndRefresh(client, worklog),
     onClose: (reason) => {
       isDeleteDialogOpen = false;
@@ -1863,15 +2411,18 @@ function openEditor(worklogId) {
   if (!worklog || !client) return;
 
   worklogEditor = openWorklogEditor(worklogEditorRoot, {
+    timeFormat,
     worklog,
     baseUrl: client.baseUrl,
     onSave: async (changes) => {
       const updated = await saveWorklogChanges(client, worklog, changes);
       // The user may have moved to another week meanwhile; that week reloads from Jira anyway.
       if (currentAggregatedData?.sourceWorklogs?.some((wl) => String(wl.id) === worklogId)) {
+        savedHighlight.show('worklog', updated.id ?? worklogId);
         showWeek(replaceWorklogInWeek(currentAggregatedData, updated), currentBaseUrl);
       }
       refreshActiveIssues();
+      loadWorklogHistory({ force: true });
       const movedTo = new Date(updated.started);
       const stillInWeek = currentAggregatedData.weekDays.some((d) => d.dateKey === getLocalDateKey(movedTo));
       showToast(stillInWeek ? 'Worklog updated.' : `Worklog updated and moved to ${movedTo.toLocaleDateString()}.`);
@@ -1957,24 +2508,46 @@ function showSiteAccessNeeded(baseUrl) {
   worklogErrorAlert.classList.add('hidden');
   emptyWeekBanner.classList.add('hidden');
 
-  const emptyAggregated = buildEmptyWeek(currentMonday);
+  const emptyAggregated = buildEmptyWeek(currentWeekStart);
   currentAggregatedData = emptyAggregated;
   renderDays(emptyAggregated);
 }
+
+/**
+ * The week shown, in the navigation bar: its dates, then its ISO 8601 week number, on one line
+ * ("Nov 23 – 29, 2026 · Week 48"). A week starting on Sunday takes its Monday's number
+ * (getIsoWeekOfWeek()), as the Weekly Summary does, so the number is ISO 8601's whatever day weeks
+ * start on, also around New Year ("Dec 28, 2026 – Jan 3, 2027 · Week 53").
+ */
+function showWeekHeading() {
+  const { monday, sunday } = getWeekRange(currentWeekStart);
+  weekDateRangeText.textContent = formatWeekRange(monday, sunday);
+  weekNumberText.replaceChildren(
+    h('span', { class: 'week-number-separator', 'aria-hidden': 'true' }, '\u00b7'),
+    ` Week ${getIsoWeekOfWeek(currentWeekStart).week}`);
+}
+
+// A week asked for with `afterBusy` while another was loading: loaded as soon as that one is done.
+let isReloadAfterBusy = false;
 
 /**
  * Fetches worklogs from Jira for the current week and updates all views.
  *
  * @param {object} [options]
  * @param {boolean} [options.force=false] - Also reload My Work when the week is already shown (Sync, Retry, new settings)
+ * @param {boolean} [options.afterBusy=false] - While another week is loading, load this one once it's
+ *   done, instead of not at all (the first day of the week changed while it loaded)
  */
 async function loadAndRenderWorklogs(options = {}) {
-  if (isBusyFetching) return;
+  if (isBusyFetching) {
+    if (options.afterBusy) isReloadAfterBusy = true;
+    return;
+  }
 
-  const { monday, sunday } = getWeekRange(currentMonday);
+  let { monday, sunday } = getWeekRange(currentWeekStart);
 
   // Update date range heading immediately
-  weekDateRangeText.textContent = formatWeekRange(monday, sunday);
+  showWeekHeading();
 
   let settings;
   try {
@@ -1982,6 +2555,11 @@ async function loadAndRenderWorklogs(options = {}) {
     // The page's saved settings follow what's stored, as this load reads it, so the later loads of My
     // Work (Retry, custom views) ask for the same issues as the list this one shows.
     savedSettings = settings;
+    // The first day of the week may have changed since (in another tab): the week follows it.
+    if (applyFirstDayOfWeek(settings.firstDayOfWeek)) {
+      ({ monday, sunday } = getWeekRange(currentWeekStart));
+      showWeekHeading();
+    }
   } catch (err) {
     console.error('Storage access error:', err);
     settings = normalizeSettings({});
@@ -1991,6 +2569,7 @@ async function loadAndRenderWorklogs(options = {}) {
 
   if (!isConfigured(settings)) {
     workingIssues.clear();
+    worklogHistory.clear();
     unconfiguredAlert.classList.remove('hidden');
     worklogErrorAlert.classList.add('hidden');
     emptyWeekBanner.classList.add('hidden');
@@ -2024,6 +2603,7 @@ async function loadAndRenderWorklogs(options = {}) {
   });
   if (!client) {
     workingIssues.clear();
+    worklogHistory.clear();
     showWorklogError('Invalid Jira Configuration', error);
     return;
   }
@@ -2046,6 +2626,7 @@ async function loadAndRenderWorklogs(options = {}) {
     // missing if it was never granted for this site, or the user removed it in the browser.
     if (!(await platform.hostAccess.has(JiraUrlValidator.validate(client.baseUrl).originPattern))) {
       workingIssues.clear();
+      worklogHistory.clear();
       showSiteAccessNeeded(client.baseUrl);
       return;
     }
@@ -2059,6 +2640,8 @@ async function loadAndRenderWorklogs(options = {}) {
       includeRecentlyLogged: settings.showRecentlyLoggedIssues
     });
     checkViewFields(client, settings);
+    // Worklog History too, when it shows: on Sync, it asks Jira again.
+    loadWorklogHistory({ force: Boolean(options.force) });
 
     const aggregated = await loadWeek(client, { monday, sunday });
 
@@ -2075,6 +2658,10 @@ async function loadAndRenderWorklogs(options = {}) {
     showWorklogError('Error Fetching Worklogs', err.message || 'Unable to connect to Jira REST API.');
   } finally {
     setWorklogBusy(false);
+    if (isReloadAfterBusy) {
+      isReloadAfterBusy = false;
+      loadAndRenderWorklogs();
+    }
   }
 }
 
@@ -2091,7 +2678,7 @@ function showWorklogError(title, message) {
   emptyWeekBanner.classList.add('hidden');
 
   // Render empty 7 days so layout stays consistent
-  const emptyAggregated = buildEmptyWeek(currentMonday);
+  const emptyAggregated = buildEmptyWeek(currentWeekStart);
   currentAggregatedData = emptyAggregated;
   renderDays(emptyAggregated);
 }
@@ -2106,7 +2693,8 @@ function setWorklogBusy(isBusy) {
   thisWeekBtn.disabled = isBusy;
   nextWeekBtn.disabled = isBusy;
   weekPickerBtn.disabled = isBusy;
-  nextHolidayBanner.disabled = isBusy;
+  // The banner still expands and collapses; its holidays wait to go to their week.
+  upcomingHolidaysBanner.classList.toggle('is-busy', isBusy);
   if (isBusy) weekPicker.close();
   refreshWorklogsBtn.disabled = isBusy;
 
@@ -2224,6 +2812,7 @@ function invalidateConnectionStatus() {
 
 /** Hides and empties the connection status card. The saved test result is kept. */
 function hideConnectionStatus() {
+  shownStatus = null;
   statusArea.className = 'status-container hidden';
   statusArea.replaceChildren();
 }
@@ -2300,8 +2889,9 @@ function validateForm() {
  * @param {object} payload
  */
 function renderStatus(type, payload = {}) {
+  shownStatus = { type, payload };
   statusArea.className = `status-container ${STATUS_CLASSES[type] || 'status-info'}`;
-  statusArea.replaceChildren(...renderConnectionStatus(type, payload));
+  statusArea.replaceChildren(...renderConnectionStatus(type, { ...payload, timeFormat }));
 }
 
 /**
@@ -2398,6 +2988,7 @@ async function onSaveSettings(event) {
     // next opens.
     savedSettings = await settingsStore.load();
     // Turning the feature on loads the current year's holidays now; turning it off hides them.
+    showPrimaryCountry();
     publicHolidays.configure(savedSettings.publicHolidays);
 
     await removeUnusedSiteAccess([baseUrlsByType.cloud, baseUrlsByType.server]);
@@ -2460,6 +3051,10 @@ function fillSettingsForm(settings) {
   jiraEmailInput.value = settingsDraft.email;
   jiraTokenInput.value = settingsDraft.tokensByType[deploymentType];
   publicHolidaysSettings.fill(settings.publicHolidays);
+  calendarPreferences.fill({ firstDayOfWeek: settings.firstDayOfWeek, timeFormat: settings.timeFormat });
+  workingHoursSettings.fill(settings.workingHours);
+  applyStatusColors(document.documentElement, settings.workingHours.colors);
+  showPrimaryCountry(settings);
 
   // The connection status starts hidden: a test result shows only during the visit that ran it.
   invalidateConnectionStatus();
@@ -2475,6 +3070,9 @@ async function loadSavedSettings() {
     const settings = await settingsStore.load();
     savedSettings = settings;
     fillSettingsForm(settings);
+    // The saved first day of the week and time format, before the first week is shown.
+    applyFirstDayOfWeek(settings.firstDayOfWeek);
+    applyTimeFormat(settings.timeFormat);
     publicHolidays.configure(settings.publicHolidays);
 
     // Open Connection Settings when the page was opened for them (the toolbar icon's Settings menu
@@ -2513,28 +3111,32 @@ goToSettingsBtn.addEventListener('click', openSettings);
 
 // Week Navigation
 prevWeekBtn.addEventListener('click', () => {
-  currentMonday.setDate(currentMonday.getDate() - 7);
+  currentWeekStart.setDate(currentWeekStart.getDate() - 7);
   loadAndRenderWorklogs();
 });
 
 nextWeekBtn.addEventListener('click', () => {
-  currentMonday.setDate(currentMonday.getDate() + 7);
+  currentWeekStart.setDate(currentWeekStart.getDate() + 7);
   loadAndRenderWorklogs();
 });
 
-// The Next Public Holiday banner shows the holiday's week, with the holiday selected, like a day
-// chosen in the week picker.
-nextHolidayBanner.addEventListener('click', () => {
-  const { date } = nextHolidayBanner.dataset;
-  if (!date) return;
+// The Upcoming Public Holidays banner: its header expands or collapses it, and each holiday shows
+// its week, with the holiday selected, like a day chosen in the week picker.
+upcomingHolidaysBanner.addEventListener('click', (event) => {
+  if (event.target?.closest?.('[data-action="toggle-upcoming-holidays"]')) {
+    setUpcomingHolidaysBannerExpanded(!upcomingHolidaysBanner.classList.contains('is-expanded'));
+    return;
+  }
+  const date = event.target?.closest?.('[data-action="show-holiday-week"]')?.dataset.date;
+  if (!date || isBusyFetching) return;
   weekPicker.close();
-  currentMonday = getMondayOfWeek(dateFromKey(date));
+  currentWeekStart = weekStartOf(dateFromKey(date));
   selectedDateKey = date;
   loadAndRenderWorklogs();
 });
 
 thisWeekBtn.addEventListener('click', () => {
-  currentMonday = getMondayOfWeek(new Date());
+  currentWeekStart = weekStartOf(new Date());
   selectedDateKey = getLocalDateKey(new Date());
   loadAndRenderWorklogs();
 });
@@ -2581,7 +3183,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => {
   tokenVisibility.mask();
   // For a reload of this tab: it opens on the same week and day.
-  rememberWeekSelection(tabSessionStorage, { monday: currentMonday, selectedDateKey });
+  rememberWeekSelection(tabSessionStorage, { weekStart: currentWeekStart, selectedDateKey, firstDayOfWeek });
 });
 
 jiraBaseUrlInput.addEventListener('blur', () => {
@@ -2858,8 +3460,9 @@ shortcuts.register({
 const weekNavigationAvailable = () => !isDeleteDialogOpen && !shortcutsDrawer && !changelogDrawer && !customViewEditor && !settingsDrawerState;
 
 // Previous or next day selects that weekday card by clicking it (so the selection, the day's
-// worklogs, and the totals update as on a click). Past Monday or Sunday, the previous or next week
-// loads with its Sunday or Monday selected, through the week arrow buttons. Nothing happens while a
+// worklogs, and the totals update as on a click). Past the week's first or last day (Monday and
+// Sunday, or Sunday and Saturday), the previous or next week loads with its last or first day
+// selected, through the week arrow buttons. Nothing happens while a
 // week is loading.
 /**
  * Selects the day before (-1) or after (+1) the selected one, crossing into the adjacent week.

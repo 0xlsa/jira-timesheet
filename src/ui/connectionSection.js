@@ -22,7 +22,36 @@ export function shouldCollapseConnection(settings) {
 }
 
 /**
- * Wires the header button to the section body.
+ * A collapsible section of Settings (Jira Connection, Working Hours & Targets): a header button
+ * that expands and collapses the section's body. Collapsing only hides the body; nothing in it
+ * changes. Each section is independent: expanding one never collapses another.
+ *
+ * @param {object} elements
+ * @param {HTMLElement} elements.section - Gets `is-collapsed` while collapsed
+ * @param {HTMLButtonElement} elements.toggle - Header button, with aria-controls set to the body's id
+ * @param {HTMLElement} elements.body
+ * @param {object} [options]
+ * @param {boolean} [options.expanded=true] - Whether it starts expanded
+ * @returns {{ isExpanded: () => boolean, setExpanded: (expanded: boolean) => void }}
+ */
+export function createCollapsibleSection({ section, toggle, body }, { expanded = true } = {}) {
+  const isExpanded = () => toggle.getAttribute('aria-expanded') === 'true';
+
+  function setExpanded(next) {
+    toggle.setAttribute('aria-expanded', next ? 'true' : 'false');
+    section.classList.toggle('is-collapsed', !next);
+    body.classList.toggle('hidden', !next);
+  }
+
+  // A native button, so Enter and Space toggle it as well as a click.
+  toggle.addEventListener('click', () => setExpanded(!isExpanded()));
+  setExpanded(expanded);
+
+  return { isExpanded, setExpanded };
+}
+
+/**
+ * Wires the Jira Connection header button to the section body (createCollapsibleSection()).
  *
  * @param {object} elements
  * @param {HTMLElement} elements.section - Gets `is-collapsed` while collapsed
@@ -37,13 +66,7 @@ export function shouldCollapseConnection(settings) {
  * }}
  */
 export function createConnectionSection({ section, toggle, body, title, setupHint }) {
-  const isExpanded = () => toggle.getAttribute('aria-expanded') === 'true';
-
-  function setExpanded(expanded) {
-    toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    section.classList.toggle('is-collapsed', !expanded);
-    body.classList.toggle('hidden', !expanded);
-  }
+  const collapsible = createCollapsibleSection({ section, toggle, body });
 
   /** Shows the header as a setup prompt until the connection details are saved. */
   function setConfigured(configured) {
@@ -52,9 +75,5 @@ export function createConnectionSection({ section, toggle, body, title, setupHin
     setupHint.classList.toggle('hidden', configured);
   }
 
-  // A native button, so Enter and Space toggle it as well as a click.
-  toggle.addEventListener('click', () => setExpanded(!isExpanded()));
-  setExpanded(true);
-
-  return { isExpanded, setExpanded, setConfigured };
+  return { ...collapsible, setConfigured };
 }

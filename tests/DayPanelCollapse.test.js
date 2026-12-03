@@ -214,8 +214,9 @@ describe('Day panel - collapsing the selected day', () => {
       });
       return [container, container.querySelector('#dailyView')].map((el) => el.childNodes.map((node) => node.className.split(' ')[0]));
     };
-    // My Work is below both views, outside their card: the same whichever is shown.
-    const expected = [['week-views', 'working-issues'], ['week-strip', 'day-panel']];
+    // My Work is below both views, outside their card: the same whichever is shown. The weekly
+    // progress is there, hidden, without targets.
+    const expected = [['week-views', 'working-issues'], ['week-strip', 'week-progress', 'day-panel']];
     assert.deepEqual(order(true), expected);
     assert.deepEqual(order(false), expected);
   });
@@ -258,13 +259,13 @@ describe('Day panel - page and styles', () => {
     };
     assert.match(options, /onSelectDay: \(dateKey\) => \{\s*selectedDateKey = dateKey;\s*updateSelectedDayMetric\(dateKey\);\s*renderDays\(/);
     for (const marker of ['const weekPicker = createWeekPicker(', 'prevWeekBtn.addEventListener(', 'nextWeekBtn.addEventListener(',
-      'nextHolidayBanner.addEventListener(', 'thisWeekBtn.addEventListener(']) {
+      'upcomingHolidaysBanner.addEventListener(', 'thisWeekBtn.addEventListener(']) {
       assert.doesNotMatch(handler(marker), /isDayPanelExpanded/, marker);
     }
   });
 
   it('shares My Work\' chevron, turned while collapsed', () => {
-    assert.match(css, /\.working-issues-chevron,\n\.day-panel-chevron \{\s*flex-shrink: 0;\s*width: 16px;\s*height: 16px;/);
+    assert.match(css, /\.working-issues-chevron,\n\.day-panel-chevron,\n\.upcoming-holidays-chevron \{\s*flex-shrink: 0;\s*width: 16px;\s*height: 16px;/);
     assert.match(css, /\.working-issues\.is-collapsed \.working-issues-chevron,\n\.day-panel\.is-collapsed \.day-panel-chevron \{\s*transform: rotate\(-90deg\);/);
   });
 

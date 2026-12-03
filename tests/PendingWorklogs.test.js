@@ -13,6 +13,7 @@ import { toEditForm, toNewWorklogForm } from '../src/worklog/worklogEdit.js';
 import { createTimeTrackingStore, siteId, elapsedSeconds, TIME_TRACKING_KEY } from '../src/timer/timeTrackingStore.js';
 import { createTimerController } from '../src/timer/timerController.js';
 import { createMemoryStorageArea } from '../src/compat/browser-api.js';
+import { submitPendingWorklog } from '../src/worklog/pendingSubmission.js';
 
 const SITE = siteId('cloud', 'https://acme.atlassian.net');
 const OTHER_SITE = siteId('server', 'https://jira.example.com');
@@ -387,7 +388,7 @@ describe('My Work - Pending Worklogs group', () => {
   it('shows the issue, summary, local date and start time, and duration', () => {
     const { section } = render();
     const row = group(section, 'pending').querySelector('[data-pending-id="p1"]');
-    const time = new Date(T0).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = '09:15'; // T0, in the default 24-hour format
 
     assert.equal(row.querySelector('.issue-key-badge').textContent, 'KAN-20');
     assert.equal(row.querySelector('.issue-key-badge').getAttribute('href'), 'https://acme.atlassian.net/browse/KAN-20');
@@ -399,7 +400,7 @@ describe('My Work - Pending Worklogs group', () => {
   });
 
   it('adds the comment after the date and start time, as text', () => {
-    const time = new Date(T0).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = '09:15'; // T0, in the default 24-hour format
     const when = (comment) => {
       const { section } = render({ entries: [pendingEntry({ comment })] });
       return group(section, 'pending').querySelector('.pending-worklog-when');
@@ -725,6 +726,309 @@ describe('Editing a pending worklog', () => {
     assert.deepEqual(closed, []);
     assert.match(root.querySelector('[data-submit-error]').textContent, /changed in another tab/);
     assert.equal((await page.store.load()).pending[0].comment, 'Other tab');
+  });
+});
+
+describe('Edit pending worklog panel - Submit to Jira', () => {
+  let restoreDocument;
+  beforeEach(() => {
+    restoreDocument = installFakeDocument();
+    mock.timers.enable({ apis: ['setTimeout'] });
+  });
+  afterEach(() => {
+    mock.timers.reset();
+    restoreDocument();
+  });
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+  /**
+   * A Jira client for submitPendingWorklog(): records each worklog it's asked to create, and answers
+   * with `respond` (a created worklog by default). `respond` may throw, as a refusal does.
+   */
+  function fakeJira(respond = (issue, worklog) => ({ id: '7', started: worklog.started.toISOString(), timeSpentSeconds: worklog.timeSpentSeconds })) {
+    const created = [];
+    return {
+      created,
+      client: {
+        createWorklog: async (issue, worklog) => {
+          created.push({ issue, started: worklog.started.getTime(), timeSpentSeconds: worklog.timeSpentSeconds, comment: worklog.comment });
+          return respond(issue, worklog);
+        }
+      }
+    };
+  }
+  const refusal = (message) => Object.assign(new Error(message), { errorType: 'INVALID' });
+
+  /**
+   * Opens the panel the way options.js does for a pending worklog: Save through updatePending(), and
+   * Submit to Jira through submitPendingWorklog() with the form's changes (see sendPendingWorklog()).
+   */
+  function openPending(page, entry, client, { onClose = () => {} } = {}) {
+    const root = h('aside', { class: 'worklog-editor hidden' });
+    const calls = { saved: [], submitted: [] };
+    const toPendingChanges = (changes) => ({ startedAt: changes.started?.getTime(), timeSpentSeconds: changes.timeSpentSeconds, comment: changes.comment });
+    let expected = { startedAt: entry.startedAt, timeSpentSeconds: entry.timeSpentSeconds, comment: entry.comment };
+    openWorklogEditor(root, {
+      mode: 'pending',
+      worklog: { ...entry, started: new Date(entry.startedAt).toISOString() },
+      baseUrl: siteBaseUrl(entry.site),
+      onSave: async (changes) => {
+        calls.saved.push(changes);
+        await page.controller.updatePending(entry.id, toPendingChanges(changes), expected);
+      },
+      onSubmit: async (changes) => {
+        calls.submitted.push(changes);
+        let result;
+        try {
+          result = await submitPendingWorklog({ timer: page.controller, client, id: entry.id, site: SITE, expected, changes: toPendingChanges(changes) });
+        } catch (err) {
+          throw new Error(err.message);
+        }
+        if (result.status === 'submitted' || result.status === 'already-in-jira') return;
+        expected = { startedAt: result.entry.startedAt, timeSpentSeconds: result.entry.timeSpentSeconds, comment: result.entry.comment };
+        throw Object.assign(new Error(result.message), { stored: true });
+      },
+      onClose
+    });
+    return { root, calls };
+  }
+  const setField = (root, selector, value) => {
+    const input = root.querySelector(selector);
+    input.value = value;
+    input.dispatchEvent({ type: 'input' });
+  };
+  const submitButton = (root) => root.querySelector('[data-action="submit"]');
+  /** A page with one pending worklog for KAN-20: 25m 30s from T0, with a comment. */
+  async function pageWithEntry({ seconds = 1530 } = {}) {
+    const page = await createTimerPage();
+    await page.controller.start({ site: SITE, issueId: '10020', issueKey: 'KAN-20', issueSummary: 'Write the docs' });
+    page.advance(seconds * 1000);
+    await page.controller.stop();
+    const [entry] = page.controller.getState().tracking.pending;
+    await page.controller.updatePending(entry.id, { comment: 'Draft notes' });
+    return { page, entry: page.controller.getState().tracking.pending[0] };
+  }
+  const pending = (page) => page.controller.getState().tracking.pending;
+
+  it('puts a paper-plane Submit to Jira right of Save, keeping Cancel and Save', async () => {
+    const { page, entry } = await pageWithEntry();
+    const { root } = openPending(page, entry, fakeJira().client);
+    const actions = root.querySelector('[data-actions="main"]').childNodes;
+    assert.deepEqual(actions.map((n) => n.dataset.action ?? n.className), ['editor-actions-spacer', 'cancel', 'save', 'submit']);
+    assert.equal(root.querySelector('[data-save-label]').textContent, 'Save');
+
+    const submit = submitButton(root);
+    assert.equal(submit.tagName.toLowerCase(), 'button');
+    assert.equal(submit.getAttribute('type'), 'button', 'never the form\'s submit (Save)');
+    assert.equal(submit.className, 'editor-submit-btn');
+    assert.equal(submit.getAttribute('aria-label'), 'Submit to Jira');
+    assert.equal(submit.getAttribute('title'), 'Submit to Jira');
+    assert.equal(submit.getAttribute('aria-disabled'), null);
+    assert.equal(submit.textContent, '', 'an icon, not a text button');
+    // The same paper plane as the row's Submit.
+    const row = renderPendingWorklogs({ entries: [entry], site: SITE, now: T0 });
+    assert.equal(toHtml(submit.querySelector('svg')), toHtml(row.querySelector('.pending-submit-btn').querySelector('svg')));
+  });
+
+  it('is styled as the Log work panel\'s Start timer button: a 30px solid blue circle', () => {
+    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+    const rule = (selector) => {
+      const at = css.indexOf(selector);
+      return at < 0 ? '' : css.slice(css.indexOf('{', at) + 1, css.indexOf('}', at));
+    };
+    assert.match(css, /\.working-issue-timer-btn,\n\.editor-submit-btn,[^{]*\{[^}]*width: 30px;\s*height: 30px;[^}]*border-radius: 50%;/);
+    assert.match(css, /\.editor-submit-btn \.icon,/);
+    assert.match(css, /\.editor-submit-btn:focus-visible,/);
+    assert.match(rule('.editor-submit-btn {'), /color: #ffffff;\s*background-color: var\(--primary\);\s*border-color: var\(--primary\);/);
+    assert.match(rule('.editor-submit-btn:hover,\n.editor-submit-btn:active {'), /color: #ffffff;\s*background-color: var\(--primary-hover\);/);
+    assert.match(rule('.editor-submit-btn[aria-disabled="true"] {'), /cursor: not-allowed;/);
+  });
+
+  it('submits the form\'s unsaved values, not the stored ones, once; then closes, and the worklog leaves Pending', async () => {
+    const { page, entry } = await pageWithEntry();
+    page.advance(60_000);
+    await page.controller.start({ site: SITE, issueId: '10021', issueKey: 'KAN-21' });
+    page.advance(120_000);
+    await page.controller.stop();
+    const other = pending(page)[1];
+    const jira = fakeJira();
+    const closed = [];
+    const { root, calls } = openPending(page, entry, jira.client, { onClose: (reason) => closed.push(reason) });
+
+    setField(root, '#worklogEditTime', '10:30');
+    setField(root, '#worklogEditHours', '1');
+    setField(root, '#worklogEditMinutes', '5');
+    setField(root, '#worklogEditComment', 'Wrote the setup guide');
+    submitButton(root).click();
+    await flush();
+
+    assert.deepEqual(closed, ['submitted']);
+    assert.deepEqual(jira.created, [{ issue: '10020', started: new Date(2026, 9, 26, 10, 30).getTime(), timeSpentSeconds: 3900, comment: 'Wrote the setup guide' }]);
+    assert.deepEqual(calls.saved, [], 'Save was never involved');
+    assert.deepEqual(pending(page), [other], 'only the submitted worklog left Pending');
+  });
+
+  it('submits the stored values, to the second, when nothing was edited', async () => {
+    const { page, entry } = await pageWithEntry();
+    const jira = fakeJira();
+    const { root } = openPending(page, entry, jira.client);
+    assert.equal(root.querySelector('[data-action="save"]').disabled, true, 'Save needs a change; Submit doesn\'t');
+    submitButton(root).click();
+    await flush();
+    assert.deepEqual(jira.created, [{ issue: '10020', started: T0, timeSpentSeconds: 1530, comment: 'Draft notes' }]);
+    assert.deepEqual(pending(page), []);
+  });
+
+  it('sends one request however often it is clicked, and waits, busy, while it runs', async () => {
+    const { page, entry } = await pageWithEntry();
+    let answer;
+    const jira = fakeJira((issue, worklog) => new Promise((resolve) => {
+      answer = () => resolve({ id: '7', started: worklog.started.toISOString(), timeSpentSeconds: worklog.timeSpentSeconds });
+    }));
+    const closed = [];
+    const { root, calls } = openPending(page, entry, jira.client, { onClose: (reason) => closed.push(reason) });
+    setField(root, '#worklogEditComment', 'Edited');
+
+    submitButton(root).click();
+    submitButton(root).click();
+    await flush();
+    submitButton(root).click();
+    await flush();
+
+    assert.equal(calls.submitted.length, 1);
+    assert.equal(jira.created.length, 1);
+    assert.equal(submitButton(root).getAttribute('aria-disabled'), 'true');
+    assert.equal(submitButton(root).getAttribute('aria-label'), 'Submitting to Jira…');
+    assert.equal(submitButton(root).querySelector('[data-spinner="submitting"]').classList.contains('hidden'), false);
+    assert.equal(submitButton(root).querySelector('svg').classList.contains('hidden'), true);
+    for (const action of ['save', 'cancel', 'close']) assert.equal(root.querySelector(`[data-action="${action}"]`).disabled, true, action);
+    assert.equal(root.querySelector('.editor-fields').disabled, true);
+    assert.equal(pending(page)[0].submission.state, 'submitting');
+
+    answer();
+    await flush();
+    assert.deepEqual(closed, ['submitted']);
+    assert.equal(jira.created.length, 1);
+    assert.deepEqual(pending(page), []);
+  });
+
+  it('stays open after Jira refuses it, keeping the form and the worklog Pending, says why, and submits on retry', async () => {
+    const { page, entry } = await pageWithEntry();
+    let refuse = true;
+    const jira = fakeJira((issue, worklog) => {
+      if (refuse) throw refusal('You do not have the permission to log work on this issue.');
+      return { id: '7', started: worklog.started.toISOString(), timeSpentSeconds: worklog.timeSpentSeconds };
+    });
+    const closed = [];
+    const { root } = openPending(page, entry, jira.client, { onClose: (reason) => closed.push(reason) });
+    setField(root, '#worklogEditMinutes', '40');
+    setField(root, '#worklogEditComment', 'Mine');
+
+    submitButton(root).click();
+    await flush();
+
+    assert.deepEqual(closed, []);
+    assert.match(root.querySelector('[data-submit-error]').textContent, /permission to log work/);
+    assert.equal(root.querySelector('.editor-submit-error').classList.contains('hidden'), false);
+    assert.equal(root.querySelector('#worklogEditMinutes').value, '40');
+    assert.equal(root.querySelector('#worklogEditComment').value, 'Mine');
+    assert.equal(pending(page).length, 1);
+    assert.equal(pending(page)[0].submission.state, 'failed');
+    // What was sent is stored, so the form has nothing unsaved: Save has nothing to do.
+    assert.equal(pending(page)[0].timeSpentSeconds, 40 * 60);
+    assert.equal(root.querySelector('[data-action="save"]').disabled, true);
+    assert.equal(submitButton(root).getAttribute('aria-disabled'), null, 'it can be retried');
+    assert.equal(root.querySelector('.editor-fields').disabled, false);
+
+    refuse = false;
+    submitButton(root).click();
+    await flush();
+    assert.deepEqual(closed, ['submitted']);
+    assert.deepEqual(jira.created.map((w) => [w.timeSpentSeconds, w.comment]), [[2400, 'Mine'], [2400, 'Mine']]);
+    assert.deepEqual(pending(page), []);
+  });
+
+  it('stays open, sending nothing, when the worklog can\'t be submitted (changed in another tab)', async () => {
+    const { page, entry } = await pageWithEntry();
+    const jira = fakeJira();
+    const closed = [];
+    const { root } = openPending(page, entry, jira.client, { onClose: (reason) => closed.push(reason) });
+    await page.store.updatePending(entry.id, { comment: 'Other tab' });
+    setField(root, '#worklogEditComment', 'Mine');
+
+    submitButton(root).click();
+    await flush();
+
+    assert.deepEqual(closed, []);
+    assert.match(root.querySelector('[data-submit-error]').textContent, /changed in another tab/);
+    assert.equal(root.querySelector('#worklogEditComment').value, 'Mine');
+    assert.deepEqual(jira.created, []);
+    assert.equal((await page.store.load()).pending[0].comment, 'Other tab');
+  });
+
+  it('checks the form first, as Save does: an invalid or too-short duration sends nothing', async () => {
+    const { page, entry } = await pageWithEntry({ seconds: 45 });
+    const jira = fakeJira();
+    const { root, calls } = openPending(page, entry, jira.client);
+
+    submitButton(root).click();
+    await flush();
+    assert.match(root.querySelector('[data-error-for="duration"]').textContent, /at least 1 minute/);
+    assert.deepEqual(calls.submitted, []);
+
+    setField(root, '#worklogEditMinutes', '75');
+    submitButton(root).click();
+    await flush();
+    assert.match(root.querySelector('[data-error-for="duration"]').textContent, /between 0 and 59/);
+    assert.deepEqual(calls.submitted, []);
+    assert.deepEqual(jira.created, []);
+    assert.equal(pending(page)[0].submission, undefined);
+  });
+
+  it('leaves Save local: it stores the edits and sends nothing to Jira', async () => {
+    const { page, entry } = await pageWithEntry();
+    const jira = fakeJira();
+    const closed = [];
+    const { root, calls } = openPending(page, entry, jira.client, { onClose: (reason) => closed.push(reason) });
+    setField(root, '#worklogEditComment', 'Saved only');
+    root.querySelector('.editor-form').dispatchEvent({ type: 'submit' });
+    await flush();
+
+    assert.deepEqual(closed, ['saved']);
+    assert.deepEqual(calls.submitted, []);
+    assert.deepEqual(jira.created, []);
+    assert.equal(pending(page)[0].comment, 'Saved only');
+    assert.equal(pending(page)[0].submission, undefined);
+  });
+
+  it('leaves Cancel discarding unsaved edits: nothing is stored or sent', async () => {
+    const { page, entry } = await pageWithEntry();
+    const jira = fakeJira();
+    const closed = [];
+    const { root, calls } = openPending(page, entry, jira.client, { onClose: (reason) => closed.push(reason) });
+    setField(root, '#worklogEditComment', 'Thrown away');
+    root.querySelector('[data-action="cancel"]').click();
+    root.querySelector('[data-action="discard"]').click();
+    await flush();
+
+    assert.deepEqual(closed, ['closed']);
+    assert.deepEqual(calls, { saved: [], submitted: [] });
+    assert.deepEqual(jira.created, []);
+    assert.deepEqual(pending(page), [entry]);
+  });
+
+  it('hides Submit to Jira when the page gives no way to submit', () => {
+    const root = h('aside', { class: 'worklog-editor hidden' });
+    openWorklogEditor(root, { mode: 'pending', worklog: { ...pendingEntry(), started: new Date(T0).toISOString() }, baseUrl: '', onSave: async () => {}, onClose: () => {} });
+    assert.equal(submitButton(root).classList.contains('hidden'), true);
+  });
+
+  it('offers no Submit to Jira when editing a Jira worklog or logging work', () => {
+    const source = { ...pendingEntry(), id: '10042', started: new Date(T0).toISOString() };
+    for (const mode of ['edit', 'create']) {
+      const html = toHtml(renderWorklogEditor(source, toEditForm(source), '', { mode }));
+      assert.doesNotMatch(html, /data-action="submit"|editor-submit-btn/, mode);
+    }
   });
 });
 
@@ -1229,7 +1533,8 @@ describe('Log work panel - timer button', () => {
     it('keeps the pending worklog panel without a timer button too', () => {
       const root = h('aside', { class: 'worklog-editor hidden' });
       openWorklogEditor(root, { mode: 'pending', worklog: { ...worklog, id: 'p1' }, baseUrl: '', timer: fakeTimer(), onSave: async () => {}, onClose: () => {} });
-      assert.deepEqual(footerOf(root), ['editor-actions-spacer', 'cancel', 'save']);
+      // Its own Submit to Jira (the paper plane, right of Save) is no timer button.
+      assert.deepEqual(footerOf(root), ['editor-actions-spacer', 'cancel', 'save', 'submit']);
       assert.equal(timerButton(root), null);
     });
   });
@@ -1397,7 +1702,7 @@ describe('Pending tab - Submit', () => {
   it('puts Submit beside Edit and Discard, labelled for its worklog', () => {
     const { el, calls } = list([ENTRIES[0]]);
     const row = rowOf(el, 'p1');
-    const time = new Date(T0).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = '09:15'; // T0, in the default 24-hour format
     assert.deepEqual(row.querySelector('.worklog-actions').childNodes.map((b) => b.className), ['pending-submit-btn', 'pending-edit-btn', 'pending-discard-btn']);
     const submit = row.querySelector('.pending-submit-btn');
     assert.equal(submit.getAttribute('aria-label'), `Submit pending worklog for KAN-20, started ${time}, to Jira`);

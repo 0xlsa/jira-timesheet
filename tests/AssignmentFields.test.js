@@ -466,3 +466,106 @@ describe('Additional assignment fields - Settings section', () => {
     assert.ok(html.indexOf('id="aboutSection"') > html.indexOf('</form>'));
   });
 });
+
+describe('Additional assignment fields - collapsible section', () => {
+  let restoreDocument;
+  beforeEach(() => { restoreDocument = installFakeDocument(); });
+  afterEach(() => restoreDocument());
+
+  const SITE = 'cloud|https://acme.atlassian.net';
+  const html = readFileSync(new URL('../options.html', import.meta.url), 'utf8');
+  const sectionStart = html.indexOf('<section id="assignmentFieldsSection"');
+  const markup = html.slice(sectionStart, html.indexOf('</section>', sectionStart));
+
+  function setup(fields = []) {
+    const elements = {
+      list: h('ul', { class: 'hidden' }),
+      addButton: h('button', { type: 'button', 'aria-expanded': 'false' }),
+      menu: h('ul', { role: 'menu', class: 'hidden' }),
+      status: h('div', { class: 'hidden' }),
+      summary: h('span', { class: 'settings-section-summary' })
+    };
+    h('div', {}, ...Object.values(elements));
+    const saves = [];
+    const section = createAssignmentFieldsSettings(elements, { onChange: async (site, list) => { saves.push(list); } });
+    section.show({ site: SITE, fields, loadFields: async () => parseUserPickerFields(FIELDS) });
+    return { ...elements, section, saves };
+  }
+
+  it('is drawn like the other sections: a header button with a list icon, the title, the summary, and the chevron', () => {
+    assert.ok(sectionStart >= 0);
+    assert.match(markup, /class="connection-section assignment-fields is-collapsed" aria-labelledby="assignmentFieldsToggle"/);
+    assert.match(markup, /<h3 class="connection-heading">\s*<button type="button" id="assignmentFieldsToggle" class="connection-toggle" aria-expanded="false"\s+aria-controls="assignmentFieldsBody">/);
+    const button = markup.slice(markup.indexOf('<button'), markup.indexOf('</button>'));
+    const order = ['class="connection-icon"', '<path d="M18 9v6" />', 'id="assignmentFieldsTitle" class="connection-title">Additional Assignment Fields<',
+      'id="assignmentFieldsSummary" class="settings-section-summary"', 'class="connection-chevron"'].map((marker) => button.indexOf(marker));
+    assert.ok(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1])), 'icon, title, summary, chevron');
+  });
+
+  it('keeps the description, the fields, Add field, and its menu, unchanged, in the collapsible body', () => {
+    const body = markup.slice(markup.indexOf('<div id="assignmentFieldsBody" class="connection-body hidden">'));
+    assert.ok(markup.indexOf('</h3>') < markup.indexOf('id="assignmentFieldsBody"'));
+    assert.match(body, /Also show issues assigned to you through these Jira user fields\./);
+    for (const id of ['assignmentFieldsDescription', 'assignmentFieldsList', 'assignmentFieldsAddBtn', 'assignmentFieldsMenu', 'assignmentFieldsStatus']) {
+      assert.ok(body.includes(`id="${id}"`), id);
+    }
+    assert.match(body, /\+ Add field/);
+  });
+
+  it('summarizes the fields chosen: Not configured, 1 field, 3 fields', () => {
+    assert.equal(setup().summary.textContent, 'Not configured');
+    assert.ok(setup().summary.classList.contains('is-disabled'));
+    const one = setup([{ id: 'customfield_10050', name: 'QA Assignee' }]);
+    assert.equal(one.summary.textContent, '1 field');
+    assert.ok(!one.summary.classList.contains('is-disabled'));
+    const three = setup([{ id: 'customfield_10050', name: 'A' }, { id: 'customfield_10060', name: 'B' }, { id: 'customfield_10070', name: 'C' }]);
+    assert.equal(three.summary.textContent, '3 fields');
+    // Without a saved connection: none.
+    three.section.show(null);
+    assert.equal(three.summary.textContent, 'Not configured');
+  });
+
+  it('updates the summary as fields are added and removed, and keeps them', async () => {
+    const view = setup([{ id: 'customfield_10050', name: 'QA Assignee' }]);
+    view.addButton.click();
+    await flush();
+    view.menu.querySelector('[data-field-id="customfield_10060"]').click();
+    assert.equal(view.summary.textContent, '2 fields', 'at once');
+    await flush();
+    assert.deepEqual(view.saves.at(-1).map((field) => field.id), ['customfield_10050', 'customfield_10060']);
+    view.list.querySelector('[data-action="remove-field"][data-field-id="customfield_10050"]').click();
+    assert.equal(view.summary.textContent, '1 field');
+    await flush();
+    view.list.querySelector('[data-action="remove-field"][data-field-id="customfield_10060"]').click();
+    assert.equal(view.summary.textContent, 'Not configured');
+  });
+
+  it('expands and collapses on its own: the other three sections stay as they are', async () => {
+    const { createCollapsibleSection, createConnectionSection } = await import('../src/ui/connectionSection.js');
+    const parts = () => {
+      const section = h('section', {});
+      const toggle = h('button', { type: 'button' });
+      const body = h('div', {});
+      section.append(toggle, body);
+      return { section, toggle, body };
+    };
+    const all = [parts(), parts(), parts(), parts()];
+    const sections = [
+      createConnectionSection({ ...all[0], title: h('span', {}), setupHint: h('span', {}) }),
+      createCollapsibleSection(all[1], { expanded: false }),
+      createCollapsibleSection(all[2], { expanded: false }),
+      createCollapsibleSection(all[3], { expanded: false })
+    ];
+    const states = () => sections.map((section) => section.isExpanded());
+    assert.deepEqual(states(), [true, false, false, false]);
+    all[1].toggle.click();
+    assert.deepEqual(states(), [true, true, false, false]);
+    assert.ok(!all[1].body.classList.contains('hidden'));
+    all[3].toggle.click();
+    all[0].toggle.click();
+    assert.deepEqual(states(), [false, true, false, true]);
+    all[1].toggle.click();
+    assert.deepEqual(states(), [false, false, false, true]);
+    assert.ok(all[1].body.classList.contains('hidden') && all[1].section.classList.contains('is-collapsed'));
+  });
+});

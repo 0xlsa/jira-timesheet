@@ -59,6 +59,25 @@
   --danger-bg: rgba(248, 81, 73, 0.12);
   --danger-border: rgba(248, 81, 73, 0.35);
 
+  /* Working Hours & Targets' status colors (src/worklog/workingHours.js STATUS_COLORS), each stepped
+     for its theme's surface: at least 4.5:1 on the cards in both themes, except green and orange in
+     the light theme (the existing --success, 3.3:1, and a vivid orange, 3:1), which are kept bright
+     for the cards' large bold totals and bars. The statuses use
+     --status-below, --status-met, and --status-overtime, which point at these: amber, blue, and
+     green by default, or the colors chosen in Settings (set on the page root, as var()s of these,
+     so they follow the theme). */
+  --palette-amber: #d29922;
+  --palette-orange: #ff922b;
+  --palette-green: #3fb950;
+  --palette-purple: #a371f7;
+  --palette-blue: #58a6ff;
+  --palette-red: #f85149;
+  --palette-teal: #3cc2b4;
+  --palette-grey: #9ca3af;
+  --status-below: var(--palette-amber);
+  --status-met: var(--palette-blue);
+  --status-overtime: var(--palette-green);
+
   /* Geometry & Radii */
   --radius-xs: 3px;
   --radius-sm: 6px;
@@ -119,6 +138,15 @@
   --danger: #dc2626;
   --danger-bg: rgba(220, 38, 38, 0.08);
   --danger-border: rgba(220, 38, 38, 0.3);
+
+  --palette-amber: #b45309;
+  --palette-orange: #f76707;
+  --palette-green: #16a34a;
+  --palette-purple: #8250df;
+  --palette-blue: #2563eb;
+  --palette-red: #dc2626;
+  --palette-teal: #0f766e;
+  --palette-grey: #64748b;
 
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
   --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.08);
@@ -326,15 +354,20 @@ body {
    WEEKLY WORKLOG VIEW
    ========================================================================== */
 
-/* Week Navigation Bar */
-.week-nav-bar {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
+/* Calendar context: one card holding the Upcoming Public Holidays banner (when it's shown) and the
+   week navigation bar, a divider between them. With the banner hidden, it's just the bar. */
+.calendar-context {
   background-color: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
+}
+
+/* Week Navigation Bar: always shown, at the bottom of the calendar context card. */
+.week-nav-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
   padding: 10px 14px;
   gap: 12px;
 }
@@ -394,6 +427,13 @@ body {
   letter-spacing: inherit;
   cursor: pointer;
   transition: background-color var(--transition);
+  /* Never wider than the space between the week buttons: the week number gives way first. */
+  max-width: 100%;
+  min-width: 0;
+}
+
+#weekDateRangeText {
+  flex-shrink: 0;
 }
 
 .week-range-btn:hover:not(:disabled),
@@ -410,6 +450,28 @@ body {
   cursor: default;
 }
 
+/* After the dates, on the same line: "· Week 48" (ISO 8601), quieter than the dates, a little
+   smaller and in the secondary text color, so the dates stay the main information. Where the
+   window is too narrow for both (a week across New Year on a phone-width window), it's cut short
+   with an ellipsis rather than running under the next week button; the dates never are. */
+.week-number-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-subtle);
+}
+
+.week-number-text:empty {
+  display: none;
+}
+
+.week-number-separator {
+  margin-right: 2px;
+}
+
 /* Same 16px, stroke and neutral grey as the other toolbar icons (the nav and group chevrons). */
 .week-range-icon {
   flex-shrink: 0;
@@ -418,60 +480,188 @@ body {
   color: var(--text-subtle);
 }
 
-/* Next Public Holiday: a compact full-width button under the week navigation bar (about 42px tall),
-  in the card colours. The negative margins bring the page's 16px gaps around it down to 10px. The
-  icon and text are centred together. */
-.next-holiday-banner {
+/* Upcoming Public Holidays: the top section of the calendar context card, above the week
+  navigation bar, with a divider under it (hidden with it). Its header (about 42px tall, the whole
+  banner while collapsed) expands and collapses it: the chevron, the icon, and the heading, together
+  in the middle. The holidays slide open below, as one block on the left, left-aligned within it
+  so the flags line up (flag, country, holiday, icon, and date in one compact line each, wrapping
+  when the banner is too narrow). The week navigation bar below keeps its own layout. */
+.upcoming-holidays {
+  width: 100%;
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+
+.upcoming-holidays-toggle {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
   width: 100%;
   min-height: 42px;
-  margin: -6px 0;
   padding: 8px 14px;
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  color: var(--text-subtle);
+  background: none;
+  border: 0;
+  /* Rounded with the card's top corners; square above the divider. */
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  color: inherit;
   font: inherit;
-  font-size: 13px;
-  text-align: left;
+  text-align: center;
   cursor: pointer;
-  transition: background-color var(--transition), border-color var(--transition);
+  transition: background-color var(--transition);
 }
 
-.next-holiday-banner:hover:not(:disabled) {
+.upcoming-holidays-toggle:hover {
   background-color: var(--bg-card-highlight);
-  border-color: var(--text-muted);
 }
 
-.next-holiday-banner:focus-visible {
+.upcoming-holidays-toggle:focus-visible,
+.upcoming-holiday:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
 
-.next-holiday-banner:disabled {
-  cursor: default;
-}
-
-.next-holiday-icon {
+/* The party popper, the chevron's size (16px), so it complements the title rather than competing. */
+.upcoming-holidays-icon {
   flex-shrink: 0;
   font-size: 16px;
   line-height: 1;
 }
 
-.next-holiday-text {
+/* A line short enough to keep the header at its 42px minimum with My Work's 18px title. */
+.upcoming-holidays-heading {
   min-width: 0;
+  line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.next-holiday-name {
+/* The title shares My Work's (.working-issues-title); the count and the next date are secondary.
+   The header reads the same expanded or collapsed: "Upcoming public holidays (3) · Next: Dec 8". */
+.upcoming-holidays-count,
+.upcoming-holidays-next {
+  font-size: 14px;
+  color: var(--text-subtle);
+}
+
+/* Down while collapsed, up while expanded (sized like My Work's chevron, .working-issues-chevron). */
+.upcoming-holidays.is-expanded .upcoming-holidays-chevron {
+  transform: rotate(180deg);
+}
+
+/* The holidays: a grid row from 0fr (collapsed) to 1fr, so the height animates to fit them. While
+   collapsing, they stay visible until the row has closed. */
+.upcoming-holidays-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows 0.2s ease-in-out, visibility 0s linear 0.2s;
+}
+
+.upcoming-holidays.is-expanded .upcoming-holidays-body {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 0.2s ease-in-out, visibility 0s;
+}
+
+/* The entries in one column, as wide as the widest of them (never wider than the banner), on the
+   left: each starts at the column's left edge, so the flags line up. */
+.upcoming-holidays-list {
+  display: grid;
+  grid-template-columns: minmax(0, max-content);
+  justify-content: start;
+  min-height: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: 0 8px;
+  list-style: none;
+}
+
+.upcoming-holidays-item {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.upcoming-holidays-list > :last-child {
+  margin-bottom: 8px;
+}
+
+/* One holiday: the flag, then "Country · Holiday 🎄 · Dec 25", across the column (so the
+   highlights are all as wide). */
+.upcoming-holiday {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 6px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.upcoming-holiday:hover {
+  background-color: var(--bg-hover);
+}
+
+.upcoming-holidays.is-busy .upcoming-holiday {
+  cursor: default;
+}
+
+/* Before the flag, a column kept on every entry while any has its mark (the countries whose
+   holidays Working Hours & Targets counts as days off), so the flags stay lined up: the Primary
+   country indicator, a green circle (the default), a small check in the success green, or a star.
+   The column is the same fixed size whichever mark it holds, so changing it never moves the flags,
+   names, or dates; an emoji is drawn small inside it, never widening it. */
+.upcoming-holiday-target {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  margin-right: -4px;
+  overflow: visible;
+  color: var(--success);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.upcoming-holiday-target svg {
+  width: 12px;
+  height: 12px;
+}
+
+.upcoming-holiday-flag {
+  flex-shrink: 0;
+  width: 16px;
+  font-size: 16px;
+  line-height: 1;
+  text-align: center;
+}
+
+/* One line, or more where the banner is too narrow for it: never cut off. */
+.upcoming-holiday-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.upcoming-holiday-name {
   font-weight: 600;
   color: var(--text-main);
+}
+
+/* (The chevron's reduced motion is with My Work's, after the rule they share.) */
+@media (prefers-reduced-motion: reduce) {
+  .upcoming-holidays-body,
+  .upcoming-holidays.is-expanded .upcoming-holidays-body {
+    transition: none;
+  }
 }
 
 /* The week picker's calendar: a small popover under the date range, placed by script in the
@@ -608,6 +798,32 @@ body {
   }
 }
 
+/* Phone-width windows: a little tighter and smaller, so the dates and the week number stay on one
+   line even for a week across New Year ("Dec 28, 2026 – Jan 3, 2027 · Week 53"). */
+@media (max-width: 480px) {
+  .week-nav-bar {
+    padding: 10px 8px;
+  }
+
+  .week-range-nav {
+    gap: 4px;
+  }
+
+  .week-date-range {
+    min-width: 0;
+    font-size: 13px;
+  }
+
+  .week-range-btn {
+    gap: 4px;
+    padding: 4px 2px;
+  }
+
+  .week-number-text {
+    font-size: 11px;
+  }
+}
+
 /* Stats Summary Grid */
 .stats-grid {
   display: grid;
@@ -689,6 +905,32 @@ body {
 
 .stat-value-highlight {
   color: var(--duration-today);
+}
+
+/* The selected day's total, in the summary card and the day's panel, in its status color, as on
+   its weekday card: below target, reached, or overtime in their status colors; today below its
+   target or a day to come in blue. A day without a target, or with Working Hours & Targets off,
+   keeps the usual green. */
+.stat-value.target-below,
+.day-panel-total.has-time.target-below {
+  color: var(--status-below);
+}
+
+.stat-value.target-met,
+.day-panel-total.has-time.target-met {
+  color: var(--status-met);
+}
+
+.stat-value.target-overtime,
+.day-panel-total.has-time.target-overtime {
+  color: var(--status-overtime);
+}
+
+.stat-value.target-in-progress,
+.stat-value.target-upcoming,
+.day-panel-total.has-time.target-in-progress,
+.day-panel-total.has-time.target-upcoming {
+  color: var(--primary);
 }
 
 .stat-meta {
@@ -865,7 +1107,6 @@ body {
 .day-card-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 4px;
   width: 100%;
 }
@@ -876,19 +1117,98 @@ body {
   color: var(--text-subtle);
 }
 
-/* Right of the weekday name: the public holiday icon (its name is the tooltip). */
-.day-card-end {
-  display: inline-flex;
+/* Right after the weekday name, on its line: the flags of the countries with a public holiday that
+   day (one or two, or two and "+N"), never a festive icon. Shorter than the name's line, so the
+   card keeps its height. The flags take the room left after the name, and are a size container
+   for it, so each card shows what fits without clipping: two flags and "+N" where there's room,
+   else the first flag and "+N" for the rest, else (the narrowest cards) the first flag only. The
+   tooltip lists them all. */
+.day-holidays {
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: 4px;
+  flex: 1 1 0;
+  min-width: 0;
+  container-type: inline-size;
 }
 
 .day-holiday {
-  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
   line-height: 1;
-  /* Taller than the weekday name's line: overlaps it slightly instead of making the row taller, so
-     every card's date stays level. */
-  margin: -2px 0;
+}
+
+.day-holiday-flag {
+  font-size: 13px;
+}
+
+/* "+2": the other countries with a holiday that day, when there are more than two. */
+.day-holiday-more {
+  padding: 2px 3px;
+  border-radius: 99px;
+  background-color: var(--bg-hover);
+  color: var(--text-subtle);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.day-holiday-more-narrow {
+  display: none;
+}
+
+/* Two flags and "+N" (about 50px) don't fit: the first flag and "+N" for the rest. */
+@container (max-width: 49.98px) {
+  .day-holiday-count-3 .day-holiday-flag + .day-holiday-flag,
+  .day-holiday-count-3 .day-holiday-more:not(.day-holiday-more-narrow) {
+    display: none;
+  }
+
+  .day-holiday-count-3 .day-holiday-more-narrow {
+    display: inline;
+  }
+}
+
+/* Two symbols (about 33px) don't fit either: the first flag only. */
+@container (max-width: 32.98px) {
+  .day-holiday .day-holiday-flag + .day-holiday-flag,
+  .day-holiday .day-holiday-more,
+  .day-holiday-count-3 .day-holiday-more-narrow {
+    display: none;
+  }
+}
+
+/* The holidays, one per line, like the header buttons' tooltips: on hover, and while the card has
+   focus (from the keyboard, or after it's clicked). Cards on the right open it leftwards. */
+.day-holidays[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: pre;
+  color: var(--text-main);
+  background-color: var(--bg-card-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition);
+}
+
+.day-card:nth-child(n+5) .day-holidays[data-tooltip]::after {
+  left: auto;
+  right: 0;
+}
+
+.day-holidays[data-tooltip]:hover::after,
+.day-card:focus .day-holidays[data-tooltip]::after {
+  opacity: 1;
 }
 
 /* The day number on the left, the Today badge (today only) on the right of its row. */
@@ -980,11 +1300,232 @@ body {
   background-color: var(--success);
 }
 
-/* Daily and Weekly Summary: two halves of one segmented control across the full width, the
-   selected one in the selected tabs' blue. Unlike the selected day's underlined tabs, a control
-   of its own, as it changes the whole view. */
+/* A day's standing against its target (src/worklog/workingHours.js): its duration and progress bar
+   only, on every card, selected or not; the selected card keeps its border, background, and name.
+   Below target, reached (up to the overtime threshold), and overtime in their status colors
+   (amber, blue, and green unless others are chosen). Today below
+   its target, a day still to come, and a day without a target are never amber: in progress and
+   upcoming keep the cards' blue, and a non-working day or public holiday is neutral grey. After
+   the selected rules above, and as specific, so they win. */
+.day-card.has-time.target-below .day-duration {
+  color: var(--status-below);
+}
+
+.day-card.target-below .day-indicator-fill {
+  background-color: var(--status-below);
+}
+
+.day-card.has-time.target-met .day-duration {
+  color: var(--status-met);
+}
+
+.day-card.target-met .day-indicator-fill {
+  background-color: var(--status-met);
+}
+
+.day-card.has-time.target-overtime .day-duration {
+  color: var(--status-overtime);
+}
+
+.day-card.target-overtime .day-indicator-fill {
+  background-color: var(--status-overtime);
+}
+
+.day-card.has-time.target-in-progress .day-duration,
+.day-card.has-time.target-upcoming .day-duration {
+  color: var(--primary);
+}
+
+.day-card.target-in-progress .day-indicator-fill,
+.day-card.target-upcoming .day-indicator-fill {
+  background-color: var(--primary);
+}
+
+.day-card.has-time.target-off .day-duration {
+  color: var(--text-subtle);
+}
+
+.day-card.target-off .day-indicator-fill {
+  background-color: var(--text-muted);
+}
+
+/* The Daily view's weekly progress (src/ui/weekView.js): right below the weekday cards, as close as
+   they are to one another, across the card's full width and with no card of its own; the selected
+   day's line and panel follow. Hidden, taking no space, while Working Hours & Targets is off. The
+   bar, status, and difference share the week's schedule color, from the Status Colors chosen in
+   Settings: behind in the below target color, on target in the target reached color, and extra time
+   in the overtime color. A week still to come stays in the cards' blue, and a week without a
+   target is neutral. */
+/* The week's state (src/ui/weekView.js setScheduleState()), for the Daily view's weekly progress
+   and the Weekly Summary's overview alike: one mapping to the shared status colors. */
+.week-progress,
+.week-overview {
+  --schedule-color: var(--primary);
+}
+
+.schedule-behind {
+  --schedule-color: var(--status-below);
+}
+
+.schedule-on {
+  --schedule-color: var(--status-met);
+}
+
+.schedule-ahead {
+  --schedule-color: var(--status-overtime);
+}
+
+.schedule-none {
+  --schedule-color: var(--text-muted);
+}
+
+.week-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: -6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-progress-header,
+.week-progress-details {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The footer, on one line where it fits: logged time · difference on the left, the target and
+   remaining time on the right. On a narrow window the target and remaining time go under the rest
+   as a whole, still on the right, and the difference wraps under the logged time, never past the
+   card. Each
+   part of the left side starts with a 14px lead, shifted out of view (the footer clips it): the
+   separator sits in the difference's lead, so it shows between the two on one line, and is cut
+   off when the difference starts a line of its own. */
+.week-progress-details {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  overflow: hidden;
+}
+
+.week-progress-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  margin-left: -14px;
+}
+
+.week-progress-logged {
+  padding-left: 14px;
+}
+
+.week-progress-change {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.week-progress-separator {
+  width: 14px;
+  text-align: center;
+}
+
+.week-progress-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-subtle);
+}
+
+.week-progress-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--schedule-color);
+  white-space: nowrap;
+}
+
+.week-progress-status::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+/* Without a schedule, the status is plain text, not a colored one. */
+.week-progress.schedule-upcoming .week-progress-status,
+.week-progress.schedule-none .week-progress-status {
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+
+.week-progress-track,
+.week-overview-track {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background-color: var(--bg-card-elevated);
+  overflow: hidden;
+}
+
+/* Full at the weekly target, never past it. */
+.week-progress-fill,
+.week-overview-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background-color: var(--schedule-color);
+  transition: width 0.4s ease, background-color var(--transition);
+}
+
+.week-progress-details {
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+/* The footer's most prominent part. */
+.week-progress-logged {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.week-progress-separator {
+  color: var(--text-muted);
+}
+
+/* Semibold and smaller than the logged time: secondary, in the week's schedule color. */
+.week-progress-difference {
+  font-weight: 600;
+  color: var(--schedule-color);
+  white-space: nowrap;
+}
+
+/* Secondary: the footer's plain grey, smaller than the logged time. */
+.week-progress-target {
+  margin-left: auto;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .week-progress-fill,
+  .week-overview-fill {
+    transition: none;
+  }
+}
+
+/* Daily, Weekly Summary, and Worklog History: equal parts of one segmented control across the full
+   width, each a bordered button, the selected one in the selected tabs' blue. Unlike the selected
+   day's underlined tabs, a control of its own, as it changes the whole view. */
 .view-tabs {
   display: flex;
+  gap: 3px;
   padding: 3px;
   background-color: var(--bg-card-elevated);
   border: 1px solid var(--border-color);
@@ -1004,7 +1545,7 @@ body {
   text-overflow: ellipsis;
   color: var(--text-subtle);
   background: none;
-  border: 1px solid transparent;
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: color var(--transition), background-color var(--transition), border-color var(--transition);
@@ -1012,6 +1553,7 @@ body {
 
 .view-tab:hover {
   color: var(--text-main);
+  border-color: var(--text-subtle);
 }
 
 .view-tab.is-selected {
@@ -1066,35 +1608,169 @@ body {
   letter-spacing: -0.2px;
 }
 
-.week-summary-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 32px;
-  margin: 0;
-}
-
-.week-summary-stat {
+/* The Weekly Summary's overview (renderWeekOverview()): one lightweight block in the week's card,
+   below the week's dates, set apart by a thin border alone (the inner containers' radius, no
+   background or shadow): Total logged, Weekly target, and Remaining side by side, the schedule on the right (under them on a narrow
+   window), the bar with the share of the target and what remains, then the worklogs and issues
+   in a quiet row. Total logged and the schedule take the week's status color (--schedule-color,
+   above); without targets, the total is the week total's green, or grey when nothing is logged. */
+.week-overview {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-}
-
-.week-summary-stat-value {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1.1;
-  color: var(--text-main);
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
   font-variant-numeric: tabular-nums;
 }
 
-/* The week's total in the day total's green; grey when nothing is logged */
-.week-summary-stat-value.is-time {
+
+.week-overview-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 40px;
+  margin: 0;
+}
+
+.week-overview-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.week-overview-metric dd {
+  margin: 0;
+}
+
+.week-overview-value {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text-main);
+}
+
+.week-overview.has-schedule .week-overview-logged-value {
+  color: var(--schedule-color);
+}
+
+.week-overview-logged-value.is-time {
   color: var(--success);
 }
 
-.week-summary-stat-value.is-zero {
+.week-overview-value.is-zero {
   color: var(--text-muted);
+}
+
+/* Remaining: the same size as the other totals, in the secondary grey, so it follows them quietly. */
+.week-overview-remaining-time-value {
+  color: var(--text-subtle);
+}
+
+.week-overview-schedule {
+  margin-left: auto;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.week-overview-schedule-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 2px 8px;
+  color: var(--schedule-color);
+}
+
+/* The difference a step below the totals, its status in words beside it. */
+.week-overview-difference {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.week-overview-standing {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* A week still to come: no schedule yet, in plain words. */
+.week-overview.schedule-upcoming .week-overview-schedule-value {
+  color: var(--text-subtle);
+}
+
+.week-overview.schedule-upcoming .week-overview-standing {
+  font-weight: 500;
+}
+
+.week-overview-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.week-overview-progress-details {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.week-overview-percent {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.week-overview-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color);
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+
+/* "7 worklogs", the number first, with a thin line between the two. */
+.week-overview-count {
+  display: flex;
+  gap: 4px;
+}
+
+.week-overview-count dd {
+  order: -1;
+  margin: 0;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.week-overview-count + .week-overview-count {
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border-color);
+}
+
+@media (max-width: 640px) {
+  .week-overview {
+    padding: 14px;
+  }
+
+  .week-overview-metrics {
+    column-gap: 28px;
+  }
+
+  .week-overview-schedule {
+    margin-left: 0;
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .week-overview-schedule-value {
+    justify-content: flex-start;
+  }
 }
 
 .week-summary-heading {
@@ -1150,6 +1826,25 @@ body {
   height: 100%;
   border-radius: inherit;
   background-color: var(--primary);
+}
+
+/* A day's standing against its target, as on the weekday cards: below target, reached, and
+   overtime in their status colors; a non-working day or public holiday neutral grey; today and the
+   days ahead (in progress, upcoming) keep the usual blue. */
+.week-daily-row.target-below .week-daily-fill {
+  background-color: var(--status-below);
+}
+
+.week-daily-row.target-met .week-daily-fill {
+  background-color: var(--status-met);
+}
+
+.week-daily-row.target-overtime .week-daily-fill {
+  background-color: var(--status-overtime);
+}
+
+.week-daily-row.target-off .week-daily-fill {
+  background-color: var(--text-muted);
 }
 
 .week-daily-total {
@@ -1253,10 +1948,11 @@ body {
   gap: 12px;
 }
 
-/* Circular add worklog button in the selected day's heading, and the timer and log work buttons
-   of each My Work row and Weekly Summary issue */
+/* Circular add worklog button in the selected day's heading, the timer and log work buttons
+   of each My Work row and Weekly Summary issue, and the Edit pending worklog panel's Submit to Jira */
 .day-summary-log-btn,
 .working-issue-timer-btn,
+.editor-submit-btn,
 .working-issues-view-btn,
 .working-issue-log-btn,
 .day-add-btn {
@@ -1277,6 +1973,7 @@ body {
 
 .day-summary-log-btn:hover,
 .working-issue-timer-btn:hover,
+.editor-submit-btn:hover,
 .working-issues-view-btn:hover,
 .working-issue-log-btn:hover,
 .day-add-btn:hover {
@@ -1287,6 +1984,7 @@ body {
 
 .day-summary-log-btn:focus-visible,
 .working-issue-timer-btn:focus-visible,
+.editor-submit-btn:focus-visible,
 .working-issues-view-btn:focus-visible,
 .working-issue-log-btn:focus-visible,
 .day-add-btn:focus-visible {
@@ -1296,6 +1994,7 @@ body {
 
 .day-summary-log-btn .icon,
 .working-issue-timer-btn .icon,
+.editor-submit-btn .icon,
 .working-issues-view-btn .icon,
 .working-issue-log-btn .icon,
 .day-add-btn .icon {
@@ -1333,6 +2032,26 @@ body {
 
 /* While a start or stop is in progress, or the timer is unavailable (aria-disabled keeps focus) */
 .working-issue-timer-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Submit to Jira in the Edit pending worklog panel's footer: the Log work panel's Start timer button
+   (solid primary blue, white icon), with a paper plane. Waits, dimmed, while the panel's request runs. */
+.editor-submit-btn {
+  color: #ffffff;
+  background-color: var(--primary);
+  border-color: var(--primary);
+}
+
+.editor-submit-btn:hover,
+.editor-submit-btn:active {
+  color: #ffffff;
+  background-color: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+.editor-submit-btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -1720,6 +2439,7 @@ body {
 .worklog-log-btn,
 .worklog-edit-btn,
 .worklog-delete-btn,
+.pending-timer-btn,
 .pending-submit-btn,
 .pending-edit-btn,
 .pending-discard-btn,
@@ -1740,6 +2460,7 @@ body {
 .worklog-log-btn:hover,
 .worklog-edit-btn:hover,
 .worklog-delete-btn:hover,
+.pending-timer-btn:hover,
 .pending-submit-btn:hover,
 .pending-edit-btn:hover,
 .pending-discard-btn:hover,
@@ -1751,6 +2472,7 @@ body {
 .worklog-log-btn:focus-visible,
 .worklog-edit-btn:focus-visible,
 .worklog-delete-btn:focus-visible,
+.pending-timer-btn:focus-visible,
 .pending-submit-btn:focus-visible,
 .pending-edit-btn:focus-visible,
 .pending-discard-btn:focus-visible,
@@ -1762,6 +2484,7 @@ body {
 .worklog-log-btn .icon,
 .worklog-edit-btn .icon,
 .worklog-delete-btn .icon,
+.pending-timer-btn .icon,
 .pending-submit-btn .icon,
 .pending-edit-btn .icon,
 .pending-discard-btn .icon,
@@ -1781,7 +2504,19 @@ body {
   background-color: var(--primary-light);
 }
 
-/* Submit or Edit can't be used now; the tooltip says why (aria-disabled keeps it readable and focusable) */
+/* Start timer on a Pending row: the Issues rows' play icon in the row's compact style, primary blue
+   (as the Issues rows' Start), with their light-blue tint on hover */
+.pending-timer-btn {
+  color: var(--primary);
+}
+
+.pending-timer-btn:not([aria-disabled="true"]):hover {
+  color: var(--primary);
+  background-color: var(--primary-light);
+}
+
+/* Start timer, Submit, or Edit can't be used now; the tooltip says why (aria-disabled keeps it readable and focusable) */
+.pending-timer-btn[aria-disabled="true"],
 .pending-submit-btn[aria-disabled="true"],
 .pending-edit-btn[aria-disabled="true"],
 .pending-menu-btn[aria-disabled="true"] {
@@ -1800,6 +2535,117 @@ body {
   background-color: var(--primary-light);
   box-shadow: inset 0 0 0 1px var(--primary-border);
   pointer-events: none;
+}
+
+/* A worklog just saved (src/ui/savedHighlight.js): the editing band's shape in soft green, with a
+   check before its summary, for 3 seconds: it brightens once, then fades away. --saved-delay, set on
+   the row, is minus the time already shown, so a row drawn again carries on where it was. The band
+   is ::after, below the contents, so it never covers a selected pending worklog's ::before band or
+   takes clicks; the row keeps its size. */
+.pending-worklog.is-just-saved {
+  position: relative;
+  isolation: isolate;
+}
+
+.worklog-item.is-just-saved::after,
+.pending-worklog.is-just-saved::after {
+  content: '';
+  position: absolute;
+  inset: 3px -8px;
+  z-index: -1;
+  border-radius: var(--radius-sm);
+  background-color: var(--success-bg);
+  box-shadow: inset 0 0 0 1px var(--success-border);
+  pointer-events: none;
+  animation: saved-highlight 3s linear var(--saved-delay, 0ms) both;
+}
+
+.pending-worklog.is-just-saved::after {
+  inset: 2px -8px;
+}
+
+/* The check: in the summary's line, so the row's height never changes; it narrows to nothing as
+   it fades, so the summary slides back instead of jumping. */
+.saved-indicator {
+  display: inline-flex;
+  vertical-align: -2px;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  overflow: hidden;
+  color: var(--success);
+  animation: saved-indicator 3s linear var(--saved-delay, 0ms) both;
+}
+
+.saved-indicator svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+
+/* One slow blink that fades away in the same motion: over the first 1s of 3s (33.3333%), the band's
+   green deepens to halfway to the border's green; from there, it fades out over the last 2s, its
+   green easing back as it goes. The check fades with it, and narrows away only in the last 0.5s
+   (83.3333%), so the summary slides back once it's nearly gone. A row drawn again later carries on
+   from --saved-delay, so the blink never replays; reduced motion (saved-highlight-instant) has none. */
+@keyframes saved-highlight {
+  0% {
+    opacity: 1;
+    animation-timing-function: ease-in-out;
+  }
+  33.3333% {
+    opacity: 1;
+    background-color: color-mix(in srgb, var(--success-bg), var(--success-border));
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    opacity: 0;
+    background-color: var(--success-bg);
+  }
+}
+
+@keyframes saved-indicator {
+  0%, 33.3333% {
+    width: 14px;
+    margin-right: 6px;
+    opacity: 1;
+    animation-timing-function: ease-in-out;
+  }
+  83.3333% {
+    width: 14px;
+    margin-right: 6px;
+    animation-timing-function: ease-in;
+  }
+  100% {
+    width: 0;
+    margin-right: 0;
+    opacity: 0;
+  }
+}
+
+/* Reduced motion: the same 3 seconds, then gone at once, with no pulse, fade, or slide. */
+@media (prefers-reduced-motion: reduce) {
+  .worklog-item.is-just-saved::after,
+  .pending-worklog.is-just-saved::after,
+  .saved-indicator {
+    animation-name: saved-highlight-instant;
+    animation-duration: 3s;
+    animation-timing-function: step-end;
+  }
+
+  .saved-indicator {
+    animation-name: saved-indicator-instant;
+  }
+}
+
+@keyframes saved-highlight-instant {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes saved-indicator-instant {
+  from { width: 14px; margin-right: 6px; opacity: 1; }
+  to { width: 0; margin-right: 0; opacity: 0; }
 }
 
 .worklog-meta-row {
@@ -1853,32 +2699,15 @@ body {
 }
 
 .working-issues-heading {
-  grid-column: 1 / -1;
   min-width: 0;
   margin: 0;
   font-size: inherit;
   font-weight: inherit;
 }
 
-/* One line: the header button; then, with a timer, the timed issue and the timer's controls
-   (on the right), both shown while the section is collapsed. The issue takes the space the title
-   and controls leave, so it truncates rather than pushing them out. A click anywhere but the
-   controls and the issue key toggles, so it all looks clickable. */
+/* The header: the button alone (chevron and title). A click anywhere in it toggles. */
 .working-issues-header {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 12px;
   cursor: pointer;
-}
-
-/* With a timer, the title keeps its width, and the issue brings the gap after it */
-.working-issues.has-timer .working-issues-heading {
-  grid-column: 1;
-}
-
-.working-issues.has-timer .working-issues-toggle {
-  padding-right: 0;
 }
 
 .working-issues-toggle {
@@ -1902,7 +2731,8 @@ body {
 }
 
 .working-issues-chevron,
-.day-panel-chevron {
+.day-panel-chevron,
+.upcoming-holidays-chevron {
   flex-shrink: 0;
   width: 16px;
   height: 16px;
@@ -1923,7 +2753,8 @@ body {
   min-width: 0;
 }
 
-.working-issues-title {
+.working-issues-title,
+.upcoming-holidays-title {
   font-size: 18px;
   font-weight: 700;
   color: var(--text-main);
@@ -1940,40 +2771,89 @@ body {
   display: none;
 }
 
-/* The timer controls, at the header's right: the elapsed time, Pause (or Resume), and Stop, as in
-   the timed issue's row. They never wrap or shrink. */
-.working-issues-timer {
-  grid-column: 3;
-  grid-row: 1;
+/* The Active timer, between the header and the groups (shown while the section is collapsed too):
+   a compact container with a thin border, the inner containers' radius, and no background; its
+   border tinted green while the timer runs, which sets it apart from the groups, neutral while
+   paused. Its label (a dot and "Active timer") on the first line; the timed issue and, on the
+   right, the controls on the second. */
+.working-issues-active-timer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 18px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--success-border);
+  border-radius: var(--radius-md);
+  cursor: default;
+}
+
+.working-issues-active-timer.is-paused {
+  border-color: var(--border-color);
+}
+
+.working-issues-active-timer-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.working-issues-active-timer-label {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 0 18px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--success);
   white-space: nowrap;
-  cursor: default;
+}
+
+.working-issues-active-timer-label::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+.working-issues-active-timer.is-paused .working-issues-active-timer-label {
+  color: var(--text-subtle);
+}
+
+/* The timer controls, on the right: the elapsed time, Pause (or Resume), and Stop, as in the timed
+   issue's row. They never wrap or shrink. */
+.working-issues-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .working-issues-timer.hidden {
   display: none;
 }
 
-/* The header's elapsed time stands out more than a row's */
+/* The Active timer's elapsed time stands out more than a row's */
 .working-issues-timer .working-issue-elapsed {
   margin-right: 4px;
   font-size: 15px;
 }
 
-/* The timed issue, between the title and the controls: its key badge, then its summary in muted
-   text; a long summary truncates (the key never does). */
+/* The timed issue, on the second line before the controls: its key badge, then its summary in
+   muted text; it takes the room left, and a long summary truncates (the key never does). */
 .working-issues-timer-summary {
-  grid-column: 2;
-  grid-row: 1;
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 8px;
   min-width: 0;
   font-size: 13px;
   color: var(--text-subtle);
+}
+
+.working-issues-timer,
+.working-issues-timer-summary .issue-key-badge {
+  flex-shrink: 0;
 }
 
 .working-issues-timer-summary-text {
@@ -2726,6 +3606,296 @@ body {
   flex-shrink: 0;
 }
 
+/* Worklog History (src/ui/worklogHistory.js), My Work's third group: its icon in a purple accent,
+   and its header like the Worklog Queue's: its title, then the period in blue and its count, on one
+   line, the period's total time at the far right. */
+.working-issues-group-icon.is-history {
+  color: var(--palette-purple);
+}
+
+.working-issues-group.is-history .working-issues-group-header {
+  flex-wrap: nowrap;
+}
+
+.working-issues-group.is-history .working-issues-group-heading {
+  flex: 1 1 0;
+}
+
+.working-issues-group.is-history .working-issues-group-toggle {
+  min-width: 0;
+}
+
+.working-issues-group.is-history .working-issues-group-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The filters, above the list: the search, the period, and the order on one line, the search
+   taking the room left; on a narrow window, the search above the other two. Smaller than the
+   Settings form's fields. */
+.worklog-history-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 0 8px;
+}
+
+.worklog-history-search-field {
+  position: relative;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.worklog-history-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 9px;
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.worklog-history input.worklog-history-search {
+  width: 100%;
+  padding: 5px 8px 5px 29px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 12px;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.worklog-history select {
+  width: auto;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.worklog-history-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-subtle);
+  white-space: nowrap;
+}
+
+.worklog-history-field-label {
+  font-weight: 600;
+}
+
+/* As the week's third view: the filters start at the top of the view */
+.worklog-history-view .worklog-history-toolbar {
+  padding-top: 0;
+}
+
+/* What's listed: "12 worklogs · 31h 15m", or "3 of 12 worklogs · 5h 30m" while filtered, then
+   Clear filters, a small text button. */
+.worklog-history-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0 0 6px;
+}
+
+.worklog-history-summary {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.worklog-history-clear {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.worklog-history-clear:hover {
+  text-decoration: underline;
+}
+
+.worklog-history-clear:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+/* One block per submission day: its heading (the day, and the time submitted that day), then its
+   rows, each below a faint line. */
+.worklog-history-day-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 8px 0 4px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-subtle);
+}
+
+.worklog-history-day-name {
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.worklog-history-day-total {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.worklog-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* A row: submitted time | issue key and summary, worklog date, comment | duration. The time's
+   column fits "12:05" (or "12:05 PM" in the 12-hour format), the same in every row. */
+.worklog-history-item {
+  display: grid;
+  grid-template-columns: 3.25em minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+
+.worklog-history.is-12h .worklog-history-item {
+  grid-template-columns: 4.75em minmax(0, 1fr) auto;
+}
+
+.worklog-history-submitted,
+.worklog-history-duration {
+  padding-top: 3px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.worklog-history-submitted {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.worklog-history-duration {
+  font-weight: 700;
+  color: var(--duration-highlight);
+}
+
+.worklog-history-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.worklog-history-issue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.worklog-history-issue-summary,
+.worklog-history-comment {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worklog-history-issue-summary {
+  color: var(--text-main);
+  text-decoration: none;
+}
+
+.worklog-history-issue-summary:hover {
+  text-decoration: underline;
+}
+
+.worklog-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.worklog-history-label {
+  font-weight: 600;
+}
+
+/* How far the worklog date is from the day it was submitted, and Edited: small pills. A worklog
+   date after its submission day, rarely meant, is amber. */
+.worklog-history-flag {
+  padding: 0 7px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.worklog-history-flag.is-warning {
+  color: var(--warning);
+  background-color: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+
+.worklog-history-comment {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.worklog-history-more {
+  margin: 8px 0 6px;
+}
+
+.worklog-history-results > .working-issues-message,
+.worklog-history-results > .working-issues-view-updating {
+  margin-bottom: 8px;
+}
+
+/* Narrow: the search on a line of its own, then the period and the order side by side, sharing
+   the line, each select taking what's left beside its label */
+@media (max-width: 600px) {
+  .worklog-history-search-field {
+    flex-basis: 100%;
+  }
+
+  .worklog-history-field {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .worklog-history-field select {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+  }
+}
+
 /* Narrow: issue key, summary, and log work button on the first line, status on the second */
 @media (max-width: 600px) {
   .working-issue {
@@ -2735,34 +3905,6 @@ body {
 
   .working-issue.has-timer {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
-  }
-
-  /* Too narrow for one line: the timed issue (left) and the controls (right) go on a line of their
-     own under the title */
-  .working-issues-header {
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 8px;
-  }
-
-  .working-issues.has-timer .working-issues-heading {
-    grid-column: 1 / -1;
-  }
-
-  .working-issues.has-timer .working-issues-toggle {
-    padding-right: 18px;
-    padding-bottom: 4px;
-  }
-
-  .working-issues-timer-summary {
-    grid-column: 1;
-    grid-row: 2;
-    padding: 0 0 12px 18px;
-  }
-
-  .working-issues-timer {
-    grid-column: 2;
-    grid-row: 2;
-    padding-bottom: 12px;
   }
 
   .working-issues-timer {
@@ -2788,7 +3930,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .working-issues-chevron,
   .working-issues-group-chevron,
-  .day-panel-chevron {
+  .day-panel-chevron,
+  .upcoming-holidays-chevron {
     transition: none;
   }
 }
@@ -2856,7 +3999,8 @@ body {
    ========================================================================== */
 
 /* Right-hand side panels: the worklog panel, and the keyboard shortcuts and Connection Settings
-   drawers (above it). */
+   drawers (above it). Each is --panel-width wide (380px unless it says otherwise), never wider than
+   the window, and the full width of narrow windows (below). */
 .worklog-editor,
 .shortcuts-drawer,
 .changelog-drawer,
@@ -2867,7 +4011,7 @@ body {
   right: 0;
   bottom: 0;
   z-index: 40;
-  width: 380px;
+  width: var(--panel-width, 380px);
   max-width: 100%;
   background-color: var(--bg-card);
   border-left: 1px solid var(--border-color);
@@ -3431,6 +4575,12 @@ body {
 .custom-view-editor,
 .settings-drawer {
   z-index: 45;
+}
+
+/* Settings is a little wider than the other panels, so its section headers (title and summary) and
+   the labels beside their fields fit on one line. Still the full width of narrow windows. */
+.settings-drawer {
+  --panel-width: 424px;
 }
 
 .shortcuts-drawer-body,
@@ -4222,7 +5372,8 @@ body {
    collapses the Jira edition selector, URL, email, token, security notice, connection status, and
    the Test Connection and Save Settings buttons. Collapsed, it's just the header. Styled like a
    secondary button; until the connection is saved it's a setup prompt, in the primary colour, with
-   a line of help under the title (.needs-setup). */
+   a line of help under the title (.needs-setup). Working Hours & Targets is collapsible with the
+   same classes, so the two sections look and behave alike (createCollapsibleSection()). */
 .connection-section {
   margin-bottom: 18px;
 }
@@ -4639,12 +5790,439 @@ select.is-invalid:focus {
   color: var(--text-subtle);
 }
 
-/* Public Holidays: an on/off switch, then the country list. */
+/* Public Holidays: a collapsible section, styled as Jira Connection (.connection-*); in its body, an
+   on/off switch, then the country list. Before Working Hours & Targets, whose public holidays
+   choice lists its countries. */
+
+/* Working Hours & Targets, the form's last section: the version line's margin spaces it from the
+   divider below. */
+.working-hours-section {
+  margin-bottom: 0;
+}
+
 .holidays-group {
+  min-width: 0;
+  margin: 0;
   border: none;
   padding: 0;
-  /* The form's last section: the version line's margin spaces it from the divider below. */
-  margin-bottom: 0;
+}
+
+/* Calendar Preferences: a collapsible section, styled as Jira Connection (.connection-*). In its
+   body, Week starts on, then Time format, each its label and a compact segmented control (Monday
+   and Sunday; 24-hour and 12-hour), styled as the Daily / Weekly Summary control (.view-tabs), with
+   its hint below. Native radio buttons, visually hidden, so the arrow keys move between them. */
+.calendar-preferences-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.calendar-preferences-label {
+  min-width: 0;
+}
+
+.calendar-preferences-row-next {
+  margin-top: 12px;
+}
+
+.week-start-control {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 3px;
+  background-color: var(--bg-card-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.week-start-option {
+  position: relative;
+}
+
+.week-start-option input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.week-start-btn {
+  display: block;
+  min-width: 76px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-subtle);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color var(--transition), background-color var(--transition), border-color var(--transition);
+}
+
+.week-start-btn:hover {
+  color: var(--text-main);
+}
+
+.week-start-option input[type="radio"]:checked + .week-start-btn {
+  color: #58a6ff;
+  background-color: var(--bg-card);
+  border-color: var(--primary-border);
+}
+
+[data-theme="light"] .week-start-option input[type="radio"]:checked + .week-start-btn {
+  color: var(--primary);
+}
+
+.week-start-option input[type="radio"]:focus-visible + .week-start-btn {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.calendar-preferences-hint {
+  margin: 8px 0 0;
+}
+
+/* Working Hours & Targets: a collapsible section, styled as Jira Connection (.connection-*). In
+   its body, the Enable switch first, then the weekdays side by side (each
+   its on/off button over its hours), then one row each for the weekly total, the overtime
+   threshold with the colors' preview, and whose public holidays are days off. */
+
+/* A collapsible section's summary (Working Hours & Targets: the weekly target, "40h/week"; Public
+   Holidays: "3 countries"; Additional Assignment Fields: "3 fields", or Not configured), between the
+   title and the chevron, shown only while collapsed; it never shrinks the title's room below its own.
+   A feature that's off says Disabled, muted (.is-disabled). */
+.settings-section-summary {
+  display: none;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.connection-section.is-collapsed .settings-section-summary {
+  display: inline;
+}
+
+.settings-section-summary.is-disabled {
+  color: var(--text-muted);
+}
+
+.working-hours-enabled {
+  margin: 0 0 12px;
+}
+
+.working-hours-group {
+  min-width: 0;
+  margin: 0;
+  border: none;
+  padding: 0;
+}
+
+/* Off: the settings are kept, dimmed as one, and can't be changed (the fieldset disables them). */
+.working-hours-group:disabled {
+  opacity: 0.6;
+}
+
+.working-hours-group:disabled :disabled,
+.working-hours-group:disabled .working-hours-days .working-hours-day-input {
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.working-hours-group:disabled .status-color {
+  cursor: not-allowed;
+}
+
+.working-hours-description {
+  margin: 0 0 10px;
+}
+
+.working-hours-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.working-hours-day {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* A working day's button is pressed, like a quick duration's. */
+.working-hours-day-toggle {
+  padding: 4px 0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-subtle);
+  background-color: var(--bg-card-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.working-hours-day-toggle:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+
+.working-hours-day-toggle:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.working-hours-day-toggle[aria-pressed="true"] {
+  color: #58a6ff;
+  background-color: var(--primary-light);
+  border-color: var(--primary-border);
+}
+
+[data-theme="light"] .working-hours-day-toggle[aria-pressed="true"] {
+  color: var(--primary);
+}
+
+.working-hours-days .working-hours-day-input {
+  padding: 6px 2px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.working-hours-days .working-hours-day-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.working-hours-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.working-hours-row-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.working-hours-row .working-hours-number {
+  flex: 0 0 64px;
+  width: 64px;
+  padding: 6px 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.working-hours-unit {
+  flex: 0 0 12px;
+  color: var(--text-subtle);
+}
+
+.working-hours-hint {
+  margin: 2px 0 0;
+}
+
+/* The overtime threshold: its title (as Status Colors'), a one-line description, then its two
+   linked fields side by side, each with its own label (the percentage, and the same threshold as a
+   time on the first working day, named beside it), then when overtime starts, one compact line for
+   each daily target. No table: subtle text, the days and times in the main color. A thin line
+   across the content width sets it apart from the weekly total above; none below it, where Status
+   Colors' own heading and Reset to defaults set that apart. */
+.working-hours-overtime {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.working-hours-overtime-description {
+  margin: 2px 0 0;
+}
+
+.working-hours-overtime-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 20px;
+  margin-top: 6px;
+}
+
+.working-hours-amount-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.working-hours-amount-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-subtle);
+}
+
+.working-hours-amount-reference {
+  color: var(--text-muted);
+}
+
+.working-hours-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.working-hours-overtime-controls .working-hours-number {
+  width: 64px;
+  padding: 6px 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.working-hours-overtime-controls .working-hours-number-short {
+  width: 52px;
+}
+
+.working-hours-overtime-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.working-hours-overtime-summary-days {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.working-hours-overtime-summary-target,
+.working-hours-overtime-summary-limit {
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.working-hours-overtime-summary-separator {
+  color: var(--text-muted);
+}
+
+/* Status Colors: a title with Reset to defaults, then one row per status. On the left, its preview
+   (the color as the progress bars draw it, and its name); on the right, the colors
+   to choose from, as swatches (radio buttons). The chosen one is ringed. */
+.working-hours-colors-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.working-hours-subtitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.working-hours-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+  color: var(--text-subtle);
+}
+
+.working-hours-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.working-hours-legend-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.status-color-choices {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.status-color {
+  position: relative;
+  display: inline-flex;
+  padding: 2px;
+  cursor: pointer;
+}
+
+/* The radio button stays in place (and focusable) under its swatch, like the switches. */
+.status-color-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.status-color-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  transition: box-shadow var(--transition);
+}
+
+.status-color:hover .status-color-dot {
+  box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 3px var(--border-color);
+}
+
+.status-color-input:checked + .status-color-dot {
+  box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--text-main);
+}
+
+.status-color-input:focus-visible + .status-color-dot {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 4px;
+}
+
+.working-hours-legend-swatch {
+  flex-shrink: 0;
+  width: 14px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.working-hours-legend-item.target-below .working-hours-legend-swatch {
+  background-color: var(--status-below);
+}
+
+.working-hours-legend-item.target-met .working-hours-legend-swatch {
+  background-color: var(--status-met);
+}
+
+.working-hours-legend-item.target-overtime .working-hours-legend-swatch {
+  background-color: var(--status-overtime);
+}
+
+.working-hours-legend-label {
+  font-weight: 600;
+  color: var(--text-main);
 }
 
 .switch-row {
@@ -4727,10 +6305,136 @@ select.is-invalid:focus {
   color: var(--text-subtle);
 }
 
+/* The selected countries, above the country list, are drawn like the Additional Assignment Fields
+   (below), each its flag and name, then its remove button; their remove buttons are disabled,
+   like the list, while the feature is off. */
+.holidays-country-remove:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.holidays-country-content {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.holidays-country-flag {
+  flex-shrink: 0;
+  width: 16px;
+  font-size: 16px;
+  line-height: 1;
+  text-align: center;
+}
+
 select:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+/* Primary country indicator, below the countries: on one line, its label on the left and the three
+   marks on the right, side by side, each alone in a compact button of the same size, centred (named
+   in a tooltip); its hint below. On a window too narrow for both, the buttons wrap under the label.
+   The button chosen is drawn as selected elsewhere (the Jira edition's cards): the primary border
+   and a light tint, and a thicker border, so it isn't color alone. */
+.holidays-indicator-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: 10px;
+}
+
+.holidays-indicator-label {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.holidays-indicator-options {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.holidays-indicator-option {
+  position: relative;
+}
+
+.holidays-indicator-input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.holidays-indicator-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 34px;
+  background-color: var(--bg-card-highlight);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: border-color var(--transition), background-color var(--transition);
+}
+
+.holidays-indicator-card:hover {
+  border-color: var(--border-focus);
+}
+
+.holidays-indicator-input:checked + .holidays-indicator-card {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  background-color: rgba(47, 129, 247, 0.08);
+}
+
+.holidays-indicator-input:focus-visible + .holidays-indicator-card {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.holidays-indicator-input:disabled + .holidays-indicator-card {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.holidays-indicator-input:disabled + .holidays-indicator-card:hover {
+  border-color: var(--border-color);
+}
+
+/* The mark at the size it's easiest to compare: the drawn check in the success green, as in the
+   banner, and the emoji. */
+.holidays-indicator-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--success);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.holidays-indicator-mark svg {
+  width: 16px;
+  height: 16px;
+}
+
+.holidays-indicator-hint {
+  margin: 6px 0 10px;
+}
+
+/* Primary holiday country: the selected countries, under their label, as wide as the country list
+   above. */
+.holidays-primary-select {
+  margin-bottom: 10px;
+}
+
 
 /* Additional Assignment Fields: the chosen fields as a list (name, the field ID when names repeat,
    and a remove button), then Add field with its menu of the site's fields. */
@@ -4738,7 +6442,8 @@ select:disabled {
   margin: 0 0 10px;
 }
 
-.assignment-fields-list {
+.assignment-fields-list,
+.holidays-country-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -4747,7 +6452,8 @@ select:disabled {
   list-style: none;
 }
 
-.assignment-field {
+.assignment-field,
+.holidays-country {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -4759,7 +6465,9 @@ select:disabled {
   color: var(--text-main);
 }
 
-.assignment-field-name {
+
+.assignment-field-name,
+.holidays-country-name {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -4770,7 +6478,8 @@ select:disabled {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-.assignment-field-remove {
+.assignment-field-remove,
+.holidays-country-remove {
   flex-shrink: 0;
   margin-left: auto;
   width: 24px;
@@ -4785,12 +6494,14 @@ select:disabled {
   cursor: pointer;
 }
 
-.assignment-field-remove:hover {
+.assignment-field-remove:hover:not(:disabled),
+.holidays-country-remove:hover:not(:disabled) {
   color: var(--danger);
   background-color: var(--bg-hover);
 }
 
 .assignment-field-remove:focus-visible,
+.holidays-country-remove:focus-visible,
 .assignment-fields-option:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 1px;

@@ -2,22 +2,23 @@
  * The week picker: the week's date range in the navigation bar opens a month calendar, and
  * choosing a day shows that day's week.
  *
- * Weeks start on Monday (getMondayOfWeek() in src/worklog/worklogUtils.js), as everywhere else in
- * the timesheet. The picker keeps no week of its own: it reads the shown week and selected day when
- * it opens, and hands the chosen day back to the page, which updates the same state as the previous
- * and next week buttons.
+ * Weeks start on the day chosen in Calendar Preferences, Monday or Sunday (getWeekStart() in
+ * src/worklog/worklogUtils.js), as everywhere else in the timesheet: the weekday columns, each
+ * month's rows, and the shown week's row follow it. The picker keeps no week of its own: it reads
+ * the shown week, selected day, and first day of the week when it opens, and hands the chosen day
+ * back to the page, which updates the same state as the previous and next week buttons.
  *
  * The popover is a non-modal dialog, placed with fixed positioning under the date range (above it
  * when there's no room below) and kept inside the window. It closes when a day is chosen, on
  * Escape (focus goes back to the date range), and on a click or focus outside it.
  *
  * Keyboard, in the calendar (as in the WAI-ARIA date picker pattern): arrows move a day or a week,
- * Home and End go to the week's Monday and Sunday, Page Up and Page Down move a month (with Shift,
+ * Home and End go to the week's first and last day, Page Up and Page Down move a month (with Shift,
  * a year), and Enter or Space chooses the day.
  */
 
 import { h, svg } from './dom.js';
-import { getLocalDateKey, getMondayOfWeek } from '../worklog/worklogUtils.js';
+import { getLocalDateKey, getWeekStart, normalizeFirstDayOfWeek } from '../worklog/worklogUtils.js';
 
 const MONTH_FORMAT = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
 // Each day's accessible label ("Monday, 21 December 2026").
@@ -27,6 +28,15 @@ const WEEKDAYS = [
   ['Mo', 'Monday'], ['Tu', 'Tuesday'], ['We', 'Wednesday'], ['Th', 'Thursday'],
   ['Fr', 'Friday'], ['Sa', 'Saturday'], ['Su', 'Sunday']
 ];
+
+/**
+ * The calendar's weekday columns, from the first day of the week: Mo to Su, or Su to Sa.
+ * @param {'monday' | 'sunday'} [firstDayOfWeek='monday']
+ * @returns {Array<[string, string]>} Each column's short and long name
+ */
+export function weekdayColumns(firstDayOfWeek) {
+  return normalizeFirstDayOfWeek(firstDayOfWeek) === 'sunday' ? [WEEKDAYS[6], ...WEEKDAYS.slice(0, 6)] : WEEKDAYS;
+}
 
 /** A local date `days` after `date` (calendar days, so daylight-saving changes don't matter). */
 function addDays(date, days) {
@@ -44,18 +54,20 @@ export function addMonths(date, months) {
 }
 
 /**
- * The weeks to show for a month: Monday to Sunday, from the week of its 1st to the week of its
- * last day, so the first and last weeks can include days of the months around it.
+ * The weeks to show for a month: Monday to Sunday (or Sunday to Saturday when weeks start on
+ * Sunday), from the week of its 1st to the week of its last day, so the first and last weeks can
+ * include days of the months around it.
  *
  * @param {number} year
  * @param {number} month - 0 for January
+ * @param {'monday' | 'sunday'} [firstDayOfWeek='monday']
  * @returns {Date[][]} 4 to 6 weeks of 7 days
  */
-export function getMonthWeeks(year, month) {
+export function getMonthWeeks(year, month, firstDayOfWeek) {
   const last = new Date(year, month + 1, 0);
   const weeks = [];
-  for (let monday = getMondayOfWeek(new Date(year, month, 1)); monday <= last; monday = addDays(monday, 7)) {
-    weeks.push(Array.from({ length: 7 }, (_, i) => addDays(monday, i)));
+  for (let start = getWeekStart(new Date(year, month, 1), firstDayOfWeek); start <= last; start = addDays(start, 7)) {
+    weeks.push(Array.from({ length: 7 }, (_, i) => addDays(start, i)));
   }
   return weeks;
 }
@@ -98,7 +110,8 @@ const chevron = (points) => svg('svg', { class: 'icon', viewBox: '0 0 24 24', fi
  * @param {object} options
  * @param {HTMLButtonElement} options.trigger - The date range button
  * @param {HTMLElement} options.container - Where the popover is added (the page's body)
- * @param {() => { monday: Date, selectedDateKey: string }} options.getSelection - The shown week and selected day
+ * @param {() => { weekStart: Date, selectedDateKey: string, firstDayOfWeek?: 'monday' | 'sunday' }} options.getSelection -
+ *   The shown week (its first day), the selected day, and the first day of the week (Monday unless given)
  * @param {(date: Date) => void} options.onSelect - Called with the chosen day, after the popover closes
  *   (focus is back on the date range)
  * @param {() => Date} [options.today]
@@ -131,10 +144,10 @@ export function createWeekPicker({ trigger, container, getSelection, onSelect, t
     const month = focused.getMonth();
     const todayKey = getLocalDateKey(today());
     const focusedKey = getLocalDateKey(focused);
-    const shownMonday = getLocalDateKey(selection.monday);
+    const shownWeek = getLocalDateKey(selection.weekStart);
 
-    const rows = getMonthWeeks(year, month).map((week) => {
-      const isShownWeek = getLocalDateKey(week[0]) === shownMonday;
+    const rows = getMonthWeeks(year, month, selection.firstDayOfWeek).map((week) => {
+      const isShownWeek = getLocalDateKey(week[0]) === shownWeek;
       return h('tr', { class: isShownWeek ? 'week-picker-week is-shown-week' : 'week-picker-week' }, week.map((date) => {
         const key = getLocalDateKey(date);
         const classes = ['week-picker-day'];
@@ -154,7 +167,7 @@ export function createWeekPicker({ trigger, container, getSelection, onSelect, t
     });
 
     const grid = h('table', { class: 'week-picker-grid', role: 'grid', 'aria-labelledby': 'weekPickerMonth' },
-      h('thead', {}, h('tr', {}, WEEKDAYS.map(([short, long]) => h('th', { scope: 'col', abbr: long }, short)))),
+      h('thead', {}, h('tr', {}, weekdayColumns(selection.firstDayOfWeek).map(([short, long]) => h('th', { scope: 'col', abbr: long }, short)))),
       h('tbody', {}, rows));
     grid.addEventListener('click', (event) => {
       const day = event.target.closest?.('.week-picker-day');
@@ -180,8 +193,8 @@ export function createWeekPicker({ trigger, container, getSelection, onSelect, t
       ArrowRight: () => addDays(focused, 1),
       ArrowUp: () => addDays(focused, -7),
       ArrowDown: () => addDays(focused, 7),
-      Home: () => getMondayOfWeek(focused),
-      End: () => addDays(getMondayOfWeek(focused), 6),
+      Home: () => getWeekStart(focused, selection.firstDayOfWeek),
+      End: () => addDays(getWeekStart(focused, selection.firstDayOfWeek), 6),
       PageUp: () => addMonths(focused, event.shiftKey ? -12 : -1),
       PageDown: () => addMonths(focused, event.shiftKey ? 12 : 1)
     };
@@ -222,8 +235,8 @@ export function createWeekPicker({ trigger, container, getSelection, onSelect, t
     if (opened) return;
     selection = getSelection();
     const selected = selection.selectedDateKey && new Date(`${selection.selectedDateKey}T00:00:00`);
-    const inShownWeek = selected && getLocalDateKey(getMondayOfWeek(selected)) === getLocalDateKey(selection.monday);
-    focused = inShownWeek ? selected : new Date(selection.monday);
+    const inShownWeek = selected && getLocalDateKey(getWeekStart(selected, selection.firstDayOfWeek)) === getLocalDateKey(selection.weekStart);
+    focused = inShownWeek ? selected : new Date(selection.weekStart);
     opened = true;
     render();
     popover.classList.remove('hidden');

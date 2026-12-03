@@ -59,7 +59,10 @@ function createPage({ monday = MONDAY, source = SOURCE } = {}) {
     goToWeek: (nextMonday, nextSource = source) => { week = weekOf(nextMonday, nextSource); render(); },
     viewTab: (id) => q(`#viewTab-${id}`),
     daily: () => q('#dailyView'),
-    stats: () => weekly().querySelectorAll('.week-summary-stat').map((el) => [el.querySelector('dt').textContent, el.querySelector('dd').textContent]),
+    stats: () => [
+      ['Total logged', weekly().querySelector('.week-overview-logged-value').textContent],
+      ...weekly().querySelectorAll('.week-overview-count').map((el) => [el.querySelector('dt').textContent, el.querySelector('dd').textContent])
+    ],
     rows: () => weekly().querySelectorAll('.day-summary-item').map((item) => [
       item.querySelector('.issue-key-badge').textContent,
       item.querySelector('.day-summary-duration').textContent,
@@ -117,9 +120,9 @@ describe('Week views - Daily and Weekly Summary', () => {
 
   it('shows the week\'s dates, total time, worklogs, and distinct issues, from that week only', () => {
     const page = createPage();
-    assert.equal(page.weekly().querySelector('.week-summary-title').textContent, 'Week: 26 October – 1 November 2026');
-    assert.deepEqual(page.stats(), [['Total time', '9h 30m'], ['Worklogs', '7'], ['Jira issues', '4']]);
-    assert.ok(page.weekly().querySelector('.week-summary-stat-value').classList.contains('is-time'));
+    assert.equal(page.weekly().querySelector('.week-summary-title').textContent, 'Week 44 \u00b7 26 October – 1 November 2026');
+    assert.deepEqual(page.stats(), [['Total logged', '9h 30m'], ['worklogs', '7'], ['Jira issues', '4']]);
+    assert.ok(page.weekly().querySelector('.week-overview-logged-value').classList.contains('is-time'));
   });
 
   it('adds up each issue\'s time across the week, with shares that add up to 100%', () => {
@@ -133,7 +136,7 @@ describe('Week views - Daily and Weekly Summary', () => {
     // The same bar and rows as the selected day's Summary.
     const bar = page.weekly().querySelector('.day-summary-bar');
     assert.deepEqual(bar.querySelectorAll('.day-summary-segment').map((s) => s.getAttribute('style')), ['flex-grow: 21600', 'flex-grow: 9000', 'flex-grow: 1800', 'flex-grow: 1800']);
-    assert.deepEqual(page.weekly().querySelectorAll('.week-summary-heading').map((el) => el.textContent), ['Time distribution', 'Daily totals']);
+    assert.deepEqual(page.weekly().querySelectorAll('.week-summary-heading').map((el) => el.textContent), ['Daily totals', 'Time distribution']);
   });
 
   it('shows all seven days\' totals on one scale, the days without time set apart', () => {
@@ -154,8 +157,8 @@ describe('Week views - Daily and Weekly Summary', () => {
     renderWeek(container, buildEmptyWeek(MONDAY), { selectedDateKey: '2026-10-26', onSelectDay: () => {}, view: 'weekly' });
     const weekly = container.querySelector('#weeklySummaryView');
     assert.ok(shown(weekly));
-    assert.deepEqual(weekly.querySelectorAll('.week-summary-stat').map((el) => el.querySelector('dd').textContent), ['0h 00m', '0', '0']);
-    assert.ok(weekly.querySelector('.week-summary-stat-value').classList.contains('is-zero'));
+    assert.deepEqual([weekly.querySelector('.week-overview-logged-value'), ...weekly.querySelectorAll('.week-overview-count').map((el) => el.querySelector('dd'))].map((el) => el.textContent), ['0h 00m', '0', '0']);
+    assert.ok(weekly.querySelector('.week-overview-logged-value').classList.contains('is-zero'));
     assert.equal(weekly.querySelector('.empty-day-placeholder').textContent, 'No time logged this week.');
     assert.equal(weekly.querySelector('.day-summary-bar'), null);
     const rows = weekly.querySelectorAll('.week-daily-row');
@@ -168,8 +171,8 @@ describe('Week views - Daily and Weekly Summary', () => {
     page.viewTab('weekly').click();
     page.goToWeek(NEXT_MONDAY);
     assert.ok(shown(page.weekly()));
-    assert.equal(page.weekly().querySelector('.week-summary-title').textContent, 'Week: 2–8 November 2026');
-    assert.deepEqual(page.stats(), [['Total time', '5h 00m'], ['Worklogs', '1'], ['Jira issues', '1']]);
+    assert.equal(page.weekly().querySelector('.week-summary-title').textContent, 'Week 45 \u00b7 2–8 November 2026');
+    assert.deepEqual(page.stats(), [['Total logged', '5h 00m'], ['worklog', '1'], ['Jira issue', '1']]);
     assert.deepEqual(page.rows(), [['EKB-1', '5h 00m', '100%']]);
     // Daily shows the same week.
     assert.equal(page.daily().querySelector('.day-card').getAttribute('data-date-key'), '2026-11-02');
@@ -191,16 +194,16 @@ describe('Week views - Daily and Weekly Summary', () => {
     const page = createPage();
     page.viewTab('weekly').click();
     page.update((week) => replaceWorklogInWeek(week, wl('9', 'EKB-4', at('2026-10-28', '09:00'), 2 * HOUR + 30 * MINUTE)));
-    assert.deepEqual(page.stats(), [['Total time', '12h 00m'], ['Worklogs', '8'], ['Jira issues', '5']]);
+    assert.deepEqual(page.stats(), [['Total logged', '12h 00m'], ['worklogs', '8'], ['Jira issues', '5']]);
     assert.equal(page.days()[2][2], '2h 30m');
     // EKB-1's 3h on Monday becomes 1h.
     page.update((week) => replaceWorklogInWeek(week, { ...SOURCE[0], timeSpentSeconds: HOUR }));
     assert.deepEqual(page.rows(), [
       ['EKB-1', '4h 00m', '40%'], ['EKB-2', '2h 30m', '25%'], ['EKB-4', '2h 30m', '25%'], ['EKB-3', '0h 30m', '5%'], ['No issue key', '0h 30m', '5%']
     ]);
-    assert.deepEqual(page.stats()[0], ['Total time', '10h 00m']);
+    assert.deepEqual(page.stats()[0], ['Total logged', '10h 00m']);
     page.update((week) => removeWorklogFromWeek(week, '4'));
-    assert.deepEqual(page.stats(), [['Total time', '9h 30m'], ['Worklogs', '7'], ['Jira issues', '4']]);
+    assert.deepEqual(page.stats(), [['Total logged', '9h 30m'], ['worklogs', '7'], ['Jira issues', '4']]);
     assert.ok(!page.rows().some((row) => row[0] === 'EKB-3'));
     assert.equal(page.rows().map((row) => Number.parseInt(row[2], 10)).reduce((a, b) => a + b, 0), 100);
   });
@@ -319,11 +322,12 @@ describe('Week views - styles', () => {
     assert.match(rule('.day-panel'), /border-top: 1px solid var\(--border-color\);/);
   });
 
-  it('makes Daily and Weekly Summary exactly half the width each', () => {
+  it('makes the views equal widths, each a bordered button apart from the next', () => {
     assert.match(rule('.view-tabs'), /display: flex;/);
-    assert.doesNotMatch(rule('.view-tabs'), /gap/);
+    assert.match(rule('.view-tabs'), /gap: 3px;/);
     assert.match(rule('.view-tab'), /flex: 1 1 0;/);
     assert.match(rule('.view-tab'), /min-width: 0;/);
+    assert.match(rule('.view-tab'), /border: 1px solid var\(--border-color\);/);
   });
 
   it('lines up the daily totals and sets the empty days apart', () => {

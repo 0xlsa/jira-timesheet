@@ -1,5 +1,6 @@
 process.env.TZ = 'Europe/London';
 
+import { readFileSync } from 'node:fs';
 import { describe, it, before, after, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeDocument, toHtml } from './support/fakeDom.js';
@@ -235,7 +236,8 @@ describe('WorklogEditor markup', () => {
     const html = toHtml(renderWorklogEditor(worklog, session.initialForm, 'https://acme.atlassian.net'));
 
     assert.match(html, /<label for="worklogEditDate" class="form-label">Date<\/label>\s*<input type="date" id="worklogEditDate" name="date" value="2026-10-22"/);
-    assert.match(html, /<label for="worklogEditTime" class="form-label">Start time<\/label>\s*<input type="time" id="worklogEditTime" name="time" value="09:39"/);
+    // A text field in the time format (24-hour by default), not type="time" (the browser's own format).
+    assert.match(html, /<label for="worklogEditTime" class="form-label">Start time<\/label>\s*<input type="text" id="worklogEditTime" name="time" value="09:39" required="" inputmode="text" autocomplete="off" spellcheck="false" placeholder="09:30"/);
     assert.match(html, /<label for="worklogEditHours" class="sr-only">Hours<\/label>\s*<input type="number" id="worklogEditHours" name="hours" value="2"/);
     assert.match(html, /<label for="worklogEditMinutes" class="sr-only">Minutes<\/label>\s*<input type="number" id="worklogEditMinutes" name="minutes" value="0"/);
     assert.match(html, /<label for="worklogEditComment" class="form-label">Work description \(comment\)<\/label>\s*<textarea[^>]*>Investigated the configuration<\/textarea>/);
@@ -442,6 +444,127 @@ describe('WorklogEditor markup - logging new work', () => {
 
   it('keeps quick durations out of the edit panel', () => {
     assert.doesNotMatch(toHtml(renderWorklogEditor(worklog, setup().session.initialForm, '')), /duration-preset/);
+  });
+});
+
+describe('WorklogEditor - Save to Worklog Queue (logging new work)', () => {
+  const setupQueue = ({ worklog: given = issue, queueError } = {}) => {
+    const calls = { save: [], queue: [] };
+    const session = createWorklogEditorSession(given, {
+      mode: 'create',
+      initialForm: toNewWorklogForm({ dateKey: '2026-10-21', now: new Date(2026, 9, 26, 14, 7) }),
+      async onSave(values) { calls.save.push(values); },
+      async onQueue(values, onIssue) {
+        calls.queue.push([values, onIssue]);
+        if (queueError) throw queueError;
+      }
+    });
+    return { session, calls };
+  };
+
+  it('checks the form as Log work does, then keeps the work in the queue, never logging it', async () => {
+    const { session, calls } = setupQueue();
+    assert.equal(session.canQueue, true);
+    assert.deepEqual(await session.saveToQueue(), { status: 'invalid' });
+    assert.match(session.state.errors.duration, /Enter a duration/);
+    assert.equal(calls.queue.length, 0);
+
+    session.setField('hours', '1');
+    session.setField('minutes', '15');
+    session.setField('comment', 'Pairing');
+    assert.deepEqual(await session.saveToQueue(), { status: 'queued' });
+    assert.equal(calls.queue.length, 1);
+    const [values, onIssue] = calls.queue[0];
+    assert.equal(values.started.getTime(), new Date(2026, 9, 21, 14, 7).getTime());
+    assert.equal(values.timeSpentSeconds, 4500);
+    assert.equal(values.comment, 'Pairing');
+    assert.equal(onIssue.issueKey, 'EKB-30835');
+    assert.deepEqual(calls.save, [], 'nothing logged in Jira');
+  });
+
+  it('needs an issue when it\'s picked in the panel', async () => {
+    const { session, calls } = setupQueue({ worklog: null });
+    session.setField('minutes', '30');
+    assert.deepEqual(await session.saveToQueue(), { status: 'invalid' });
+    assert.match(session.state.errors.issue, /Choose the issue/);
+    assert.equal(calls.queue.length, 0);
+  });
+
+  it('keeps the input and shows the error when it can\'t be saved, and saves once while busy', async () => {
+    const { session } = setupQueue({ queueError: new Error('Storage is full.') });
+    session.setField('minutes', '30');
+    const first = session.saveToQueue();
+    assert.equal(session.state.busy, 'queueing');
+    assert.deepEqual(await session.saveToQueue(), { status: 'busy' });
+    assert.deepEqual(await first, { status: 'error' });
+    assert.equal(session.state.submitError, 'Storage is full.');
+    assert.equal(session.state.form.minutes, '30');
+  });
+
+  it('is only for logging new work with onQueue', async () => {
+    assert.equal(setupCreate().session.canQueue, false);
+    assert.deepEqual(await setupCreate().session.saveToQueue(), { status: 'ignored' });
+    assert.equal(setup().session.canQueue, false);
+  });
+});
+
+describe('WorklogEditor markup and panel - Save to Worklog Queue', () => {
+  let restoreDocument;
+  beforeEach(() => { restoreDocument = installFakeDocument(); });
+  afterEach(() => restoreDocument());
+
+  const footer = (root) => root.querySelector('[data-actions="main"]').children
+    .filter((el) => el.tagName === 'BUTTON' && !el.classList.contains('hidden'))
+    .map((el) => el.dataset.action);
+
+  it('sits between Cancel and Log work, labeled for what it does, only with onQueue', () => {
+    const form = toNewWorklogForm({ dateKey: '2026-10-21' });
+    const withQueue = renderWorklogEditor(issue, form, '', { mode: 'create', canQueue: true });
+    const button = withQueue.querySelector('[data-action="queue"]');
+    assert.equal(button.querySelector('[data-queue-label]').textContent, 'Save');
+    assert.equal(button.getAttribute('aria-label'), 'Save to Worklog Queue');
+    assert.match(button.title, /without sending it to Jira/);
+    assert.ok(button.classList.contains('btn-secondary'), 'Log work stays the primary action');
+    assert.deepEqual(footer(withQueue), ['cancel', 'queue', 'save']);
+
+    assert.equal(renderWorklogEditor(issue, form, '', { mode: 'create' }).querySelector('[data-action="queue"]'), null);
+    assert.equal(renderWorklogEditor(worklog, form, '', { mode: 'edit', canQueue: true }).querySelector('[data-action="queue"]'), null);
+    assert.equal(renderWorklogEditor(worklog, form, '', { mode: 'pending', canQueue: true }).querySelector('[data-action="queue"]'), null);
+  });
+
+  it('closes once saved, stays open showing why when it can\'t, and never logs the work', async () => {
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    const run = async (onQueue, minutes = '45') => {
+      const root = h('aside', { class: 'worklog-editor hidden' });
+      const closed = [];
+      const logged = [];
+      openWorklogEditor(root, {
+        mode: 'create', worklog: issue, baseUrl: '', initialForm: toNewWorklogForm({ dateKey: '2026-10-21' }),
+        onSave: async (values) => { logged.push(values); }, onQueue, onClose: (reason) => closed.push(reason)
+      });
+      const field = root.querySelector('#worklogEditMinutes');
+      field.value = minutes;
+      field.dispatchEvent({ type: 'input' });
+      root.querySelector('[data-action="queue"]').click();
+      await flush();
+      return { root, closed, logged };
+    };
+
+    const queued = [];
+    const saved = await run(async (values) => { queued.push(values.timeSpentSeconds); });
+    assert.deepEqual(saved.closed, ['queued']);
+    assert.deepEqual(queued, [2700]);
+    assert.deepEqual(saved.logged, []);
+
+    const refused = await run(async () => { throw new Error('Storage is full.'); });
+    assert.deepEqual(refused.closed, []);
+    assert.equal(refused.root.querySelector('[data-submit-error]').textContent, 'Storage is full.');
+    assert.equal(refused.root.querySelector('[data-queue-label]').textContent, 'Save');
+    assert.equal(refused.root.querySelector('[data-action="queue"]').disabled, false);
+
+    const invalid = await run(async () => { throw new Error('not called'); }, '');
+    assert.deepEqual(invalid.closed, []);
+    assert.ok(invalid.root.querySelector('#worklogEditHours').classList.contains('is-invalid'));
   });
 });
 
@@ -712,4 +835,24 @@ describe('WorklogEditor panel - closing', () => {
     root.querySelector('[data-action="discard"]').click();
     assert.deepEqual(closed, ['closed']);
   });
+});
+
+describe('Log work - the date it opens on (options.js)', () => {
+  const js = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
+  const functionSource = (name) => {
+    const start = js.indexOf(`function ${name}(`);
+    assert.ok(start >= 0, `${name} exists`);
+    return js.slice(start, js.indexOf('\n}\n', start));
+  };
+
+  it('opens Log work on today and now from every + button, selecting today when it\'s in the week', () => {
+    const open = functionSource('openLogWork');
+    assert.match(open, /const now = new Date\(\);\s*const today = getLocalDateKey\(now\);/);
+    assert.match(open, /if \(currentAggregatedData\?\.weekDays\.some\(\(d\) => d\.dateKey === today\)\) \{\s*selectedDateKey = today;\s*updateSelectedDayMetric\(today\);/);
+    assert.match(open, /initialForm: toNewWorklogForm\(\{ dateKey: today, now \}\),/);
+    for (const name of ['startLogWork', 'startLogWorkOnIssue', 'startLogWorkOnDay']) {
+      assert.doesNotMatch(functionSource(name), /dateKey: |selectedDateKey = /, `${name} leaves the date to openLogWork()`);
+    }
+  });
+
 });
