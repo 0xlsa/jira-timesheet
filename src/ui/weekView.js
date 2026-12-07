@@ -419,11 +419,15 @@ function renderHeaderTimerSummary(line, timer, baseUrl) {
     line.removeAttribute('title');
     return;
   }
-  const issueBaseUrl = running.site && running.site !== timer.site ? siteBaseUrl(running.site) : baseUrl;
-  line.setAttribute('title', running.issueSummary ? `${running.issueKey}: ${running.issueSummary}` : running.issueKey);
+  const otherSite = Boolean(running.site) && running.site !== timer.site;
+  const issueBaseUrl = otherSite ? siteBaseUrl(running.site) : baseUrl;
+  const otherHost = otherSite ? siteBaseUrl(running.site).replace(/^https?:\/\//, '') : '';
+  line.setAttribute('title', `${running.issueSummary ? `${running.issueKey}: ${running.issueSummary}` : running.issueKey}${otherSite ? ` (on ${otherHost})` : ''}`);
   line.replaceChildren(fragment(
     h('a', { href: issueBrowseUrl(issueBaseUrl, running.issueKey), target: '_blank', rel: 'noopener noreferrer', class: 'issue-key-badge', title: `Open ${running.issueKey} in Jira` },
       running.issueKey),
+    // A timer started on another Jira connection stays with it: its time goes to that one's Worklog Queue.
+    otherSite && h('span', { class: 'pending-flag working-issues-timer-site' }, otherHost),
     Boolean(running.issueSummary) && h('span', { class: 'working-issues-timer-summary-text' }, running.issueSummary)));
 }
 
@@ -468,7 +472,7 @@ function uniqueIssues(issues) {
  * @param {() => void} [options.timer.onResume] - Called when the paused issue's Resume button is clicked
  * @param {object} [options.pending] - The pending worklogs; with them, the expanded section has a My
  *   Issues group and a Pending Worklogs group, one below the other (the header, collapsed or not, stays the same)
- * @param {Array<object>} options.pending.entries - `timeTracking.pending`, as stored
+ * @param {Array<object>} options.pending.entries - The connected site's pending worklogs (`timeTracking.pending`, as stored)
  * @param {string} options.pending.site - The connected Jira site's ID
  * @param {(id: string) => void} options.pending.onEdit - Called with a pending worklog's ID from its Edit button
  * @param {(id: string) => void} options.pending.onDiscard - Called with a pending worklog's ID from its Discard button

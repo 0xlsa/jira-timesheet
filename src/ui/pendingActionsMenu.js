@@ -42,7 +42,7 @@ export function placeMenu(anchor, size, viewport, gap = 4, margin = 8) {
 }
 
 /** Whether `node` is `root` or inside it. */
-function isWithin(node, root) {
+export function isWithin(node, root) {
   for (let el = node; el; el = el.parentNode) {
     if (el === root) return true;
   }

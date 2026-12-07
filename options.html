@@ -110,11 +110,18 @@
           </div>
         </div>
 
-        <!-- Connected Jira Instance Card -->
-        <div class="stat-card" id="userInstanceCard">
+        <!-- Connected Jira Instance Card: the button of the connection menu (src/ui/connectionMenu.js) -->
+        <div class="stat-card stat-card-menu" id="userInstanceCard" role="button" tabindex="0" aria-haspopup="menu"
+          aria-expanded="false" aria-controls="connectionMenu" title="Switch Jira connection">
           <div class="stat-header">
             <span class="stat-label">Jira Account</span>
-            <span id="deploymentBadge" class="stat-badge badge-cloud">Cloud</span>
+            <span class="stat-header-end">
+              <span id="deploymentBadge" class="stat-badge badge-cloud">Cloud</span>
+              <svg class="stat-card-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </span>
           </div>
           <div class="stat-user-info">
             <div id="userAvatar" class="stat-avatar">?</div>
@@ -286,152 +293,163 @@
                 </button>
               </h3>
               <div id="connectionBody" class="connection-body">
-                <!-- Jira Edition Selector -->
-                <fieldset class="form-group deployment-group">
-                  <legend class="form-label">Jira Edition</legend>
-                  <div class="segmented-control">
-                    <label class="segment-option" id="labelCloud">
-                      <input type="radio" name="deploymentType" id="typeCloud" value="cloud" checked>
-                      <span class="segment-btn">
-                        <svg class="segment-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"
-                          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                        <svg class="segment-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                          <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
-                        </svg>
-                        <span class="segment-title">Jira Cloud</span>
-                        <span class="segment-desc">atlassian.net (API Token)</span>
-                      </span>
-                    </label>
+                <!-- The saved connections (src/ui/connectionList.js), once there's one: each is a workspace
+                     with its own Worklog Queue and site settings. The section shows either the list or the form,
+                     which opens from a connection's Edit (named in its title) or Add connection, and closes on
+                     Save Settings or Cancel. Before any connection is saved, it shows the form alone. -->
+                <div id="connectionList" class="connection-list hidden"></div>
+                <div id="connectionForm" class="connection-form">
+                  <p id="connectionFormTitle" class="connection-form-title hidden"></p>
+                  <!-- Jira Edition Selector -->
+                  <fieldset class="form-group deployment-group">
+                    <legend class="form-label">Jira Edition</legend>
+                    <div class="segmented-control">
+                      <label class="segment-option" id="labelCloud">
+                        <input type="radio" name="deploymentType" id="typeCloud" value="cloud" checked>
+                        <span class="segment-btn">
+                          <svg class="segment-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"
+                            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                          <svg class="segment-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+                          </svg>
+                          <span class="segment-title">Jira Cloud</span>
+                          <span class="segment-desc">atlassian.net (API Token)</span>
+                        </span>
+                      </label>
 
-                    <label class="segment-option" id="labelServer">
-                      <input type="radio" name="deploymentType" id="typeServer" value="server">
-                      <span class="segment-btn">
-                        <svg class="segment-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"
-                          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                        <svg class="segment-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                          <rect x="2" y="2" width="20" height="8" rx="2" ry="2" />
-                          <rect x="2" y="14" width="20" height="8" rx="2" ry="2" />
-                          <line x1="6" y1="6" x2="6.01" y2="6" />
-                          <line x1="6" y1="18" x2="6.01" y2="18" />
-                        </svg>
-                        <span class="segment-title">Data Center / Server</span>
-                        <span class="segment-desc">Self-hosted (PAT 8.14+)</span>
-                      </span>
-                    </label>
-                  </div>
-                </fieldset>
+                      <label class="segment-option" id="labelServer">
+                        <input type="radio" name="deploymentType" id="typeServer" value="server">
+                        <span class="segment-btn">
+                          <svg class="segment-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"
+                            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                          <svg class="segment-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="2" y="2" width="20" height="8" rx="2" ry="2" />
+                            <rect x="2" y="14" width="20" height="8" rx="2" ry="2" />
+                            <line x1="6" y1="6" x2="6.01" y2="6" />
+                            <line x1="6" y1="18" x2="6.01" y2="18" />
+                          </svg>
+                          <span class="segment-title">Data Center / Server</span>
+                          <span class="segment-desc">Self-hosted (PAT 8.14+)</span>
+                        </span>
+                      </label>
+                    </div>
+                  </fieldset>
 
-                <!-- Jira Instance URL -->
-                <div class="form-group">
-                  <label for="jiraBaseUrl" class="form-label">
-                    <svg class="form-label-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                    </svg>
-                    Jira Instance URL <span class="required">*</span>
-                  </label>
-                  <div class="input-wrapper url-wrapper">
-                    <input type="url" id="jiraBaseUrl" name="jiraBaseUrl" placeholder="https://your-domain.atlassian.net"
-                      autocomplete="url" spellcheck="false" required>
-                    <button type="button" id="openInstanceBtn" class="btn-icon" title="Open Jira instance in new tab"
-                      aria-label="Open Jira instance in new tab" disabled>
-                      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  <!-- Jira Instance URL -->
+                  <div class="form-group">
+                    <label for="jiraBaseUrl" class="form-label">
+                      <svg class="form-label-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                        <polyline points="15 3 21 3 21 9" />
-                        <line x1="10" y1="14" x2="21" y2="3" />
+                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
                       </svg>
+                      Jira Instance URL <span class="required">*</span>
+                    </label>
+                    <div class="input-wrapper url-wrapper">
+                      <input type="url" id="jiraBaseUrl" name="jiraBaseUrl" placeholder="https://your-domain.atlassian.net"
+                        autocomplete="url" spellcheck="false" required>
+                      <button type="button" id="openInstanceBtn" class="btn-icon" title="Open Jira instance in new tab"
+                        aria-label="Open Jira instance in new tab" disabled>
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                          <polyline points="15 3 21 3 21 9" />
+                          <line x1="10" y1="14" x2="21" y2="3" />
+                        </svg>
+                      </button>
+                    </div>
+                    <div id="urlHint" class="field-hint">
+                      Enter your Jira instance URL, including any context path. When you test or save, your browser
+                      asks you to allow Timesheet for Jira to connect to this site. It doesn't get access to any other site.
+                    </div>
+                    <div id="urlError" class="field-error" role="alert"></div>
+                  </div>
+
+                  <!-- Jira Cloud Account Email (Conditional) -->
+                  <div class="form-group" id="cloudEmailGroup">
+                    <label for="jiraEmail" class="form-label">
+                      Atlassian Account Email <span class="required">*</span>
+                    </label>
+                    <div class="input-wrapper">
+                      <input type="email" id="jiraEmail" name="jiraEmail" placeholder="name@example.com" autocomplete="email"
+                        spellcheck="false">
+                    </div>
+                    <div class="field-hint">The primary email associated with your Atlassian Cloud account.</div>
+                    <div id="emailError" class="field-error" role="alert"></div>
+                  </div>
+
+
+                  <!-- API Token / PAT -->
+                  <div class="form-group">
+                    <label for="jiraToken" class="form-label" id="tokenLabel">
+                      Atlassian API Token <span class="required">*</span>
+                    </label>
+                    <div class="input-wrapper password-wrapper">
+                      <input type="password" id="jiraToken" name="jiraToken" placeholder="Enter your API token" autocomplete="off"
+                        spellcheck="false" required>
+                      <button type="button" id="toggleTokenVisibility" class="btn-icon" title="Show API token"
+                        aria-label="Show API token" aria-controls="jiraToken">
+                        <svg id="eyeIcon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                          aria-hidden="true">
+                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                        <svg id="eyeOffIcon" class="icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                          stroke-width="2" aria-hidden="true">
+                          <path
+                            d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
+                          <line x1="1" y1="1" x2="23" y2="23" />
+                        </svg>
+                      </button>
+                    </div>
+                    <div id="tokenHelpText" class="field-hint">
+                      <span id="cloudTokenHelp">
+                        Create an API token in your
+                        <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank"
+                          rel="noopener noreferrer">Atlassian account security settings</a>.
+                      </span>
+                      <span id="serverTokenHelp" class="hidden">
+                        Generate a personal access token in your Jira profile settings.
+                      </span>
+                    </div>
+                    <div id="tokenError" class="field-error" role="alert"></div>
+                  </div>
+
+                  <!-- Security and Storage Notice -->
+                  <div class="security-banner">
+                    <svg class="security-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
+                    <div class="security-content">
+                      <strong>Security & Privacy:</strong>
+                      </br>
+                      Your Jira credentials are stored locally in your browser.
+                      Requests go directly to your Jira instance over HTTPS.
+                      We don't use external servers or log your credentials.
+                    </div>
+                  </div>
+
+                  <!-- Status & Feedback Area -->
+                  <div id="statusArea" class="status-container hidden" role="region" aria-live="polite"></div>
+
+                  <!-- Actions -->
+                  <div class="form-actions">
+                    <button type="button" id="cancelConnectionBtn" class="btn btn-secondary hidden">
+                      <span class="btn-text">Cancel</span>
+                    </button>
+                    <button type="button" id="testConnectionBtn" class="btn btn-secondary">
+                      <span class="btn-spinner hidden" id="testSpinner"></span>
+                      <span class="btn-text">Test Connection</span>
+                    </button>
+                    <button type="submit" id="saveSettingsBtn" class="btn btn-primary">
+                      <span class="btn-text">Save Settings</span>
                     </button>
                   </div>
-                  <div id="urlHint" class="field-hint">
-                    Enter your Jira instance URL, including any context path. When you test or save, your browser
-                    asks you to allow Timesheet for Jira to connect to this site. It doesn't get access to any other site.
-                  </div>
-                  <div id="urlError" class="field-error" role="alert"></div>
-                </div>
-
-                <!-- Jira Cloud Account Email (Conditional) -->
-                <div class="form-group" id="cloudEmailGroup">
-                  <label for="jiraEmail" class="form-label">
-                    Atlassian Account Email <span class="required">*</span>
-                  </label>
-                  <div class="input-wrapper">
-                    <input type="email" id="jiraEmail" name="jiraEmail" placeholder="name@example.com" autocomplete="email"
-                      spellcheck="false">
-                  </div>
-                  <div class="field-hint">The primary email associated with your Atlassian Cloud account.</div>
-                  <div id="emailError" class="field-error" role="alert"></div>
-                </div>
-
-
-                <!-- API Token / PAT -->
-                <div class="form-group">
-                  <label for="jiraToken" class="form-label" id="tokenLabel">
-                    Atlassian API Token <span class="required">*</span>
-                  </label>
-                  <div class="input-wrapper password-wrapper">
-                    <input type="password" id="jiraToken" name="jiraToken" placeholder="Enter your API token" autocomplete="off"
-                      spellcheck="false" required>
-                    <button type="button" id="toggleTokenVisibility" class="btn-icon" title="Show API token"
-                      aria-label="Show API token" aria-controls="jiraToken">
-                      <svg id="eyeIcon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        aria-hidden="true">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                        <circle cx="12" cy="12" r="3" />
-                      </svg>
-                      <svg id="eyeOffIcon" class="icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2" aria-hidden="true">
-                        <path
-                          d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                        <line x1="1" y1="1" x2="23" y2="23" />
-                      </svg>
-                    </button>
-                  </div>
-                  <div id="tokenHelpText" class="field-hint">
-                    <span id="cloudTokenHelp">
-                      Create an API token in your
-                      <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank"
-                        rel="noopener noreferrer">Atlassian account security settings</a>.
-                    </span>
-                    <span id="serverTokenHelp" class="hidden">
-                      Generate a personal access token in your Jira profile settings.
-                    </span>
-                  </div>
-                  <div id="tokenError" class="field-error" role="alert"></div>
-                </div>
-
-                <!-- Security and Storage Notice -->
-                <div class="security-banner">
-                  <svg class="security-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                  </svg>
-                  <div class="security-content">
-                    <strong>Security & Privacy:</strong>
-                    </br>
-                    Your Jira credentials are stored locally in your browser.
-                    Requests go directly to your Jira instance over HTTPS.
-                    We don't use external servers or log your credentials.
-                  </div>
-                </div>
-
-                <!-- Status & Feedback Area -->
-                <div id="statusArea" class="status-container hidden" role="region" aria-live="polite"></div>
-
-                <!-- Actions -->
-                <div class="form-actions">
-                  <button type="button" id="testConnectionBtn" class="btn btn-secondary">
-                    <span class="btn-spinner hidden" id="testSpinner"></span>
-                    <span class="btn-text">Test Connection</span>
-                  </button>
-                  <button type="submit" id="saveSettingsBtn" class="btn btn-primary">
-                    <span class="btn-text">Save Settings</span>
-                  </button>
                 </div>
               </div>
             </section>

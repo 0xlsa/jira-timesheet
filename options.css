@@ -984,6 +984,146 @@ body {
   text-overflow: ellipsis;
 }
 
+/* The Jira Account card: the connection menu's button (src/ui/connectionMenu.js). Same size and
+   contents as before; a chevron beside the badge, and hover, focus, and open states. */
+.stat-card-menu {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.stat-card-menu:hover,
+.stat-card-menu[aria-expanded="true"] {
+  border-color: var(--border-focus);
+}
+
+.stat-card-menu:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.stat-header-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stat-card-chevron {
+  width: 14px;
+  height: 14px;
+  color: var(--text-subtle);
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.stat-card-menu:hover .stat-card-chevron {
+  color: var(--text-main);
+}
+
+.stat-card-menu[aria-expanded="true"] .stat-card-chevron {
+  transform: rotate(180deg);
+}
+
+/* The connection menu: one for the page, placed under the Jira Account card */
+.connection-menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 240px;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 4px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm), 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.connection-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text-main);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.connection-menu-item:hover,
+.connection-menu-item:focus {
+  background-color: var(--bg-hover);
+  outline: none;
+}
+
+.connection-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--border-focus);
+}
+
+.connection-menu-check,
+.connection-menu-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--text-subtle);
+}
+
+.connection-menu-check {
+  visibility: hidden;
+  color: var(--primary);
+}
+
+.connection-menu-item.is-active .connection-menu-check {
+  visibility: visible;
+}
+
+.connection-menu-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.connection-menu-name,
+.connection-menu-host {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.connection-menu-name {
+  font-weight: 500;
+}
+
+.connection-menu-item.is-active .connection-menu-name {
+  font-weight: 600;
+}
+
+.connection-menu-host {
+  font-size: 11px;
+  color: var(--text-subtle);
+}
+
+.connection-menu-item .stat-badge {
+  flex-shrink: 0;
+}
+
+.connection-menu-separator {
+  height: 1px;
+  margin: 4px 2px;
+  background-color: var(--border-subtle);
+}
+
+.connection-menu-manage {
+  color: var(--text-subtle);
+}
+
+.connection-menu-manage:hover,
+.connection-menu-manage:focus {
+  color: var(--text-main);
+}
+
 /* Panel Alerts */
 .panel-alert {
   display: flex;
@@ -2861,6 +3001,11 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The Active timer's site, when it runs on another Jira connection than the one in use */
+.working-issues-timer-site {
+  flex-shrink: 0;
 }
 
 /* Running: green; paused: muted (below) */
@@ -5467,6 +5612,92 @@ body {
 
 .connection-body {
   margin-top: 14px;
+}
+
+/* The saved Jira connections (src/ui/connectionList.js): shown in place of the form that edits one */
+.connection-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.connection-list-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.connection-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-card);
+}
+
+.connection-item.is-active {
+  border-color: var(--primary-border);
+  background-color: var(--primary-light);
+}
+
+.connection-item.is-editing {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.connection-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.connection-item-host {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connection-item-meta {
+  font-size: 11px;
+  color: var(--text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connection-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.connection-item-in-use {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary);
+  padding: 0 4px;
+}
+
+.connection-add-btn {
+  align-self: flex-start;
+}
+
+.connection-form-title {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -356,9 +356,9 @@ describe('Public Holidays settings - storage', () => {
     const save = source.slice(source.indexOf('async function onSaveSettings'), source.indexOf('function setBusy'));
     const check = save.indexOf('!holidaysValidation.isValid');
     assert.ok(check > 0, 'the save checks the section');
-    assert.ok(check < save.indexOf('requestSiteAccess(') && check < save.indexOf('settingsStore.save('), 'before asking for access or saving');
-    assert.ok(save.indexOf('settingsStore.save(') < save.indexOf('publicHolidays.configure('), 'holidays load only after a successful save');
-    assert.match(save, /publicHolidays: publicHolidaysValues/);
+    assert.ok(check < save.indexOf('requestSiteAccess(') && check < save.indexOf('connectionsStore.save('), 'before asking for access or saving');
+    assert.ok(save.indexOf('settingsStore.savePublicHolidays(') < save.indexOf('publicHolidays.configure('), 'holidays load only after a successful save');
+    assert.match(save, /await settingsStore\.savePublicHolidays\(publicHolidaysValues\);/);
   });
 });
 
