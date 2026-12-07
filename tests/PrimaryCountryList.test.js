@@ -175,7 +175,7 @@ describe('Primary holiday country - Settings and page wiring', () => {
     assert.match(options, /indicator: primaryCountryIndicatorOptions,\s*primarySelect: primaryHolidayCountrySelect\n\}, holidayCache, \{/);
     const handler = options.slice(options.indexOf('async onPrimaryChange(countryCode) {'), options.indexOf('async onIndicatorChange('));
     assert.match(handler, /const hours = \{ \.\.\.workingHoursSettings\.value, holidayDaysOff: countryCode \?\? HOLIDAYS_ALL \};/);
-    assert.match(handler, /await settingsStore\.saveWorkingHours\(hours\);/);
+    assert.match(handler, /await settingsStore\.saveWorkingHours\(hours, connectionSiteShown\(\)\);/);
     assert.match(handler, /workingHoursSettings\.fill\(savedSettings\.workingHours\);\s*showTargets\(\);\s*showUpcomingHolidays\(\);/);
   });
 

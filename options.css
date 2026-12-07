@@ -5650,11 +5650,26 @@ body {
   box-shadow: inset 3px 0 0 var(--primary);
 }
 
+/* The card's first row, on every card: the connection on the left, its edition badge on the right.
+   The In use mark and the buttons follow on the row below, at the right. */
+.connection-item-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.connection-item-main .stat-badge {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
 .connection-item-text {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  flex: 1 1 180px;
+  flex: 1 1 auto;
 }
 
 .connection-item-host {

@@ -75,7 +75,6 @@ import { loadAboutInfo, renderAboutSection, renderSettingsVersion } from './src/
 import { createNagerDateClient } from './src/holidays/nagerDateClient.js';
 import { createHolidayCache } from './src/holidays/holidayCache.js';
 import { createPublicHolidays } from './src/holidays/publicHolidays.js';
-import { normalizePrimaryCountryIndicator } from './src/holidays/holidayIcons.js';
 import { createPublicHolidaysSettings } from './src/ui/publicHolidaysSettings.js';
 import { createWorkingHoursSettings, applyStatusColors } from './src/ui/workingHoursSettings.js';
 import { createCalendarPreferences } from './src/ui/calendarPreferences.js';
@@ -495,7 +494,7 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
   // holidays and the banner follow (configure() loads what's needed and calls their onChange).
   async onChange(values) {
     try {
-      await settingsStore.savePublicHolidays(values);
+      await settingsStore.savePublicHolidays(values, connectionSiteShown());
       savedSettings = await settingsStore.load();
     } catch (err) {
       console.warn('Could not save the Public Holidays settings:', err);
@@ -512,7 +511,7 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
   async onPrimaryChange(countryCode) {
     const hours = { ...workingHoursSettings.value, holidayDaysOff: countryCode ?? HOLIDAYS_ALL };
     try {
-      await settingsStore.saveWorkingHours(hours);
+      await settingsStore.saveWorkingHours(hours, connectionSiteShown());
       savedSettings = await settingsStore.load();
     } catch (err) {
       console.warn('Could not save the primary holiday country:', err);
@@ -527,7 +526,7 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
   // (already) and the banner; the holidays, and which country is primary, are as they were.
   async onIndicatorChange(indicator) {
     try {
-      await settingsStore.savePrimaryCountryIndicator(indicator);
+      await settingsStore.savePrimaryCountryIndicator(indicator, connectionSiteShown());
       savedSettings = await settingsStore.load();
     } catch (err) {
       console.warn('Could not save the primary country indicator:', err);
@@ -538,7 +537,7 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
   },
   async onShowNextChange(showNext) {
     try {
-      await settingsStore.saveShowNextHoliday(showNext);
+      await settingsStore.saveShowNextHoliday(showNext, connectionSiteShown());
       savedSettings = await settingsStore.load();
     } catch (err) {
       console.warn('Could not save the Show Upcoming Public Holidays setting:', err);
@@ -717,15 +716,17 @@ platform.watchStorage((changes) => {
 // The primary country indicator changed in another tab or window: mark the primary holiday
 // country with it here too.
 platform.watchStorage((changes) => {
-  if (!('primaryCountryIndicator' in changes)) return;
-  const indicator = normalizePrimaryCountryIndicator(changes.primaryCountryIndicator.newValue);
-  if (savedSettings) savedSettings = { ...savedSettings, primaryCountryIndicator: indicator };
-  // The banner, and the Countries list and its Primary country indicator in Settings.
-  showUpcomingHolidays();
+  if (!('primaryCountryIndicator' in changes) && !('publicHolidaysBySite' in changes)) return;
+  settingsStore.load().then((settings) => {
+    if (!savedSettings || settings.primaryCountryIndicator === savedSettings.primaryCountryIndicator) return;
+    savedSettings = { ...savedSettings, primaryCountryIndicator: settings.primaryCountryIndicator };
+    // The banner, and the Countries list and its Primary country indicator in Settings.
+    showUpcomingHolidays();
+  }, (err) => console.warn('Could not read the primary country indicator:', err));
 });
 
 // Working Hours & Targets (src/worklog/workingHours.js): the expected hours for each weekday, which
-// color the weekday cards and give the Weekly Summary's balance. One schedule for every Jira site.
+// color the weekday cards and give the Weekly Summary's balance. Each Jira connection has its own.
 // Saved as it changes; the week shown follows at once, in place. Collapsible like Jira Connection,
 // independently of it: collapsed when the page opens, then as the user leaves it (opening Settings
 // again doesn't reset it).
@@ -749,7 +750,7 @@ const workingHoursSettings = createWorkingHoursSettings({
     // Chosen colors show at once, everywhere, before they're saved.
     applyStatusColors(document.documentElement, hours.colors);
     try {
-      await settingsStore.saveWorkingHours(hours);
+      await settingsStore.saveWorkingHours(hours, connectionSiteShown());
       savedSettings = await settingsStore.load();
     } catch (err) {
       console.warn('Could not save the Working Hours & Targets settings:', err);
@@ -812,7 +813,7 @@ function showSelectedDayStatus(targets = currentAggregatedData ? targetsForWeek(
 // come back too; they're what the section shows already, so it's left as it is (keeping anything
 // being typed in it).
 platform.watchStorage((changes) => {
-  if (!('workingHours' in changes)) return;
+  if (!('workingHours' in changes) && !('workingHoursBySite' in changes)) return;
   settingsStore.load().then((settings) => {
     savedSettings = settings;
     applyStatusColors(document.documentElement, settings.workingHours.colors);
@@ -3064,6 +3065,9 @@ async function onSaveSettings(event) {
 
   const { baseUrl, deploymentType, email, token } = formValidation.values;
   const publicHolidaysValues = holidaysValidation.value;
+  // Public Holidays show the connection in use's: saved for it, even when this save makes another
+  // connection the one in use.
+  const publicHolidaysSite = connectionSiteShown();
 
   // Before any await, so the browser still treats it as part of the submit. Settings are
   // saved even if access is refused; the weekly view then offers to allow it.
@@ -3085,7 +3089,7 @@ async function onSaveSettings(event) {
     editingConnectionId = saved.connection.id;
     // A connection now in use loads its workspace (and this tab's own storage change then finds it shown).
     const switched = applyActiveConnection();
-    await settingsStore.savePublicHolidays(publicHolidaysValues);
+    await settingsStore.savePublicHolidays(publicHolidaysValues, publicHolidaysSite);
 
     // Don't show the previous "Connection Successful" on next load for settings
     // that were changed and saved without being tested.
@@ -3289,6 +3293,33 @@ async function removeConnection(id) {
 }
 
 /**
+ * The Jira site of the connection the page shows, whose settings Settings shows and saves; null
+ * before a connection is saved (the settings then are for every connection).
+ * @returns {string | null}
+ */
+function connectionSiteShown() {
+  return shownConnectionSite || null;
+}
+
+/**
+ * Shows a connection's own settings, as loaded, once it's the one in use: Settings' Public
+ * Holidays, Working Hours & Targets, and Additional Assignment Fields (and their summaries), and
+ * what they decide on the page (the holidays, targets, overtime, and status colors). Calendar
+ * Preferences are every connection's, so they stay as they are.
+ * @param {ReturnType<typeof normalizeSettings>} settings
+ */
+function showConnectionSettings(settings) {
+  publicHolidaysSettings.fill(settings.publicHolidays);
+  workingHoursSettings.fill(settings.workingHours);
+  applyStatusColors(document.documentElement, settings.workingHours.colors);
+  showPrimaryCountry(settings);
+  showAssignmentFieldsSettings();
+  publicHolidays.configure(settings.publicHolidays);
+  showTargets();
+  showUpcomingHolidays();
+}
+
+/**
  * Shows a newly active connection on the Jira Account card at once: its host and edition, and its
  * account as last seen (the card's usual account details follow when its week loads).
  * @param {object | null} connection
@@ -3322,6 +3353,13 @@ function applyActiveConnection() {
   if (isFirst) return false;
 
   showConnectionOnCard(active);
+  // Its own settings, in Settings and on the page, as soon as they're read (not if another
+  // connection is in use by then).
+  settingsStore.load().then((settings) => {
+    if (shownConnectionSite !== site) return;
+    savedSettings = settings;
+    showConnectionSettings(settings);
+  }, (err) => console.warn("Could not read the connection's settings:", err));
   pendingActionsMenu.close();
   pendingNotMoved = null;
   pendingSelection.setSelecting(false);

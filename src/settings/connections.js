@@ -37,7 +37,8 @@ export const CONNECTIONS_VERSION = 1;
 
 /** The per-site settings maps: a connection whose site changes takes its entries along. */
 export const SITE_MAP_KEYS = Object.freeze([
-  'assignmentFieldsBySite', 'customViewsBySite', 'customViewOrderBySite', 'workingIssuesGroupOrderBySite', 'worklogGroupsBySite'
+  'assignmentFieldsBySite', 'customViewsBySite', 'customViewOrderBySite', 'workingIssuesGroupOrderBySite', 'worklogGroupsBySite',
+  'publicHolidaysBySite', 'workingHoursBySite'
 ]);
 
 const LEGACY_KEYS = ['jiraBaseUrl', 'deploymentType', 'email', 'token', 'cloudBaseUrl', 'serverBaseUrl', 'cloudToken', 'serverToken'];

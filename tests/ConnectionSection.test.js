@@ -414,3 +414,30 @@ describe('Jira Connection - the list of connections, or the form', () => {
     assert.ok(form.includes('id="statusArea"'), 'the result shows in the form');
   });
 });
+
+describe('Jira Connection - a connection card', () => {
+  let restoreDocument;
+  beforeEach(() => { restoreDocument = installFakeDocument(); });
+  afterEach(() => restoreDocument());
+
+  it('puts the connection on the left and its edition badge on the right of the first row, then In use or the buttons, on every card', async () => {
+    const { renderConnectionList } = await import('../src/ui/connectionList.js');
+    const registry = { activeId: 'a', connections: [
+      { id: 'a', deploymentType: 'cloud', baseUrl: 'https://acme.atlassian.net', email: 'dev@acme.example', token: 't' },
+      { id: 'b', deploymentType: 'server', baseUrl: 'https://jira.acme.example', email: '', token: 'p' }
+    ] };
+    const [list] = renderConnectionList({ registry, editingId: null, pendingCounts: new Map([['server|https://jira.acme.example', 2]]) });
+    for (const item of list.querySelectorAll('.connection-item')) {
+      assert.deepEqual(item.children.map((child) => child.className), ['connection-item-main', 'connection-item-actions']);
+      const main = item.children[0];
+      assert.deepEqual(main.children.map((child) => child.className.split(' ')[0]), ['connection-item-text', 'stat-badge']);
+    }
+    const [active, other] = list.querySelectorAll('.connection-item');
+    assert.equal(active.querySelector('.stat-badge').textContent, 'Cloud');
+    assert.equal(active.querySelector('.connection-item-meta').textContent, 'dev@acme.example');
+    assert.equal(active.querySelector('.connection-item-actions').textContent, 'In useEdit');
+    assert.equal(other.querySelector('.stat-badge').className, 'stat-badge badge-server');
+    assert.equal(other.querySelector('.connection-item-meta').textContent, '2 queued worklogs');
+    assert.equal(other.querySelector('.connection-item-actions').textContent, 'SwitchEditRemove');
+  });
+});

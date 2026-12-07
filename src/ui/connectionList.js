@@ -46,10 +46,12 @@ export function renderConnectionList({ registry, editingId, confirmingRemovalId 
       class: `connection-item${active ? ' is-active' : ''}${connection.id === editingId ? ' is-editing' : ''}`,
       'data-connection-id': connection.id
     },
-    h('span', { class: `stat-badge ${connection.deploymentType === 'cloud' ? 'badge-cloud' : 'badge-server'}` }, editionLabel(connection.deploymentType)),
-    h('span', { class: 'connection-item-text' },
-      h('span', { class: 'connection-item-host', title: connection.baseUrl }, host),
-      meta && h('span', { class: 'connection-item-meta' }, meta)),
+    // The connection on the left, its edition on the right, at the same place on every card.
+    h('span', { class: 'connection-item-main' },
+      h('span', { class: 'connection-item-text' },
+        h('span', { class: 'connection-item-host', title: connection.baseUrl }, host),
+        meta && h('span', { class: 'connection-item-meta' }, meta)),
+      h('span', { class: `stat-badge ${connection.deploymentType === 'cloud' ? 'badge-cloud' : 'badge-server'}` }, editionLabel(connection.deploymentType))),
     h('span', { class: 'connection-item-actions' },
       active
         ? h('span', { class: 'connection-item-in-use' }, 'In use')
