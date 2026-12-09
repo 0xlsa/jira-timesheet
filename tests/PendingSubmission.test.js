@@ -171,6 +171,33 @@ describe('Submitting a pending worklog', () => {
     assert.deepEqual(page.pending(), []);
   });
 
+  it('keeps when a worklog found in Jira was created and last updated, and by whom, for the Edited badge', async () => {
+    const page = await pageWithPending();
+    let jiraHasIt = false;
+    const lead = { accountId: 'u2', displayName: 'Team Lead' };
+    const { client } = jira((request) => {
+      if (request.method === 'POST') {
+        jiraHasIt = true;
+        throw new TypeError('Failed to fetch');
+      }
+      if (request.url.pathname.endsWith('/myself')) return json(200, ME);
+      // Found after someone changed its comment in Jira.
+      return json(200, { startAt: 0, total: 1, worklogs: jiraHasIt ? [{
+        id: '50001', author: ME, updateAuthor: lead, started: '2026-10-26T09:15:00.000+0000', timeSpentSeconds: 1500,
+        created: '2026-10-26T09:40:00.000+0000', updated: '2026-10-26T11:00:00.000+0000'
+      }] : [] });
+    });
+
+    assert.equal((await submit(page, client)).status, 'uncertain');
+    const result = await submit(page, client);
+
+    assert.equal(result.status, 'already-in-jira');
+    assert.equal(result.worklog.created, '2026-10-26T09:40:00.000+0000');
+    assert.equal(result.worklog.updated, '2026-10-26T11:00:00.000+0000');
+    assert.deepEqual(result.worklog.updateAuthor, lead);
+    assert.deepEqual(result.worklog.author, ME);
+  });
+
   it('after an uncertain submission, sends it once more when Jira doesn\'t have it', async () => {
     const page = await pageWithPending();
     let failPost = true;

@@ -101,7 +101,11 @@ export async function saveWorklogChanges(client, worklog, changes) {
     timeSpentSeconds: Number(saved.timeSpentSeconds ?? changes.timeSpentSeconds ?? worklog.timeSpentSeconds) || 0,
     timeSpent: saved.timeSpent ?? worklog.timeSpent,
     // Jira omits an empty comment from the response.
-    comment: saved.comment !== undefined ? saved.comment : (changes.comment !== undefined ? changes.comment : worklog.comment)
+    comment: saved.comment !== undefined ? saved.comment : (changes.comment !== undefined ? changes.comment : worklog.comment),
+    // Jira's own record of the change, never one made up here (the Edited badge follows it).
+    created: saved.created ?? worklog.created,
+    updated: saved.updated ?? worklog.updated,
+    updateAuthor: saved.updateAuthor ?? worklog.updateAuthor
   };
 }
 
@@ -128,7 +132,10 @@ export async function logWork(client, issue, worklog, author) {
     timeSpentSeconds: Number(saved.timeSpentSeconds ?? worklog.timeSpentSeconds) || 0,
     timeSpent: saved.timeSpent ?? '',
     comment: saved.comment !== undefined ? saved.comment : worklog.comment,
-    author: saved.author ?? author
+    author: saved.author ?? author,
+    created: saved.created,
+    updated: saved.updated,
+    updateAuthor: saved.updateAuthor
   };
 }
 

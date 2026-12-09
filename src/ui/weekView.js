@@ -6,7 +6,7 @@
 import { h, svg, fragment } from './dom.js';
 import { isEditableWorklog } from '../worklog/worklogEdit.js';
 import { summarizeByIssue } from '../worklog/timeDistribution.js';
-import { formatDuration, formatClockTime, getIsoWeekOfWeek } from '../worklog/worklogUtils.js';
+import { formatDuration, formatClockTime, formatShortDate, getIsoWeekOfWeek } from '../worklog/worklogUtils.js';
 import { elapsedSeconds, isSameIssue, isPaused } from '../timer/timeTrackingStore.js';
 import { formatPendingTotal, pendingTabTotals, renderPendingWorklogs, siteBaseUrl } from './pendingWorklogs.js';
 import { renderSavedIndicator, savedRowAttributes } from './savedHighlight.js';
@@ -113,7 +113,7 @@ export function commentParagraphs(comment) {
  * @param {boolean} [options.canLogWork=false] - Show the log work (plus) button for the worklog's issue
  * @param {boolean} [options.deletable=false] - Show the delete (trash) button
  * @param {boolean} [options.saved=false] - Just saved: a check before the summary (src/ui/savedHighlight.js)
- * @param {'24h' | '12h'} [options.timeFormat='24h'] - How its start time is shown (formatClockTime())
+ * @param {'24h' | '12h'} [options.timeFormat='24h'] - How its start time (and edit time, in the Edited badge's tooltip) is shown (formatClockTime())
  * @returns {DocumentFragment}
  */
 export function renderWorklogItem(wl, baseUrl, { editable = false, canLogWork = false, deletable = false, saved = false, timeFormat } = {}) {
@@ -145,7 +145,16 @@ export function renderWorklogItem(wl, baseUrl, { editable = false, canLogWork = 
       wl.comment && h('div', { class: 'worklog-comment' },
         commentParagraphs(wl.comment).map((paragraph) => h('p', { class: 'worklog-comment-paragraph' }, paragraph)))),
     h('div', { class: 'worklog-side' },
-      h('span', { class: 'worklog-duration-badge' }, wl.formattedDuration),
+      // Changed in Jira after it was created: Edited to the left of the duration, on its row and
+      // quieter than it. Otherwise the duration alone, as always.
+      wl.edited
+        ? h('div', { class: 'worklog-duration-row' },
+          h('span', {
+            class: 'worklog-edited-badge',
+            title: wl.editedAt ? `Edited ${formatShortDate(wl.editedAt)}, ${formatClockTime(wl.editedAt, timeFormat)}` : 'Edited'
+          }, 'Edited'),
+          h('span', { class: 'worklog-duration-badge' }, wl.formattedDuration))
+        : h('span', { class: 'worklog-duration-badge' }, wl.formattedDuration),
       (canLogWork || editable || deletable) && h('div', { class: 'worklog-actions' },
         canLogWork && h('button', { type: 'button', class: 'worklog-log-btn', 'data-worklog-id': worklogId, 'aria-label': `Log work on ${issueKey}`, title: 'Log work' },
           buttonIcon(

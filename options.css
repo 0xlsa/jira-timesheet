@@ -2559,6 +2559,44 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* A worklog changed in Jira after it was created: Edited, then the duration, on one row, centered
+  on each other. Edited is shorter than the duration, so the row (and the card) is no taller. It
+  hangs to the left of the side column (the negative margin) rather than widening it, so the
+  metadata, comment, and actions keep their width and place; only the summary's line makes room
+  for it, and a long summary is cut that much sooner. */
+.worklog-item {
+  --worklog-edited-width: 48px;
+  --worklog-edited-gap: 6px;
+}
+
+.worklog-duration-row {
+  display: flex;
+  align-items: center;
+  gap: var(--worklog-edited-gap);
+  margin-left: calc(-1 * (var(--worklog-edited-width) + var(--worklog-edited-gap)));
+}
+
+.worklog-item:has(.worklog-edited-badge) .issue-summary {
+  padding-right: var(--worklog-edited-width);
+}
+
+/* Small, outlined, and grey: secondary to the duration. A fixed width, which the margin above
+   and the summary's room are measured by. */
+.worklog-edited-badge {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  width: var(--worklog-edited-width);
+  padding: 0 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  color: var(--text-subtle);
+  white-space: nowrap;
+}
+
 /* Duration with the log work and edit buttons directly beneath it, in their own column
    spanning every row, so the summary, comment, and metadata never move them. */
 .worklog-side {
@@ -4134,6 +4172,16 @@ body {
   .worklog-side {
     grid-column: 2;
     grid-row: 1;
+  }
+
+  /* The summary has its own row here: Edited simply takes its place beside the duration, from the
+     issue key's column, which has room to spare. */
+  .worklog-duration-row {
+    margin-left: 0;
+  }
+
+  .worklog-item:has(.worklog-edited-badge) .issue-summary {
+    padding-right: 0;
   }
 }
 

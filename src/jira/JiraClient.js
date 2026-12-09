@@ -1575,7 +1575,11 @@ export class JiraClient {
             started: wl.started,
             timeSpentSeconds: Number(wl.timeSpentSeconds) || 0,
             timeSpent: wl.timeSpent || '',
-            author: wl.author
+            author: wl.author,
+            // As Jira sent them: whether and when the worklog was edited (isWorklogEdited()).
+            created: wl.created,
+            updated: wl.updated,
+            updateAuthor: wl.updateAuthor
           });
         }
       }

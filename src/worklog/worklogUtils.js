@@ -347,6 +347,36 @@ export function formatDuration(totalSeconds, options = {}) {
 }
 
 /**
+ * Parses a timestamp as Jira sends it, Cloud and Data Center alike ("2026-12-09T10:15:30.000+0000"),
+ * to epoch milliseconds. The offset's missing colon is added first ("+00:00"), the form every
+ * JavaScript engine accepts. Anything else, missing, or invalid gives NaN.
+ *
+ * @param {unknown} value
+ * @returns {number}
+ */
+export function parseJiraTimestamp(value) {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value !== 'string') return NaN;
+  const text = value.trim();
+  if (!text.includes('T')) return NaN;
+  return Date.parse(text.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+}
+
+/**
+ * Whether a worklog was changed after it was created: Jira's `updated` is later than its `created`.
+ * Only those two server timestamps decide; who made the change (`updateAuthor`) doesn't, since
+ * people edit their own worklogs. Without both timestamps, valid, it isn't marked edited.
+ *
+ * @param {{ created?: unknown, updated?: unknown } | null | undefined} worklog
+ * @returns {boolean}
+ */
+export function isWorklogEdited(worklog) {
+  const created = parseJiraTimestamp(worklog?.created);
+  const updated = parseJiraTimestamp(worklog?.updated);
+  return Number.isFinite(created) && Number.isFinite(updated) && updated > created;
+}
+
+/**
  * Parses Atlassian Document Format (ADF) or plain string comments into clean plain text.
  *
  * @param {string | object} comment
@@ -447,6 +477,7 @@ export function aggregateWorklogsByWeek(rawWorklogs = [], weekDays = []) {
     // Only include if it falls within one of the week's days
     if (dayMap.has(localDateKey)) {
       const durationSeconds = Math.max(0, Number(worklog.timeSpentSeconds) || 0);
+      const edited = isWorklogEdited(worklog);
 
       const parsedWorklog = {
         id: worklogId || `temp-${Math.random()}`,
@@ -461,6 +492,9 @@ export function aggregateWorklogsByWeek(rawWorklogs = [], weekDays = []) {
         timeSpentSeconds: durationSeconds,
         // Same "0h 00m" shape as the day and week totals, so badges read consistently.
         formattedDuration: formatDuration(durationSeconds, { padZeroMinutes: true, alwaysShowHours: true }),
+        // Changed in Jira after it was created (isWorklogEdited()), and when, for the Edited badge.
+        edited,
+        editedAt: edited ? new Date(parseJiraTimestamp(worklog.updated)) : null,
         author: {
           displayName: worklog.author?.displayName || 'Unknown Author',
           name: worklog.author?.name || '',
