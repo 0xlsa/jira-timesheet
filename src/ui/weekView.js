@@ -366,8 +366,6 @@ function renderWorkingIssue(issue, baseUrl, canLogWork, timer, index, scope = ''
 /**
  * Fills the Active timer's controls: the elapsed time with Pause (Resume while paused) and Stop,
  * the same buttons and handlers as the timed issue's row; or nothing (hidden) when no timer runs.
- * They're outside the header button and the section's body, so they work while the section is
- * collapsed and a click on one doesn't expand or collapse it.
  * @param {HTMLElement} controls
  * @param {object} [timer]
  */
@@ -397,20 +395,39 @@ function renderHeaderTimer(controls, timer) {
 }
 
 /**
- * Fills My Work's Active timer container (renderWorkingIssues()): its label ("Active timer", or
- * "Timer paused"), the timer's controls (renderHeaderTimer()), and the timed issue
- * (renderHeaderTimerSummary()); or hides it while no timer is active.
+ * Fills the Active timer (renderWeek() puts it below the weekly progress, or at the top of the
+ * Weekly Summary and Worklog History): its label ("Active timer", or "Timer paused") on the first
+ * line; the timed issue (renderHeaderTimerSummary()) and its controls (renderHeaderTimer()) on the
+ * second. Hidden, and empty, while no timer is active. The first call builds its contents; later
+ * calls on the same container update them in place, and a control that had focus (Pause becoming
+ * Resume) gives it to its replacement, or, once the timer stops, to the selected week view's tab.
  * @param {HTMLElement} container
- * @param {object} [timer]
- * @param {string} baseUrl
+ * @param {object} [timer] - renderWorkingIssues()'s `timer` options
+ * @param {string} baseUrl - The connected Jira site's URL, for the issue key's link
  */
-function renderActiveTimer(container, timer, baseUrl) {
+export function renderActiveTimer(container, timer, baseUrl = '') {
+  if (!container.querySelector('.active-timer-label')) {
+    container.replaceChildren(
+      h('span', { class: 'active-timer-label' }),
+      h('div', { class: 'active-timer-row' },
+        h('div', { class: 'active-timer-summary hidden' }),
+        h('span', { class: 'active-timer-controls hidden' })));
+  }
+  const active = container.ownerDocument?.activeElement;
+  const focusKey = container.contains(active) ? active?.closest?.('[data-focus-key]')?.dataset.focusKey : null;
+
   const running = timer?.running;
   container.classList.toggle('hidden', !running);
   container.classList.toggle('is-paused', Boolean(running) && isPaused(running));
-  container.querySelector('.working-issues-active-timer-label').textContent = !running ? '' : isPaused(running) ? 'Timer paused' : 'Active timer';
-  renderHeaderTimer(container.querySelector('.working-issues-timer'), timer);
-  renderHeaderTimerSummary(container.querySelector('.working-issues-timer-summary'), timer, baseUrl);
+  container.querySelector('.active-timer-label').textContent = !running ? '' : isPaused(running) ? 'Timer paused' : 'Active timer';
+  renderHeaderTimer(container.querySelector('.active-timer-controls'), timer);
+  renderHeaderTimerSummary(container.querySelector('.active-timer-summary'), timer, baseUrl);
+
+  if (focusKey) {
+    const target = [...container.querySelectorAll('[data-focus-key]')].find((el) => el.dataset.focusKey === focusKey) ||
+      container.closest('.week-views')?.querySelector('.view-tab[aria-selected="true"]');
+    target?.focus();
+  }
 }
 
 /**
@@ -436,8 +453,8 @@ function renderHeaderTimerSummary(line, timer, baseUrl) {
     h('a', { href: issueBrowseUrl(issueBaseUrl, running.issueKey), target: '_blank', rel: 'noopener noreferrer', class: 'issue-key-badge', title: `Open ${running.issueKey} in Jira` },
       running.issueKey),
     // A timer started on another Jira connection stays with it: its time goes to that one's Worklog Queue.
-    otherSite && h('span', { class: 'pending-flag working-issues-timer-site' }, otherHost),
-    Boolean(running.issueSummary) && h('span', { class: 'working-issues-timer-summary-text' }, running.issueSummary)));
+    otherSite && h('span', { class: 'pending-flag active-timer-site' }, otherHost),
+    Boolean(running.issueSummary) && h('span', { class: 'active-timer-summary-text' }, running.issueSummary)));
 }
 
 /**
@@ -561,22 +578,13 @@ export function renderWorkingIssues(section, { state, expanded, baseUrl = '', on
     header.addEventListener('click', (event) => {
       if (!event.target.closest('button, a')) toggle.click();
     });
-    // The active timer, a container of its own between the header and the groups (outside the
-    // section's body, so it shows while the section is collapsed): what it is and its controls on
-    // the first line, the timed issue on the second. Hidden while no timer is active.
-    const activeTimer = h('div', { class: 'working-issues-active-timer hidden', role: 'group', 'aria-label': 'Active timer' },
-      h('span', { class: 'working-issues-active-timer-label' }),
-      h('div', { class: 'working-issues-active-timer-row' },
-        h('div', { class: 'working-issues-timer-summary hidden' }),
-        h('span', { class: 'working-issues-timer hidden' })));
-    section.replaceChildren(header, activeTimer, h('div', { id: 'workingIssuesBody', class: 'working-issues-body' }),
+    section.replaceChildren(header, h('div', { id: 'workingIssuesBody', class: 'working-issues-body' }),
       // Kept across renders, so what it says (a view moved) is announced once.
       h('span', { id: 'workingIssuesAnnouncer', class: 'sr-only', role: 'status' }));
   }
 
-  // Rebuilding the header's timer controls or the body replaces the button that had focus (Pause
-  // becomes Resume, Start becomes Stop, a group re-renders): give focus to the new one with the same
-  // focus key.
+  // Rebuilding the body replaces the button that had focus (Start becomes Stop, a group
+  // re-renders): give focus to the new one with the same focus key.
   const focusKey = section.ownerDocument?.activeElement?.closest?.('[data-focus-key]')?.dataset.focusKey;
 
   // What a view move says, when it changes (a group move says its own, in place, between renders).
@@ -593,8 +601,6 @@ export function renderWorkingIssues(section, { state, expanded, baseUrl = '', on
 
   toggle.querySelector('.working-issues-indicator').replaceChildren(fragment(
     state.status === 'loading' && h('span', { class: 'working-issues-spinner', 'aria-hidden': 'true' })));
-  renderActiveTimer(section.querySelector('.working-issues-active-timer'), timer, baseUrl);
-  section.classList.toggle('has-timer', Boolean(timer?.running));
 
   const retryButton = state.status === 'error' && onRetry
     ? h('button', { type: 'button', class: 'btn btn-secondary btn-sm working-issues-retry' }, 'Retry')
@@ -662,9 +668,7 @@ export function renderWorkingIssues(section, { state, expanded, baseUrl = '', on
           el.getAttribute('aria-selected') === 'true') : null) ||
       // A view's button that's gone (Retry once it worked, Edit view once the field is back, a row of
       // results searched again): the selected view's tab.
-      (focusKey.startsWith('view-') ? all.find((el) => el.getAttribute('role') === 'tab' && el.getAttribute('aria-selected') === 'true') : null) ||
-      // The header's controls go when the timer stops: back to the header button.
-      (focusKey.startsWith('header-timer') ? toggle : null);
+      (focusKey.startsWith('view-') ? all.find((el) => el.getAttribute('role') === 'tab' && el.getAttribute('aria-selected') === 'true') : null);
     target?.focus();
   }
 }
@@ -2053,8 +2057,8 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
 }
 
 /**
- * Renders the week's views, Daily (the 7 weekday cards, the week's progress, and the selected day's
- * worklog panel) and Weekly Summary, below the tabs that choose between them, then the My Work
+ * Renders the week's views, Daily (the 7 weekday cards, the week's progress, the Active timer, and
+ * the selected day's worklog panel) and Weekly Summary, below the tabs that choose between them, then the My Work
  * section into `container`. Daily totals and weekly totals are never modified by changing the selection.
  *
  * @param {HTMLElement} container
@@ -2093,8 +2097,9 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  * @param {(issue: { issueId: string, issueKey: string, issueSummary: string }) => void} [options.onLogWorkOnIssue] -
  *   Called with an issue when its log work (plus) button in the Weekly Summary is clicked; no such
  *   buttons without it
- * @param {object} [options.timer] - The timer, as renderWorkingIssues()'s `timer`: each Weekly
- *   Summary issue gets My Work's timer controls; none without it (updateWeekSummaryTimer() updates them)
+ * @param {object} [options.timer] - The timer, as renderWorkingIssues()'s `timer`: the Active timer
+ *   (renderActiveTimer(), which updates it), and each Weekly Summary issue's timer controls, as in
+ *   My Work; none without it (updateWeekSummaryTimer() updates them)
  * @param {object | null} [options.targets] - The week's targets and balance, from evaluateWeek()
  *   (src/worklog/workingHours.js): each card's color against its day's target, the Daily view's
  *   weekly progress, and the Weekly Summary's overview. Without them (the week isn't loaded, or
@@ -2155,10 +2160,13 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
     strip.appendChild(dayCard);
   });
 
-  // The Daily view: the weekday cards, the week's progress (hidden without targets), then the
-  // selected day's panel.
+  // The Daily view: the weekday cards, the week's progress (hidden without targets), the Active
+  // timer (hidden while no timer is active), then the selected day's panel.
+  const progress = renderWeekProgress(targets);
+  const activeTimer = h('div', { id: 'activeTimer', class: 'active-timer hidden', role: 'group', 'aria-label': 'Active timer' });
+  renderActiveTimer(activeTimer, timer, baseUrl);
   const dailyView = h('div', { id: 'dailyView', class: 'week-view-panel', role: 'tabpanel', 'aria-labelledby': 'viewTab-daily' },
-    strip, renderWeekProgress(targets));
+    strip, progress, activeTimer);
 
   // 2. Selected-day worklogs panel
   const panel = document.createElement('section');
@@ -2266,9 +2274,20 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
   // Worklog History, the worklogs submitted recently, whatever week is shown.
   const historyView = history && h('div', { id: 'worklogHistoryView', class: 'week-view-panel worklog-history-view', role: 'tabpanel', 'aria-labelledby': 'viewTab-history' },
     history.element);
+  // The one Active timer follows the selected view: below the weekly progress in Daily, at the top
+  // of the Weekly Summary and of Worklog History (which have no weekly progress).
+  const viewPanels = { daily: dailyView, weekly: weeklyView, history: historyView };
+  const placeActiveTimer = (id) => {
+    if (id === 'daily') progress.after(activeTimer);
+    else viewPanels[id]?.prepend(activeTimer);
+  };
+  placeActiveTimer(viewPanels[view] ? view : VIEWS[0].id);
   // All of them in one card (options.css).
   container.appendChild(h('div', { class: 'week-views' },
-    renderTabs(VIEWS.filter(({ id }) => id !== 'history' || historyView), { daily: dailyView, weekly: weeklyView, history: historyView }, view, onSelectView,
+    renderTabs(VIEWS.filter(({ id }) => id !== 'history' || historyView), viewPanels, view, (id) => {
+      placeActiveTimer(id);
+      onSelectView?.(id);
+    },
       { className: 'view-tabs', idPrefix: 'viewTab', label: 'Week views' }),
     dailyView,
     weeklyView,

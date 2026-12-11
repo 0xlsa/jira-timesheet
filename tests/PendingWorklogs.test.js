@@ -190,14 +190,15 @@ describe('My Work - Issues and Pending Worklogs groups', () => {
     }
   });
 
-  it('shows the timed issue on its own line below the title, with or without pending worklogs', () => {
+  it('leaves the Active timer out, with or without pending worklogs (it\'s below the weekly progress)', () => {
     for (const entries of [[], ENTRIES]) {
       for (const running of [null, RUNNING, { ...RUNNING, resumedAt: null, accumulatedMs: 1000 }]) {
-        const { section } = render({ entries, running, expanded: false });
-        const summary = section.querySelector('.working-issues-timer-summary');
-        assert.equal(summary.classList.contains('hidden'), !running);
-        assert.equal(summary.textContent, running ? 'KAN-12Fix the login page' : '');
-        assert.equal(summary.getAttribute('title'), running ? 'KAN-12: Fix the login page' : null);
+        for (const expanded of [false, true]) {
+          const { section } = render({ entries, running, expanded });
+          assert.equal(section.querySelector('.active-timer'), null);
+          assert.equal(section.querySelector('.active-timer-summary'), null);
+          assert.equal(section.querySelector('.active-timer-controls'), null);
+        }
       }
     }
   });
@@ -285,14 +286,13 @@ describe('My Work - Issues and Pending Worklogs groups', () => {
     assert.match(css, /\.working-issues-group-header \{\s*display: flex;\s*flex-wrap: wrap;/);
   });
 
-  it('hides the groups while the section is collapsed, and keeps the running timer showing in the header', () => {
+  it('hides the groups while the section is collapsed, and keeps the timed issue\'s row with its timer buttons', () => {
     const { section } = render({ running: RUNNING, expanded: false });
-    assert.ok(section.querySelector('.working-issues-body').classList.contains('hidden'));
-    assert.ok(section.querySelector('.working-issues-body').querySelector('.working-issues-group'));
-    const controls = section.querySelector('.working-issues-timer');
-    assert.ok(!controls.classList.contains('hidden'));
-    assert.deepEqual(controls.querySelectorAll('.working-issue-timer-btn').map((b) => [b.dataset.issueKey, b.dataset.timerAction]),
-      [['KAN-12', 'pause'], ['KAN-12', 'stop']]);
+    const body = section.querySelector('.working-issues-body');
+    assert.ok(body.classList.contains('hidden'));
+    assert.ok(body.querySelector('.working-issues-group'));
+    assert.deepEqual(body.querySelectorAll('.working-issue-timer-btn').filter((b) => b.dataset.issueKey === 'KAN-12').map((b) => b.dataset.timerAction),
+      ['pause', 'stop']);
   });
 
   it('expands and collapses groups without touching the timer or pending worklogs', () => {
@@ -522,7 +522,8 @@ describe('My Work - counts follow the stored state', () => {
   const counts = (section) => ({
     active: section.querySelector('#workingIssuesGroupToggle-active').textContent,
     pending: section.querySelector('#workingIssuesGroupToggle-pending').textContent,
-    timer: section.querySelector('.working-issues-timer').classList.contains('hidden') ? null : section.querySelector('.working-issues-timer').querySelector('.working-issue-timer-btn').dataset.issueKey
+    // The timed issue: the row with Stop.
+    timer: section.querySelector('.working-issue-timer-btn[data-timer-action="stop"]')?.dataset.issueKey ?? null
   });
 
   it('updates on stop, switch, and discard, and lists then drops a running issue Jira doesn\'t list', async () => {

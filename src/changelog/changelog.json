@@ -1,5 +1,38 @@
 {
   "channel": "development",
+  "unreleased": {
+    "sections": [
+      {
+        "type": "Added",
+        "items": [
+          {
+            "text": "Save as many Jira connections as you use, of either edition (two Cloud sites and a Data Center, for example), and switch between them from the Jira Account card or Settings.",
+            "highlight": false,
+            "subitems": [
+              "Each connection is a workspace of its own: its Worklog Queue with its custom groups, its Additional Assignment Fields, Public Holidays, Working Hours & Targets, custom views, and My Work group order. Only Calendar Preferences are shared by every connection.",
+              "Settings lists the saved connections, with the one in use marked and how many worklogs wait in each one's Worklog Queue. Edit opens a connection's form in place of the list, and Add connection opens a blank one. A connection with queued worklogs or a running timer can't be removed, or moved to another URL or edition, until they're submitted or discarded.",
+              "The Jira Account card's menu lists the saved connections, with the one in use checked, and Manage connections opens them in Settings. It works from the keyboard too.",
+              "Switching shows the other connection's week, issues, and Worklog Queue at once, in every open tab. There's one timer for all of them: it stays with the connection it was started on, and the Active timer names that site. A worklog is only ever submitted to the Jira site it was tracked on.",
+              "After an update from 1.2.3, your connections, timer, Worklog Queue, and settings carry over, and every connection starts with the Public Holidays and Working Hours & Targets you had."
+            ]
+          },
+          {
+            "text": "A worklog changed after it was created, in Jira or here, by you or anyone else, shows a small gray Edited badge just left of its duration. Jira's own timestamps decide, so nothing more is asked of Jira.",
+            "highlight": false
+          }
+        ]
+      },
+      {
+        "type": "Changed",
+        "items": [
+          {
+            "text": "The Active timer moved out of My Work. In the Daily view it's now just below the weekly progress, and on the Weekly Summary and Worklog History it's at the top, so a running or paused timer is in view on every tab. It's hidden while no timer is active.",
+            "highlight": false
+          }
+        ]
+      }
+    ]
+  },
   "releases": [
     {
       "version": "1.2.3",

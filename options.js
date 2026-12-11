@@ -47,7 +47,7 @@ import { createPlatform, ext, isExtensionContext } from './src/compat/browser-ap
 import { SHOW_TIMESHEET, SETTINGS_HASH } from './src/background/launch.js';
 import { h, svg } from './src/ui/dom.js';
 import { renderConnectionStatus, STATUS_CLASSES } from './src/ui/connectionStatus.js';
-import { renderWeek, renderWorkingIssues, updateWorkingIssuesTimer, updateWeekSummaryTimer, updateHolidays, updateTargets, setTargetStatusClass, orderWorkingIssuesGroups, VIEW_TAB_SHORTCUTS, GROUP_SHORTCUTS } from './src/ui/weekView.js';
+import { renderWeek, renderWorkingIssues, renderActiveTimer, updateWorkingIssuesTimer, updateWeekSummaryTimer, updateHolidays, updateTargets, setTargetStatusClass, orderWorkingIssuesGroups, VIEW_TAB_SHORTCUTS, GROUP_SHORTCUTS } from './src/ui/weekView.js';
 import { openWorklogEditor, WORKLOG_FORM_SHORTCUTS } from './src/ui/worklogEditor.js';
 import { ISSUE_PICKER_SHORTCUTS } from './src/ui/issuePicker.js';
 import { createShortcutRegistry } from './src/ui/shortcuts.js';
@@ -1236,17 +1236,16 @@ const timer = createTimerController({
   // another tab's change arrives here too.
   onChange: () => {
     setWorkingIssuesState(workingIssuesState);
+    const activeTimer = daysContainer.querySelector('#activeTimer');
+    if (activeTimer) renderActiveTimer(activeTimer, timerOptions(), currentBaseUrl);
     updateWeekSummaryTimer(daysContainer, timerOptions());
     worklogEditor?.refreshTimer();
     // Settings' connection list counts each connection's queued worklogs.
     if (settingsDrawerState) showConnectionList();
   },
-  // Only the elapsed times change each second, in place.
-  onTick: () => {
-    for (const section of daysContainer.querySelectorAll('#workingIssues, #weeklySummaryView')) {
-      updateWorkingIssuesTimer(section, Date.now());
-    }
-  },
+  // Only the elapsed times change each second, in place: My Work's, the Weekly Summary's, and the
+  // Active timer's (in whichever view shows it), all in the days container.
+  onTick: () => updateWorkingIssuesTimer(daysContainer, Date.now()),
   onError: (message) => showToast(message, { durationMs: 8000 }),
   // A stopped timer's worklog, now in the Worklog Queue, gets the same highlight as one saved there
   // (src/ui/savedHighlight.js); only once it's stored, so never for a stop that failed. One from

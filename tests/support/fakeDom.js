@@ -2,7 +2,7 @@
  * A minimal DOM for tests that build UI with src/ui/dom.js. Node has no DOM and the
  * project has no dependencies, so this covers just what the UI modules use: elements,
  * SVG elements, fragments, text, attributes, dataset, classList, textContent, form field
- * values, focus, simple selectors (tag, #id, .class, [attr], [attr="value"], compounded,
+ * values, focus, inserting (append, prepend, after) and contains, simple selectors (tag, #id, .class, [attr], [attr="value"], compounded,
  * and comma-separated lists; no combinators), and events that bubble up to the document (with
  * preventDefault() and stopPropagation()). There is no HTML parser, so text can never turn into
  * elements.
@@ -28,16 +28,41 @@ class FakeNode {
   }
 
   append(...items) {
-    for (const item of items) {
-      if (item instanceof FakeFragment) {
-        for (const child of [...item.childNodes]) this.append(child);
-        continue;
-      }
-      const node = item instanceof FakeNode ? item : new FakeText(this.ownerDocument, String(item));
+    this.insertAt(this.childNodes.length, items);
+  }
+
+  prepend(...items) {
+    this.insertAt(0, items);
+  }
+
+  /** Puts the items right after this node, in its parent. */
+  after(...items) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    // Before this node's next sibling that isn't itself moved (insertAt() accounts for moved ones).
+    const siblings = parent.childNodes;
+    let i = siblings.indexOf(this) + 1;
+    while (i < siblings.length && items.includes(siblings[i])) i++;
+    parent.insertAt(i, items);
+  }
+
+  /** Inserts the items (nodes, fragments, or text) at the index, moving any already in the tree. */
+  insertAt(index, items) {
+    const nodes = items.flatMap((item) => item instanceof FakeFragment ? [...item.childNodes]
+      : [item instanceof FakeNode ? item : new FakeText(this.ownerDocument, String(item))]);
+    for (const node of nodes) {
+      if (node.parentNode === this && this.childNodes.indexOf(node) < index) index--;
       node.parentNode?.removeChild(node);
       node.parentNode = this;
-      this.childNodes.push(node);
     }
+    this.childNodes.splice(index, 0, ...nodes);
+  }
+
+  contains(node) {
+    for (let n = node; n; n = n.parentNode) {
+      if (n === this) return true;
+    }
+    return false;
   }
 
   appendChild(node) {

@@ -18,7 +18,7 @@
 
 ## Screenshots
 
-The weekly timesheet shows each day's total and the week's total, with the selected day's worklogs below. A banner shows the upcoming public holidays, and My Work shows a running timer even when it's collapsed. It has light and dark themes.
+The weekly timesheet shows each day's total and the week's total, with the selected day's worklogs below. A banner shows the upcoming public holidays, and a running or paused timer shows below the week's progress, with its issue, time, Pause or Resume, and Stop. It has light and dark themes.
 
 ![Timesheet for Jira: weekly overview, light theme](docs/screenshots/weekly-overview-light.png)
 

@@ -79,19 +79,19 @@ CONFIGURED = {
 LIGHT = {'jts-theme': 'light', 'jts-day-panel-expanded': 'true'}
 DARK = {'jts-day-panel-expanded': 'true'}
 EXPANDED = {'jts-working-issues-expanded': 'true'}
-# My Work, below the selected day's worklogs, stays collapsed (its default) in the overviews; its
-# Active timer, under its header, still shows the running timer. timer-and-pending-worklogs shows it expanded, with its
-# Issues and Pending Worklogs groups, and the day panel collapsed (its default).
+# My Work, below the selected day's worklogs, stays collapsed (its default) in the overviews; the
+# Active timer, below the weekly progress, shows the running timer. timer-and-pending-worklogs shows
+# My Work expanded, with its Issues and Pending Worklogs groups, and the day panel collapsed (its default).
 TUESDAY = [
     {'do': 'wait', 'selector': '.worklog-duration-badge'},
-    {'do': 'wait', 'selector': '.working-issues-timer:not(.hidden)'},
+    {'do': 'wait', 'selector': '.active-timer-controls:not(.hidden)'},
     {'do': 'click', 'selector': '.day-card[data-date-key="2026-10-20"]'},
     {'do': 'blur'}
 ]
 
 WEEKLY = [
     {'do': 'wait', 'selector': '.worklog-duration-badge'},
-    {'do': 'wait', 'selector': '.working-issues-timer:not(.hidden)'},
+    {'do': 'wait', 'selector': '.active-timer-controls:not(.hidden)'},
     {'do': 'click', 'selector': '#viewTab-weekly'},
     {'do': 'wait', 'selector': '#weeklySummaryView:not(.hidden) .week-daily-row'},
     {'do': 'blur'}
@@ -120,7 +120,7 @@ SCENARIOS = [
     screenshot('timer-and-pending-worklogs', storage=CONFIGURED, size=(1280, 1250), crop=(0, 309, 1280, 800),
                localStorage={'jts-theme': 'light', **EXPANDED}, steps=[
         {'do': 'wait', 'selector': '.worklog-duration-badge'},
-        {'do': 'wait', 'selector': '.working-issues-timer:not(.hidden)'},
+        {'do': 'wait', 'selector': '.active-timer-controls:not(.hidden)'},
         {'do': 'wait', 'selector': '.pending-worklog'}]),
     screenshot('public-holidays-settings', storage=CONFIGURED, localStorage=LIGHT, steps=[
         {'do': 'wait', 'selector': '.worklog-duration-badge'},

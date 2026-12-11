@@ -2949,33 +2949,32 @@ body {
   display: none;
 }
 
-/* The Active timer, between the header and the groups (shown while the section is collapsed too):
-   a compact container with a thin border, the inner containers' radius, and no background; its
-   border tinted green while the timer runs, which sets it apart from the groups, neutral while
-   paused. Its label (a dot and "Active timer") on the first line; the timed issue and, on the
-   right, the controls on the second. */
-.working-issues-active-timer {
+/* The Active timer, below the weekly progress (at the top of the Weekly Summary and Worklog
+   History), spaced by its view's gap: a compact container with a thin border, the inner
+   containers' radius, and no background; its border tinted green while the timer runs, neutral
+   while paused. Its label (a dot and "Active timer") on the first line; the timed issue and, on
+   the right, the controls on the second. */
+.active-timer {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 0 18px 12px;
   padding: 10px 12px;
   border: 1px solid var(--success-border);
   border-radius: var(--radius-md);
   cursor: default;
 }
 
-.working-issues-active-timer.is-paused {
+.active-timer.is-paused {
   border-color: var(--border-color);
 }
 
-.working-issues-active-timer-row {
+.active-timer-row {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.working-issues-active-timer-label {
+.active-timer-label {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -2985,7 +2984,7 @@ body {
   white-space: nowrap;
 }
 
-.working-issues-active-timer-label::before {
+.active-timer-label::before {
   content: '';
   width: 8px;
   height: 8px;
@@ -2993,13 +2992,13 @@ body {
   background-color: currentColor;
 }
 
-.working-issues-active-timer.is-paused .working-issues-active-timer-label {
+.active-timer.is-paused .active-timer-label {
   color: var(--text-subtle);
 }
 
 /* The timer controls, on the right: the elapsed time, Pause (or Resume), and Stop, as in the timed
    issue's row. They never wrap or shrink. */
-.working-issues-timer {
+.active-timer-controls {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -3007,19 +3006,19 @@ body {
   white-space: nowrap;
 }
 
-.working-issues-timer.hidden {
+.active-timer-controls.hidden {
   display: none;
 }
 
 /* The Active timer's elapsed time stands out more than a row's */
-.working-issues-timer .working-issue-elapsed {
+.active-timer-controls .working-issue-elapsed {
   margin-right: 4px;
   font-size: 15px;
 }
 
 /* The timed issue, on the second line before the controls: its key badge, then its summary in
    muted text; it takes the room left, and a long summary truncates (the key never does). */
-.working-issues-timer-summary {
+.active-timer-summary {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
@@ -3029,12 +3028,12 @@ body {
   color: var(--text-subtle);
 }
 
-.working-issues-timer,
-.working-issues-timer-summary .issue-key-badge {
+.active-timer-controls,
+.active-timer-summary .issue-key-badge {
   flex-shrink: 0;
 }
 
-.working-issues-timer-summary-text {
+.active-timer-summary-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3042,7 +3041,7 @@ body {
 }
 
 /* The Active timer's site, when it runs on another Jira connection than the one in use */
-.working-issues-timer-site {
+.active-timer-site {
   flex-shrink: 0;
 }
 
@@ -4090,11 +4089,11 @@ body {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
 
-  .working-issues-timer {
+  .active-timer-controls {
     gap: 6px;
   }
 
-  .working-issues-timer .working-issue-elapsed {
+  .active-timer-controls .working-issue-elapsed {
     margin-right: 2px;
     font-size: 13px;
   }

@@ -802,7 +802,9 @@ describe('Worklog History - the week\'s third view', () => {
     search.value = 'login';
     render();
     assert.equal(container.querySelector('#viewTab-history').getAttribute('aria-selected'), 'true');
-    assert.ok(container.querySelector('#worklogHistoryView').childNodes[0] === panel.element);
+    // Below the Active timer, which comes with the selected view (hidden without a timer).
+    assert.deepEqual(container.querySelector('#worklogHistoryView').childNodes.map((node) => node.className.split(' ')[0]), ['active-timer', panel.element.className.split(' ')[0]]);
+    assert.ok(container.querySelector('#worklogHistoryView').childNodes[1] === panel.element);
     assert.equal(search.value, 'login');
   });
 
