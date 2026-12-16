@@ -1653,6 +1653,17 @@ body {
   white-space: nowrap;
 }
 
+/* The right side's main figure: what remains of the week's target. */
+.week-progress-remaining {
+  font-weight: 600;
+}
+
+/* After it, smaller still: the weekly target and today's (in the footer's gray, which keeps its
+   contrast at this size). */
+.week-progress-targets {
+  font-size: 11px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .week-progress-fill,
   .week-overview-fill {

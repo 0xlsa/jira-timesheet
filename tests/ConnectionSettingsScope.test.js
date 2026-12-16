@@ -1,9 +1,13 @@
-import { describe, it } from 'node:test';
+import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createConnectionsStore, connectionSite, SITE_MAP_KEYS } from '../src/settings/connections.js';
 import { createSettingsStore, assignmentFieldsForSite } from '../src/settings/settingsStore.js';
-import { normalizeWorkingHours, weeklyMinutes, overtimeLimitSeconds, effectiveHolidayDaysOff } from '../src/worklog/workingHours.js';
+import { normalizeWorkingHours, weeklyMinutes, overtimeLimitSeconds, effectiveHolidayDaysOff, evaluateWeek } from '../src/worklog/workingHours.js';
+import { buildEmptyWeek } from '../src/worklog/worklogUtils.js';
+import { buildHolidayIndicators } from '../src/holidays/holidayIcons.js';
+import { renderWeek, updateTargets } from '../src/ui/weekView.js';
+import { installFakeDocument } from './support/fakeDom.js';
 import { siteId } from '../src/timer/timeTrackingStore.js';
 import { createMutex, createTestArea } from './support/testStorage.js';
 
@@ -103,6 +107,54 @@ describe('Connection settings - each connection its own, Calendar Preferences sh
 
     await connections.activate(await idOf(connections, ACME.baseUrl));
     assert.deepEqual(await inUse(settings), acme, 'switching back shows the first one\'s again');
+  });
+
+  describe('the weekly progress footer\'s targets', () => {
+    let restoreDocument;
+    before(() => { restoreDocument = installFakeDocument(); });
+    after(() => restoreDocument());
+
+    // A week with today in it (Tuesday), and the footer as the page draws it from the connection in
+    // use: its working hours, and its public holidays (here, Tuesday is Portugal's), as
+    // targetsForWeek() evaluates them.
+    const WEEK = buildEmptyWeek(new Date(2026, 10, 23));
+    const TUESDAY = '2026-11-24';
+    const PT_HOLIDAY = buildHolidayIndicators([{ date: TUESDAY, name: 'Feriado', countryCode: 'PT' }]);
+    const targetsFor = async (settings) => {
+      const s = await settings.load();
+      const holidays = s.publicHolidays.countryCodes.includes('PT') ? PT_HOLIDAY : new Map();
+      return evaluateWeek(WEEK.weekDays, s.workingHours, {
+        todayKey: TUESDAY, holidays, holidayDaysOff: effectiveHolidayDaysOff(s.workingHours.holidayDaysOff, s.publicHolidays.countryCodes)
+      });
+    };
+    const footer = (container) => container.querySelector('.week-progress-target').textContent;
+
+    it('shows the connection in use\'s weekly and daily targets, and follows a switch in place', async () => {
+      const { connections, settings } = setup();
+      await connections.save(DC);
+      await connections.save(ACME);
+      await settings.saveWorkingHours(SIX_HOURS, SITE_ACME);
+      await settings.saveWorkingHours(NINE_HOURS_FOUR_DAYS, SITE_DC);
+      await connections.save(BETA);
+      await settings.saveWorkingHours(SIX_HOURS, SITE_BETA);
+      await settings.savePublicHolidays({ enabled: true, countryCodes: ['PT'], showNext: true }, SITE_BETA);
+
+      const container = document.createElement('div');
+      renderWeek(container, WEEK, { selectedDateKey: TUESDAY, onSelectDay: () => {}, targets: await targetsFor(settings) });
+      assert.equal(footer(container), '24h remaining \u00b7 24h weekly target \u00b7 Public holiday', 'Beta: Tuesday is its holiday, off the week too');
+
+      await connections.activate(await idOf(connections, DC.baseUrl));
+      updateTargets(container, WEEK, await targetsFor(settings));
+      assert.equal(footer(container), '36h remaining \u00b7 36h weekly target \u00b7 9h today', 'Data Center: 9 hours, Monday to Thursday');
+
+      await connections.activate(await idOf(connections, ACME.baseUrl));
+      updateTargets(container, WEEK, await targetsFor(settings));
+      assert.equal(footer(container), '30h remaining \u00b7 30h weekly target \u00b7 6h today', 'Acme: 6 hours, its holidays not Portugal\'s');
+
+      await connections.activate(await idOf(connections, BETA.baseUrl));
+      updateTargets(container, WEEK, await targetsFor(settings));
+      assert.equal(footer(container), '24h remaining \u00b7 24h weekly target \u00b7 Public holiday', 'back to Beta\'s, nothing mixed');
+    });
   });
 
   it('keeps two connections of the same edition apart', async () => {

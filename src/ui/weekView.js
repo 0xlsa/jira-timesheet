@@ -1434,6 +1434,22 @@ const formatTotal = (seconds) => formatDuration(seconds, { padZeroMinutes: true,
 const formatCompact = (seconds) => formatDuration(seconds, { zeroLabel: '0h' });
 
 /**
+ * Today's target, for the weekly progress footer, from the same evaluation as its weekday card:
+ * "6h today", or why there's none ("Public holiday", "Non-working day"); null when the week shown
+ * doesn't have today.
+ * @param {{ days: Map<string, { timing: string, targetSeconds: number, holidayOff: boolean }> }} targets - From evaluateWeek()
+ * @returns {{ label: string, title: string } | null}
+ */
+function todayTarget(targets) {
+  const today = [...targets.days.values()].find((day) => day.timing === 'today');
+  if (!today) return null;
+  if (today.targetSeconds > 0) return { label: `${formatCompact(today.targetSeconds)} today`, title: `Today's target: ${formatTotal(today.targetSeconds)}` };
+  return today.holidayOff
+    ? { label: 'Public holiday', title: 'Today is a public holiday: no target' }
+    : { label: 'Non-working day', title: 'Today is a non-working day: no target' };
+}
+
+/**
  * What's left to log of a week's target, in seconds: never less than 0, once it's reached or passed.
  * @param {{ differenceSeconds: number }} targets - evaluateWeek()'s logged time minus the week's target
  */
@@ -1606,8 +1622,8 @@ function renderWeekProgress(targets) {
       h('span', { class: 'week-progress-status' })),
     h('div', { class: 'week-progress-track', role: 'progressbar', 'aria-labelledby': 'weekProgressTitle', 'aria-valuemin': '0', 'aria-valuemax': '100' },
       h('span', { class: 'week-progress-fill' })),
-    // One line: what's logged and the difference from the schedule on the left, the target and
-    // what remains of it on the right (remaining first). On a narrow window the target and remaining time go under
+    // One line: what's logged and the difference from the schedule on the left, what remains of the
+    // target on the right, then, secondary, the weekly target and today's. On a narrow window the target and remaining time go under
     // the rest, whole and still on the right, and the difference under what's logged, its separator
     // with it (clipped there, options.css), never past the card.
     h('div', { class: 'week-progress-details' },
@@ -1650,10 +1666,15 @@ function fillWeekProgress(progress, targets) {
   fillTargetBar(progress.querySelector('.week-progress-track'), targets, hasTarget);
 
   progress.querySelector('.week-progress-logged').textContent = `${formatTotal(loggedSeconds)} logged`;
-  // What's left to log of the week's target, then the target.
-  progress.querySelector('.week-progress-target').textContent = hasTarget
-    ? `${formatCompact(remainingSeconds(targets))} remaining \u00b7 ${formatCompact(expectedSeconds)} target`
-    : '';
+  // What's left to log of the week's target, then, secondary, the target and today's (while the
+  // week shown has today).
+  const today = hasTarget ? todayTarget(targets) : null;
+  progress.querySelector('.week-progress-target').replaceChildren(fragment(hasTarget && [
+    h('span', { class: 'week-progress-remaining' }, `${formatCompact(remainingSeconds(targets))} remaining`),
+    h('span', { class: 'week-progress-targets' },
+      ` \u00b7 ${formatCompact(expectedSeconds)} weekly target`,
+      today && h('span', { class: 'week-progress-today', title: today.title }, ` \u00b7 ${today.label}`))
+  ]));
 
   const difference = progress.querySelector('.week-progress-difference');
   difference.classList.toggle('hidden', !schedule);

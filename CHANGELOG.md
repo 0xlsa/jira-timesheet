@@ -31,6 +31,7 @@ How to maintain this file (see "Changelog" under "Development and tests" in READ
 
 ### Changed
 
+- The weekly progress shows today's target after the weekly target, in smaller text beside the time remaining: 6h today, for example, or Non-working day or Public holiday when today has no target. It follows the Working Hours & Targets and Public Holidays of the connection in use, and is left out while you look at another week.
 - The Active timer moved out of My Work. In the Daily view it's now just below the weekly progress, and on the Weekly Summary and Worklog History it's at the top, so a running or paused timer is in view on every tab. It's hidden while no timer is active.
 
 ## [1.2.3] - 2026-12-03
