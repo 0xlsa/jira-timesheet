@@ -2057,12 +2057,9 @@ body {
   min-width: 0;
 }
 
+/* Its type is My Work's heading's (.working-issues-title). */
 .day-panel-title {
-  font-size: 20px;
-  font-weight: 700;
   line-height: 1.25;
-  color: var(--text-main);
-  letter-spacing: -0.2px;
 }
 
 .day-panel-meta {
@@ -2071,7 +2068,7 @@ body {
 }
 
 .day-panel-total {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
   line-height: 1.2;
   color: var(--text-muted);
@@ -2933,6 +2930,8 @@ body {
   min-width: 0;
 }
 
+/* The timesheet's section headings: My Work, Upcoming public holidays, and the selected day. */
+.day-panel-title,
 .working-issues-title,
 .upcoming-holidays-title {
   font-size: 18px;

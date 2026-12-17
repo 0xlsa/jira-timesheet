@@ -241,6 +241,19 @@ describe('Day panel - page and styles', () => {
   const options = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
 
+  it('titles the day as My Work is titled: one rule for both headings, the total and subtitle unchanged', () => {
+    const plain = css.replace(/\/\*[^]*?\*\//g, '');
+    const rulesFor = (selector) => [...plain.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+      .filter((m) => m[1].split(',').map((x) => x.trim()).includes(selector)).map((m) => m[2]);
+    const shared = rulesFor('.day-panel-title').find((rules) => /font-size/.test(rules));
+    assert.ok(rulesFor('.working-issues-title').includes(shared), 'the My Work heading\'s own rule');
+    assert.match(shared, /font-size: 18px;\s*font-weight: 700;\s*color: var\(--text-main\);/);
+    assert.equal(rulesFor('.day-panel-title').filter((rules) => /font|color|letter-spacing/.test(rules)).length, 1, 'no type of its own');
+    assert.match(rulesFor('.day-panel-title').join('\n'), /line-height: 1\.25;/, 'its line, as before');
+    assert.match(rulesFor('.day-panel-meta').join('\n'), /font-size: 13px;\s*color: var\(--text-subtle\);/);
+    assert.match(rulesFor('.day-panel-total').join('\n'), /font-size: 22px;\s*font-weight: 700;/, 'larger than the heading, its own weight');
+  });
+
   it('keeps one state for every day while the page is open, expanded at first, stored nowhere', () => {
     assert.match(options, /\nlet isDayPanelExpanded = true;\n/);
     const start = options.indexOf('function renderDays(');
