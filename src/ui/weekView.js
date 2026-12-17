@@ -1443,7 +1443,7 @@ const formatCompact = (seconds) => formatDuration(seconds, { zeroLabel: '0h' });
 function todayTarget(targets) {
   const today = [...targets.days.values()].find((day) => day.timing === 'today');
   if (!today) return null;
-  if (today.targetSeconds > 0) return { label: `${formatCompact(today.targetSeconds)} today`, title: `Today's target: ${formatTotal(today.targetSeconds)}` };
+  if (today.targetSeconds > 0) return { label: `${formatCompact(today.targetSeconds)} daily target`, title: `Today's target: ${formatTotal(today.targetSeconds)}` };
   return today.holidayOff
     ? { label: 'Public holiday', title: 'Today is a public holiday: no target' }
     : { label: 'Non-working day', title: 'Today is a non-working day: no target' };
@@ -1622,17 +1622,16 @@ function renderWeekProgress(targets) {
       h('span', { class: 'week-progress-status' })),
     h('div', { class: 'week-progress-track', role: 'progressbar', 'aria-labelledby': 'weekProgressTitle', 'aria-valuemin': '0', 'aria-valuemax': '100' },
       h('span', { class: 'week-progress-fill' })),
-    // One line: what's logged and the difference from the schedule on the left, what remains of the
-    // target on the right, then, secondary, the weekly target and today's. On a narrow window the target and remaining time go under
-    // the rest, whole and still on the right, and the difference under what's logged, its separator
-    // with it (clipped there, options.css), never past the card.
+    // The footer, in two columns: what's logged, the difference from the schedule under it; on the
+    // right, what remains of the target, the weekly target and today's under it. On a window too
+    // narrow for both, the right column goes under the left, still on the right.
     h('div', { class: 'week-progress-details' },
-      h('span', { class: 'week-progress-summary' },
+      h('div', { class: 'week-progress-summary' },
         h('span', { class: 'week-progress-logged' }),
-        h('span', { class: 'week-progress-change' },
-          h('span', { class: 'week-progress-separator', 'aria-hidden': 'true' }, '\u00b7'),
-          h('span', { class: 'week-progress-difference' }))),
-      h('span', { class: 'week-progress-target' })));
+        h('span', { class: 'week-progress-difference' })),
+      h('div', { class: 'week-progress-target' },
+        h('span', { class: 'week-progress-remaining' }),
+        h('span', { class: 'week-progress-targets' }))));
   fillWeekProgress(progress, targets);
   return progress;
 }
@@ -1641,8 +1640,9 @@ function renderWeekProgress(targets) {
  * Shows a week's progress (renderWeekProgress()), or hides it without targets.
  * - The bar: what's logged as a share of the week's target, never past full; its tooltip and
  *   spoken value give the real percentage, over 100% too.
- * - What remains of the target, then the target ("10h 15m remaining · 32h target"; "0h remaining" once it's
- *   reached or passed), in the compact style ("32h", not "32h 00m").
+ * - What remains of the target, then the target and today's ("10h 15m remaining", "32h weekly
+ *   target · 6h 24m daily target"; "0h remaining" once it's reached or passed), in the compact style
+ *   ("32h", not "32h 00m").
  * - The status and difference: what's logged against what's expected so far (the days over, and
  *   today as far as it's logged; the whole week once it's over): "+2h 52m extra time", "−2h 52m behind schedule", or just "On
  *   target" (within the tolerance, the difference is negligible). A week still to come says so
@@ -1667,18 +1667,17 @@ function fillWeekProgress(progress, targets) {
 
   progress.querySelector('.week-progress-logged').textContent = `${formatTotal(loggedSeconds)} logged`;
   // What's left to log of the week's target, then, secondary, the target and today's (while the
-  // week shown has today).
+  // week shown has today); no right column at all without a target.
   const today = hasTarget ? todayTarget(targets) : null;
-  progress.querySelector('.week-progress-target').replaceChildren(fragment(hasTarget && [
-    h('span', { class: 'week-progress-remaining' }, `${formatCompact(remainingSeconds(targets))} remaining`),
-    h('span', { class: 'week-progress-targets' },
-      ` \u00b7 ${formatCompact(expectedSeconds)} weekly target`,
-      today && h('span', { class: 'week-progress-today', title: today.title }, ` \u00b7 ${today.label}`))
+  progress.querySelector('.week-progress-target').classList.toggle('hidden', !hasTarget);
+  progress.querySelector('.week-progress-targets').replaceChildren(fragment(hasTarget && [
+    `${formatCompact(expectedSeconds)} weekly target`,
+    today && h('span', { class: 'week-progress-today', title: today.title }, ` \u00b7 ${today.label}`)
   ]));
+  progress.querySelector('.week-progress-remaining').textContent = hasTarget ? `${formatCompact(remainingSeconds(targets))} remaining` : '';
 
   const difference = progress.querySelector('.week-progress-difference');
   difference.classList.toggle('hidden', !schedule);
-  progress.querySelector('.week-progress-change').classList.toggle('hidden', !schedule);
   if (!schedule) {
     difference.textContent = '';
     difference.removeAttribute('title');

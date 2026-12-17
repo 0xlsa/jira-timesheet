@@ -26,7 +26,7 @@
         "type": "Changed",
         "items": [
           {
-            "text": "The weekly progress shows today's target after the weekly target, in smaller text beside the time remaining: 6h today, for example, or Non-working day or Public holiday when today has no target. It follows the Working Hours & Targets and Public Holidays of the connection in use, and is left out while you look at another week.",
+            "text": "The weekly progress has a container of its own, like the Active timer's, and its figures in two columns under the bar: the time logged, with how far ahead or behind schedule under it; and on the right the time remaining, with the weekly target and today's under it. Today's target is new: 6h daily target, for example, or Non-working day or Public holiday when today has no target. It follows the Working Hours & Targets and Public Holidays of the connection in use, and is left out while you look at another week.",
             "highlight": false
           },
           {

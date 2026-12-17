@@ -127,7 +127,7 @@ describe('Connection settings - each connection its own, Calendar Preferences sh
         todayKey: TUESDAY, holidays, holidayDaysOff: effectiveHolidayDaysOff(s.workingHours.holidayDaysOff, s.publicHolidays.countryCodes)
       });
     };
-    const footer = (container) => container.querySelector('.week-progress-target').textContent;
+    const footer = (container) => `${container.querySelector('.week-progress-targets').textContent} | ${container.querySelector('.week-progress-remaining').textContent}`;
 
     it('shows the connection in use\'s weekly and daily targets, and follows a switch in place', async () => {
       const { connections, settings } = setup();
@@ -141,19 +141,19 @@ describe('Connection settings - each connection its own, Calendar Preferences sh
 
       const container = document.createElement('div');
       renderWeek(container, WEEK, { selectedDateKey: TUESDAY, onSelectDay: () => {}, targets: await targetsFor(settings) });
-      assert.equal(footer(container), '24h remaining \u00b7 24h weekly target \u00b7 Public holiday', 'Beta: Tuesday is its holiday, off the week too');
+      assert.equal(footer(container), '24h weekly target \u00b7 Public holiday | 24h remaining', 'Beta: Tuesday is its holiday, off the week too');
 
       await connections.activate(await idOf(connections, DC.baseUrl));
       updateTargets(container, WEEK, await targetsFor(settings));
-      assert.equal(footer(container), '36h remaining \u00b7 36h weekly target \u00b7 9h today', 'Data Center: 9 hours, Monday to Thursday');
+      assert.equal(footer(container), '36h weekly target \u00b7 9h daily target | 36h remaining', 'Data Center: 9 hours, Monday to Thursday');
 
       await connections.activate(await idOf(connections, ACME.baseUrl));
       updateTargets(container, WEEK, await targetsFor(settings));
-      assert.equal(footer(container), '30h remaining \u00b7 30h weekly target \u00b7 6h today', 'Acme: 6 hours, its holidays not Portugal\'s');
+      assert.equal(footer(container), '30h weekly target \u00b7 6h daily target | 30h remaining', 'Acme: 6 hours, its holidays not Portugal\'s');
 
       await connections.activate(await idOf(connections, BETA.baseUrl));
       updateTargets(container, WEEK, await targetsFor(settings));
-      assert.equal(footer(container), '24h remaining \u00b7 24h weekly target \u00b7 Public holiday', 'back to Beta\'s, nothing mixed');
+      assert.equal(footer(container), '24h weekly target \u00b7 Public holiday | 24h remaining', 'back to Beta\'s, nothing mixed');
     });
   });
 

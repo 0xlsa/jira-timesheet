@@ -392,7 +392,9 @@ describe('Working Hours & Targets - weekly progress', () => {
       state: progress.className.split(/\s+/).filter((c) => c.startsWith('schedule-')),
       status: text('.week-progress-status'),
       logged: text('.week-progress-logged'),
-      target: text('.week-progress-target'),
+      // The second row, its two sides apart: "32h weekly target · 6h daily target | 10h remaining".
+      target: progress.querySelector('.week-progress-target').classList.contains('hidden') ? ''
+        : `${text('.week-progress-targets')} | ${text('.week-progress-remaining')}`,
       difference: progress.querySelector('.week-progress-difference').classList.contains('hidden') ? null : text('.week-progress-difference'),
       expected: progress.querySelector('.week-progress-difference').title,
       fill: progress.querySelector('.week-progress-fill').getAttribute('style'),
@@ -465,15 +467,15 @@ describe('Working Hours & Targets - weekly progress', () => {
     assert.deepEqual(shown.state, ['schedule-ahead']);
     assert.equal(shown.status, 'Extra time');
     assert.equal(shown.logged, '14h 40m logged');
-    assert.equal(shown.target, '17h 20m remaining \u00b7 32h weekly target \u00b7 6h 24m today');
+    assert.equal(shown.target, '32h weekly target \u00b7 6h 24m daily target | 17h 20m remaining');
     assert.equal(shown.difference, '+1h 52m extra time');
-    // One footer line: logged · difference on the left, the target and remaining time on the right.
+    // Header, bar, and a footer in two columns: logged over the difference; remaining over the targets.
+    assert.deepEqual(shown.progress.children.map((el) => el.className), ['week-progress-header', 'week-progress-track', 'week-progress-details']);
     const footer = shown.progress.querySelector('.week-progress-details');
     assert.deepEqual(footer.children.map((el) => el.className), ['week-progress-summary', 'week-progress-target']);
-    assert.deepEqual(footer.children[0].children.map((el) => el.className), ['week-progress-logged', 'week-progress-change']);
-    assert.deepEqual(footer.children[0].children[1].children.map((el) => el.className), ['week-progress-separator', 'week-progress-difference']);
-    assert.equal(footer.children[0].textContent, '14h 40m logged·+1h 52m extra time');
-    assert.deepEqual(shown.progress.children.map((el) => el.className), ['week-progress-header', 'week-progress-track', 'week-progress-details'], 'no other row');
+    assert.deepEqual(footer.children[0].children.map((el) => el.className), ['week-progress-logged', 'week-progress-difference']);
+    assert.deepEqual(footer.children[1].children.map((el) => el.className), ['week-progress-remaining', 'week-progress-targets']);
+    assert.deepEqual(shown.progress.querySelector('.week-progress-header').children.map((el) => el.className), ['week-progress-title', 'week-progress-status']);
     assert.equal(shown.track.title, '14h 40m of 32h 00m · 46%');
     assert.equal(shown.expected, 'Expected so far: 12h 48m');
     assert.equal(shown.fill, 'width: 45.8%');
@@ -503,7 +505,7 @@ describe('Working Hours & Targets - weekly progress', () => {
   it('shows more than the target as it is, with the bar full', () => {
     const week = weekWith(PAST_MONDAY, [8, 8, 8, 8, 8, 0, 0]);
     const shown = progressOf(render(week, evaluate(week, FOUR_DAY_FIVE)));
-    assert.equal(shown.target, '0h remaining \u00b7 32h weekly target', 'never negative once passed');
+    assert.equal(shown.target, '32h weekly target | 0h remaining', 'never negative once passed');
     assert.equal(shown.track.title, '40h 00m of 32h 00m · 125%');
     assert.equal(shown.fill, 'width: 100.0%');
     assert.equal(shown.track.getAttribute('aria-valuenow'), '100');
@@ -513,12 +515,12 @@ describe('Working Hours & Targets - weekly progress', () => {
 
   it('shows what remains of the target: never negative, 0h once it\'s reached, minutes alone under an hour', () => {
     const exact = weekWith(PAST_MONDAY, [8, 8, 8, 8, 0, 0, 0]);
-    assert.equal(progressOf(render(exact, evaluate(exact, FOUR_DAY_FIVE))).target, '0h remaining \u00b7 32h weekly target');
+    assert.equal(progressOf(render(exact, evaluate(exact, FOUR_DAY_FIVE))).target, '32h weekly target | 0h remaining');
     const close = weekWith(PAST_MONDAY, [8, 8, 8, hm(7, 15), 0, 0, 0]);
-    assert.equal(progressOf(render(close, evaluate(close, FOUR_DAY_FIVE))).target, '45m remaining \u00b7 32h weekly target');
+    assert.equal(progressOf(render(close, evaluate(close, FOUR_DAY_FIVE))).target, '32h weekly target | 45m remaining');
     const odd = weekWith(THIS_MONDAY, [hm(8, 10), hm(7, 30), 0, 0, 0, 0, 0]);
     const shown = progressOf(render(odd, evaluate(odd, schedule([8, 8, 8, 8, hm(6, 24), 0, 0]), { todayKey: TUESDAY })));
-    assert.equal(shown.target, '22h 44m remaining \u00b7 38h 24m weekly target \u00b7 8h today');
+    assert.equal(shown.target, '38h 24m weekly target \u00b7 8h daily target | 22h 44m remaining');
   });
 
   // The footer's right side as [remaining, the weekly and today's targets, today's tooltip].
@@ -529,77 +531,111 @@ describe('Working Hours & Targets - weekly progress', () => {
       target.querySelector('.week-progress-targets')?.textContent ?? null, today?.title ?? null];
   };
 
-  it('shows today\'s target after the weekly target, secondary to the remaining time, on the same line', () => {
+  it('shows today\'s target after the weekly target, under the remaining time, in the right column', () => {
     const week = weekWith(THIS_MONDAY, [8, hm(6, 40), 0, 0, 0, 0, 0]);
     const container = render(week, evaluate(week, schedule([6, 6, 6, 6, 6, 0, 0]), { todayKey: TUESDAY }));
-    assert.deepEqual(rightOf(container), ['15h 20m remaining', ' \u00b7 30h weekly target \u00b7 6h today', 'Today\'s target: 6h 00m']);
-    assert.equal(progressOf(container).target, '15h 20m remaining \u00b7 30h weekly target \u00b7 6h today');
-    const target = container.querySelector('.week-progress-target');
-    assert.deepEqual(target.children.map((el) => el.className), ['week-progress-remaining', 'week-progress-targets']);
+    assert.deepEqual(rightOf(container), ['15h 20m remaining', '30h weekly target \u00b7 6h daily target', 'Today\'s target: 6h 00m']);
+    assert.equal(progressOf(container).target, '30h weekly target \u00b7 6h daily target | 15h 20m remaining');
     assert.deepEqual(progressOf(container).progress.children.map((el) => el.className), ['week-progress-header', 'week-progress-track', 'week-progress-details'], 'no other row');
     // Today's own target, from the same schedule as its card: a part-time Tuesday.
     const partTime = render(week, evaluate(week, schedule([8, hm(4, 30), 8, 8, 8, 0, 0]), { todayKey: TUESDAY }));
-    assert.equal(rightOf(partTime)[1], ' \u00b7 36h 30m weekly target \u00b7 4h 30m today');
+    assert.equal(rightOf(partTime)[1], '36h 30m weekly target \u00b7 4h 30m daily target');
   });
 
   it('says when today is a non-working day or a public holiday, never a target it doesn\'t have', () => {
     const SATURDAY = '2026-11-28';
     const week = weekWith(THIS_MONDAY, [6, 6, 6, 6, 6, 0, 0]);
     const weekend = render(week, evaluate(week, schedule([6, 6, 6, 6, 6, 0, 0]), { todayKey: SATURDAY }));
-    assert.deepEqual(rightOf(weekend), ['0h remaining', ' \u00b7 30h weekly target \u00b7 Non-working day', 'Today is a non-working day: no target']);
+    assert.deepEqual(rightOf(weekend), ['0h remaining', '30h weekly target \u00b7 Non-working day', 'Today is a non-working day: no target']);
 
     const holidays = buildHolidayIndicators([{ date: TUESDAY, name: 'Festa', countryCode: 'IT' }]);
     const holiday = render(week, evaluate(week, schedule([6, 6, 6, 6, 6, 0, 0]), { todayKey: TUESDAY, holidays }));
-    assert.deepEqual(rightOf(holiday), ['0h remaining', ' \u00b7 24h weekly target \u00b7 Public holiday', 'Today is a public holiday: no target'],
+    assert.deepEqual(rightOf(holiday), ['0h remaining', '24h weekly target \u00b7 Public holiday', 'Today is a public holiday: no target'],
       'the holiday takes today\'s 6h off the week too, as before');
     // A holiday on a day that's already off is a non-working day; one whose country doesn't count
     // leaves today's target as it is.
     const sundayOff = buildHolidayIndicators([{ date: '2026-11-29', name: 'Festa', countryCode: 'IT' }]);
     assert.equal(rightOf(render(week, evaluate(week, schedule([6, 6, 6, 6, 6, 0, 0]), { todayKey: '2026-11-29', holidays: sundayOff })))[1],
-      ' \u00b7 30h weekly target \u00b7 Non-working day');
+      '30h weekly target \u00b7 Non-working day');
     assert.equal(rightOf(render(week, evaluate(week, schedule([6, 6, 6, 6, 6, 0, 0]), { todayKey: TUESDAY, holidays, holidayDaysOff: 'none' })))[1],
-      ' \u00b7 30h weekly target \u00b7 6h today');
+      '30h weekly target \u00b7 6h daily target');
   });
 
   it('leaves today out of a week that doesn\'t have it, and has nothing on the right without a target', () => {
     const past = weekWith(PAST_MONDAY, [6, 6, 6, 6, 6, 0, 0]);
-    assert.deepEqual(rightOf(render(past, evaluate(past, schedule([6, 6, 6, 6, 6, 0, 0])))), ['0h remaining', ' \u00b7 30h weekly target', null]);
+    assert.deepEqual(rightOf(render(past, evaluate(past, schedule([6, 6, 6, 6, 6, 0, 0])))), ['0h remaining', '30h weekly target', null]);
     const future = weekWith(NEXT_MONDAY, [0, 0, 0, 0, 0, 0, 0]);
-    assert.deepEqual(rightOf(render(future, evaluate(future, schedule([6, 6, 6, 6, 6, 0, 0])))), ['30h remaining', ' \u00b7 30h weekly target', null]);
+    assert.deepEqual(rightOf(render(future, evaluate(future, schedule([6, 6, 6, 6, 6, 0, 0])))), ['30h remaining', '30h weekly target', null]);
     const none = weekWith(THIS_MONDAY, [2, 0, 0, 0, 0, 0, 0]);
     const container = render(none, evaluate(none, schedule([0, 0, 0, 0, 0, 0, 0])));
     assert.equal(progressOf(container).target, '');
-    assert.equal(container.querySelector('.week-progress-target').childNodes.length, 0);
+    assert.ok(container.querySelector('.week-progress-target').classList.contains('hidden'), 'no empty column');
+    assert.equal(container.querySelector('.week-progress-target').textContent, '');
   });
 
   it('follows another schedule in place (a switch to a connection with other working hours)', () => {
     const week = weekWith(THIS_MONDAY, [6, 0, 0, 0, 0, 0, 0]);
     const container = render(week, evaluate(week, schedule([6, 6, 6, 6, 6, 0, 0])));
     const progress = container.querySelector('.week-progress');
-    assert.equal(rightOf(container)[1], ' \u00b7 30h weekly target \u00b7 6h today');
+    assert.equal(rightOf(container)[1], '30h weekly target \u00b7 6h daily target');
     updateTargets(container, week, evaluate(week, schedule([9, 9, 9, 9, 0, 0, 0])));
     assert.ok(container.querySelector('.week-progress') === progress, 'the same footer, updated');
-    assert.deepEqual(rightOf(container), ['30h remaining', ' \u00b7 36h weekly target \u00b7 9h today', 'Today\'s target: 9h 00m']);
+    assert.deepEqual(rightOf(container), ['30h remaining', '36h weekly target \u00b7 9h daily target', 'Today\'s target: 9h 00m']);
     updateTargets(container, week, evaluate(week, schedule([6, 6, 0, 6, 6, 0, 0])));
-    assert.equal(rightOf(container)[1], ' \u00b7 24h weekly target \u00b7 Non-working day');
+    assert.equal(rightOf(container)[1], '24h weekly target \u00b7 Non-working day');
   });
 
-  it('keeps the remaining time first on the right, semibold, and the targets smaller in the footer\'s gray', () => {
-    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
-    const block = (selector) => [...css.matchAll(new RegExp(`\\n${selector.replace(/\./g, '\\.')} \\{([^}]*)\\}`, 'g'))].map((m) => m[1]).join('\n');
-    assert.match(block('.week-progress-remaining'), /font-weight: 600;/);
-    assert.match(block('.week-progress-targets'), /font-size: 11px;/);
-    assert.doesNotMatch(block('.week-progress-targets'), /color|display|block/, 'the footer\'s own color, inline on its line');
-    assert.match(block('.week-progress-details'), /font-size: 12px;\s*color: var\(--text-subtle\);/);
+  // Every declaration that applies to a selector in options.css, alone or in a group (comments aside).
+  const rulesFor = (selector) => {
+    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8').replace(/\/\*[^]*?\*\//g, '');
+    return [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+      .filter((m) => m[1].split(',').map((x) => x.trim()).includes(selector)).map((m) => m[2]).join('\n');
+  };
+
+  it('titles itself as My Work\'s group headings are (Worklog Queue), the status on the right unchanged', () => {
+    const font = (rules) => ['font-size', 'font-weight', 'color'].map((property) => rules.match(new RegExp(`\\n\\s*${property}: ([^;]+);`))?.[1]);
+    assert.deepEqual(font(rulesFor('.week-progress-title')), font(rulesFor('.working-issues-group-toggle')));
+    assert.deepEqual(font(rulesFor('.week-progress-title')), ['15px', '600', 'var(--text-main)']);
+    assert.match(rulesFor('.week-progress-status'), /font-size: 12px;\s*font-weight: 600;\s*color: var\(--schedule-color\);/);
   });
 
-  it('keeps the footer within the card: the target and remaining time go under the rest, whole, when there\'s no room', () => {
+  it('gives each column a main figure over a secondary one, lined up with the other column\'s', () => {
+    for (const main of ['.week-progress-logged', '.week-progress-remaining']) {
+      assert.match(rulesFor(main), /font-size: 13px;\s*font-weight: 700;\s*color: var\(--text-main\);/, main);
+      assert.match(rulesFor(main), /line-height: 18px;/, main);
+    }
+    assert.match(rulesFor('.week-progress-difference'), /font-weight: 600;\s*color: var\(--schedule-color\);/);
+    assert.match(rulesFor('.week-progress-targets'), /font-size: 11px;/);
+    assert.doesNotMatch(rulesFor('.week-progress-targets'), /color|display|block/, 'the footer\'s own gray');
+    for (const secondary of ['.week-progress-difference', '.week-progress-targets']) {
+      assert.match(rulesFor(secondary), /line-height: 16px;/, secondary);
+    }
+    assert.match(rulesFor('.week-progress-details'), /font-size: 12px;\s*color: var\(--text-subtle\);/);
+  });
+
+  it('keeps the footer within the container: the right column goes under the left, whole and on the right, when there\'s no room', () => {
+    assert.match(rulesFor('.week-progress-details'), /display: flex;[^]*flex-wrap: wrap;[^]*justify-content: space-between;/);
+    assert.match(rulesFor('.week-progress-details'), /overflow: hidden;/);
+    for (const column of ['.week-progress-summary', '.week-progress-target']) {
+      assert.match(rulesFor(column), /display: flex;\s*flex-direction: column;/, column);
+    }
+    assert.match(rulesFor('.week-progress-target'), /align-items: flex-end;\s*margin-left: auto;\s*text-align: right;/);
+    for (const part of ['.week-progress-logged', '.week-progress-difference', '.week-progress-remaining', '.week-progress-targets']) {
+      assert.match(rulesFor(part), /white-space: nowrap;/, part);
+    }
+  });
+
+  it('has a container of its own, like the Active timer\'s and always neutral', () => {
     const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
-    const block = (selector) => [...css.matchAll(new RegExp(`\\n${selector.replace(/\./g, '\\.')} \\{([^}]*)\\}`, 'g'))].map((m) => m[1]).join('\n');
-    assert.match(block('.week-progress-details'), /flex-wrap: wrap;/);
-    assert.match(block('.week-progress-details'), /overflow: hidden;/);
-    assert.match(block('.week-progress-target'), /margin-left: auto;[^}]*white-space: nowrap;/);
-    assert.doesNotMatch(block('.week-progress-target'), /flex-shrink: 0/);
+    const block = (selector) => css.match(new RegExp(`\\n${selector.replace(/\./g, '\\.')} \\{([^}]*)\\}`))[1];
+    const progress = block('.week-progress');
+    const timer = block('.active-timer');
+    for (const property of ['padding', 'border-radius']) {
+      const value = (rules) => rules.match(new RegExp(`\\n\\s*${property}: ([^;]+);`))[1];
+      assert.equal(value(progress), value(timer), property);
+    }
+    assert.match(progress, /border: 1px solid var\(--border-color\);/);
+    assert.doesNotMatch(progress, /background|margin/, 'no fill, and spaced by its view as the timer is');
   });
 
   it('has no schedule for a week still to come, and no share without a target', () => {
@@ -607,9 +643,9 @@ describe('Working Hours & Targets - weekly progress', () => {
     const shownFuture = progressOf(render(future, evaluate(future, defaultWorkingHours())));
     assert.deepEqual(shownFuture.state, ['schedule-upcoming']);
     assert.equal(shownFuture.status, 'Upcoming week');
-    assert.equal(shownFuture.target, '40h remaining \u00b7 40h weekly target');
+    assert.equal(shownFuture.target, '40h weekly target | 40h remaining');
     assert.equal(shownFuture.difference, null);
-    assert.ok(shownFuture.progress.querySelector('.week-progress-change').classList.contains('hidden'), 'no separator either');
+    assert.ok(shownFuture.progress.querySelector('.week-progress-difference').classList.contains('hidden'));
 
     const none = weekWith(PAST_MONDAY, [2, 0, 0, 0, 0, 0, 0]);
     const shownNone = progressOf(render(none, evaluate(none, schedule([0, 0, 0, 0, 0, 0, 0]))));
@@ -634,7 +670,7 @@ describe('Working Hours & Targets - weekly progress', () => {
     assert.deepEqual(progressOf(container).state, ['schedule-on']);
     updateTargets(container, week, evaluate(week, schedule([10, 8, 4, 0, 0, 0, 0])));
     assert.deepEqual(progressOf(container).state, ['schedule-behind']);
-    assert.equal(progressOf(container).target, '6h remaining \u00b7 22h weekly target \u00b7 4h today');
+    assert.equal(progressOf(container).target, '22h weekly target \u00b7 4h daily target | 6h remaining');
     const logged = weekWith(THIS_MONDAY, [10, 8, 9, 0, 0, 0, 0]);
     updateTargets(container, logged, evaluate(logged, schedule([10, 8, 4, 0, 0, 0, 0])));
     assert.equal(progressOf(container).status, 'Extra time', '5 hours past today\'s target');
@@ -659,7 +695,7 @@ describe('Working Hours & Targets - weekly progress', () => {
       assert.match(css, new RegExp(`\\n\\.schedule-${state} \\{\\s*--schedule-color: var\\(--${color}\\);`));
     }
     for (const part of ['status', 'fill', 'difference']) {
-      const rule = css.match(new RegExp(`\\.week-progress-${part}[^{]*\\{([^}]*)\\}`))[1];
+      const rule = rulesFor(`.week-progress-${part}`);
       assert.match(rule, /var\(--schedule-color\)/, part);
     }
     const rules = css.slice(css.indexOf('.week-progress {'), css.indexOf('@media', css.indexOf('.week-progress {')));
@@ -897,7 +933,8 @@ describe('Working Hours & Targets - expected so far, through the week', () => {
     assert.equal(progress.querySelector('.week-progress-status').textContent, 'Extra time');
     assert.equal(progress.querySelector('.week-progress-difference').textContent, '+2h 52m extra time');
     assert.equal(progress.querySelector('.week-progress-difference').title, 'Expected so far: 12h 48m');
-    assert.equal(progress.querySelector('.week-progress-target').textContent, '16h 20m remaining \u00b7 32h weekly target \u00b7 6h 24m today');
+    assert.equal(progress.querySelector('.week-progress-targets').textContent, '32h weekly target \u00b7 6h 24m daily target');
+    assert.equal(progress.querySelector('.week-progress-remaining').textContent, '16h 20m remaining');
   });
 
   it('1-2. Monday: nothing expected before any work, then as it\'s logged, never a shortfall until it\'s over', () => {

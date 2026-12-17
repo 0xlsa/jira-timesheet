@@ -1519,16 +1519,19 @@ body {
   --schedule-color: var(--text-muted);
 }
 
+/* Its own container, as the Active timer below it has (same border, radius, and padding), and
+   always neutral: no background, and the plain border. */
 .week-progress {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: -6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
   font-variant-numeric: tabular-nums;
 }
 
-.week-progress-header,
-.week-progress-details {
+.week-progress-header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -1536,46 +1539,48 @@ body {
   min-width: 0;
 }
 
-/* The footer, on one line where it fits: logged time · difference on the left, the target and
-   remaining time on the right. On a narrow window the target and remaining time go under the rest
-   as a whole, still on the right, and the difference wraps under the logged time, never past the
-   card. Each
-   part of the left side starts with a 14px lead, shifted out of view (the footer clips it): the
-   separator sits in the difference's lead, so it shows between the two on one line, and is cut
-   off when the difference starts a line of its own. */
+/* The footer: two columns, each a main figure over a secondary one (logged over the difference;
+   remaining over the targets), with the same line heights, so the two lines of each column line up
+   with the other's. On a window too narrow for both, the right column goes under the left, still
+   on the right, never past the container. */
 .week-progress-details {
+  display: flex;
   flex-wrap: wrap;
-  row-gap: 2px;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 4px 16px;
+  min-width: 0;
   overflow: hidden;
 }
 
-.week-progress-summary {
+.week-progress-summary,
+.week-progress-target {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  flex-direction: column;
   min-width: 0;
-  margin-left: -14px;
 }
 
-.week-progress-logged {
-  padding-left: 14px;
+.week-progress-target {
+  align-items: flex-end;
+  margin-left: auto;
+  text-align: right;
 }
 
-.week-progress-change {
-  display: inline-flex;
-  align-items: baseline;
-  white-space: nowrap;
+.week-progress-logged,
+.week-progress-remaining {
+  line-height: 18px;
 }
 
-.week-progress-separator {
-  width: 14px;
-  text-align: center;
+.week-progress-difference,
+.week-progress-targets {
+  line-height: 16px;
 }
 
+/* A section heading, as My Work's group headings (Worklog Queue) are. */
 .week-progress-title {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
-  color: var(--text-subtle);
+  color: var(--text-main);
 }
 
 .week-progress-status {
@@ -1627,16 +1632,13 @@ body {
   color: var(--text-subtle);
 }
 
-/* The footer's most prominent part. */
-.week-progress-logged {
+/* Each column's main figure, the footer's most prominent: what's logged, and what remains. */
+.week-progress-logged,
+.week-progress-remaining {
   font-size: 13px;
   font-weight: 700;
   color: var(--text-main);
   white-space: nowrap;
-}
-
-.week-progress-separator {
-  color: var(--text-muted);
 }
 
 /* Semibold and smaller than the logged time: secondary, in the week's schedule color. */
@@ -1646,22 +1648,11 @@ body {
   white-space: nowrap;
 }
 
-/* Secondary: the footer's plain grey, smaller than the logged time. */
-.week-progress-target {
-  margin-left: auto;
-  text-align: right;
-  white-space: nowrap;
-}
-
-/* The right side's main figure: what remains of the week's target. */
-.week-progress-remaining {
-  font-weight: 600;
-}
-
-/* After it, smaller still: the weekly target and today's (in the footer's gray, which keeps its
-   contrast at this size). */
+/* Secondary: the weekly target and today's, smaller, in the footer's gray (which keeps its contrast
+   at this size). */
 .week-progress-targets {
   font-size: 11px;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {
