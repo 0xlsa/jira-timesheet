@@ -291,6 +291,10 @@ let timeFormat = normalizeTimeFormat();
 // header. Selecting a day or a week, or switching views, leaves it as it is; kept while the page
 // is open and expanded when it opens again (not stored).
 let isDayPanelExpanded = true;
+// Whether the Daily view shows the weekday cards: changed only by their chevron (right of the view
+// tabs). Switching views, selecting a day, or going to another week leaves it as it is; kept while
+// the page is open and expanded when it opens again (not stored).
+let isWeekStripExpanded = true;
 // The selected day's tab (Worklogs or Summary): one for every day, kept while the page is open
 // and back to Worklogs when it opens again (not stored).
 let selectedDayTab = 'worklogs';
@@ -1102,6 +1106,8 @@ function renderDays(aggregatedData, baseUrl = '') {
     targets: targetsForWeek(aggregatedData, holidays),
     dayExpanded: isDayPanelExpanded,
     onToggleDay: (expanded) => { isDayPanelExpanded = expanded; },
+    weekExpanded: isWeekStripExpanded,
+    onToggleWeek: (expanded) => { isWeekStripExpanded = expanded; },
     dayTab: selectedDayTab,
     onSelectDayTab: (tab) => { selectedDayTab = tab; },
     view: selectedView,

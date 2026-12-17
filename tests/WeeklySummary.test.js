@@ -89,19 +89,25 @@ describe('Week views - Daily and Weekly Summary', () => {
     const page = createPage();
     // One card for the control and both views; My Work below it.
     assert.deepEqual(page.container.childNodes.map((el) => el.id || el.className), ['week-views', 'workingIssues']);
-    assert.deepEqual(page.q('.week-views').childNodes.map((el) => el.id || el.className), ['view-tabs', 'dailyView', 'weeklySummaryView']);
+    assert.deepEqual(page.q('.week-views').childNodes.map((el) => el.id || el.className), ['week-calendar', 'dailyView', 'weeklySummaryView']);
     assert.equal(page.q('.view-tabs').getAttribute('role'), 'tablist');
     assert.deepEqual(page.container.querySelectorAll('.view-tab').map((t) => [t.textContent, t.getAttribute('aria-selected'), t.getAttribute('aria-controls')]),
       [['Daily', 'true', 'dailyView'], ['Weekly Summary', 'false', 'weeklySummaryView']]);
     assert.ok(shown(page.daily()));
     assert.ok(!shown(page.weekly()));
-    assert.equal(page.daily().querySelectorAll('.day-card').length, 7);
+    // The weekday cards with the tabs, above the views, shown in Daily.
+    assert.equal(page.q('.week-calendar').querySelectorAll('.day-card').length, 7);
+    assert.ok(shown(page.q('.week-strip')));
     assert.ok(page.daily().querySelector('.day-panel'));
     // Wednesday has no worklogs, so no tabs; Monday has them, in Daily.
     assert.equal(page.daily().querySelector('#dayTab-worklogs'), null);
     page.q('.day-card[data-date-key="2026-10-26"]').click();
     assert.ok(page.daily().querySelector('#dayTab-worklogs') && page.daily().querySelector('#dayTab-summary'), 'Worklogs and Summary stay in Daily');
     assert.equal(page.weekly().querySelector('.day-card'), null, 'no weekday cards in the Weekly Summary');
+    page.viewTab('weekly').click();
+    assert.ok(!shown(page.q('.week-strip')), 'nor above it');
+    page.viewTab('daily').click();
+    assert.ok(shown(page.q('.week-strip')));
   });
 
   it('switches views in place and remembers the choice', () => {
@@ -175,7 +181,7 @@ describe('Week views - Daily and Weekly Summary', () => {
     assert.deepEqual(page.stats(), [['Total logged', '5h 00m'], ['worklog', '1'], ['Jira issue', '1']]);
     assert.deepEqual(page.rows(), [['EKB-1', '5h 00m', '100%']]);
     // Daily shows the same week.
-    assert.equal(page.daily().querySelector('.day-card').getAttribute('data-date-key'), '2026-11-02');
+    assert.equal(page.q('.day-card').getAttribute('data-date-key'), '2026-11-02');
   });
 
   it('returns to the same day and tab in Daily', () => {

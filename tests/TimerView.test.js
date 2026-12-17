@@ -285,7 +285,7 @@ describe('Timer - Active timer', () => {
     const { container, activeTimer } = renderPage(RUNNING_KAN_12);
     const daily = container.querySelector('#dailyView');
     assert.equal(activeTimer.parentNode, daily);
-    assert.deepEqual(classesOf(daily), ['week-strip', 'week-progress', 'active-timer', 'day-panel']);
+    assert.deepEqual(classesOf(daily), ['week-progress', 'active-timer', 'day-panel']);
     assert.equal(container.querySelectorAll('.active-timer').length, 1, 'one Active timer');
     const section = container.querySelector('#workingIssues');
     assert.equal(section.querySelector('.active-timer'), null);
@@ -328,7 +328,7 @@ describe('Timer - Active timer', () => {
     container.querySelector('#viewTab-history').click();
     assert.equal(container.querySelector('#worklogHistoryView').children[0], activeTimer);
     container.querySelector('#viewTab-daily').click();
-    assert.deepEqual(classesOf(container.querySelector('#dailyView')), ['week-strip', 'week-progress', 'active-timer', 'day-panel']);
+    assert.deepEqual(classesOf(container.querySelector('#dailyView')), ['week-progress', 'active-timer', 'day-panel']);
     assert.deepEqual(selected, ['weekly', 'history', 'daily'], 'the page still hears of each view chosen');
     assert.equal(container.querySelectorAll('.active-timer').length, 1, 'still one Active timer');
   });

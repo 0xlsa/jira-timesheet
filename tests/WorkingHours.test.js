@@ -460,7 +460,7 @@ describe('Working Hours & Targets - weekly progress', () => {
     const container = render(week, evaluate(week, FOUR_DAY_FIVE, { todayKey: TUESDAY }));
     const daily = [...container.querySelector('#dailyView').children].map((el) => el.className.split(' ')[0]);
     // The Active timer (hidden without a timer) between the progress and the selected day.
-    assert.deepEqual(daily, ['week-strip', 'week-progress', 'active-timer', 'day-panel']);
+    assert.deepEqual(daily, ['week-progress', 'active-timer', 'day-panel']);
     const shown = progressOf(container);
     assert.equal(shown.hidden, false);
     assert.equal(shown.progress.querySelector('.week-progress-title').textContent, 'Weekly progress');

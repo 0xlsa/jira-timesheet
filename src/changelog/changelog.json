@@ -19,6 +19,10 @@
           {
             "text": "A worklog changed after it was created, in Jira or here, by you or anyone else, shows a small gray Edited badge just left of its duration. Jira's own timestamps decide, so nothing more is asked of Jira.",
             "highlight": false
+          },
+          {
+            "text": "The weekday cards can be collapsed with the chevron right of the Daily, Weekly Summary, and Worklog History tabs, for more room below; the tabs and the cards now share one box. Collapsed, only the tabs show, and the chevron brings the cards back. Week navigation, the weekly progress, the Active timer, and the selected day work as before, and your choice stays as you switch views, days, or weeks while the page is open.",
+            "highlight": false
           }
         ]
       },

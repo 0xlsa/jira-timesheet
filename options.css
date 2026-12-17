@@ -1713,6 +1713,86 @@ body {
   outline-offset: 1px;
 }
 
+/* The view tabs and, below them in Daily, the weekday cards, in one box: the weekly progress's and
+   the Active timer's border, radius, and padding, with no background. */
+.week-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+/* The view tabs, across the width, then the weekday cards' chevron, centered on them. */
+.view-tabs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.view-tabs-row .view-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Just the chevron, as My Work's and the selected day's: no background, border, or padding; down
+   while the cards show and right while they're collapsed, darker on hover. Kept in place but out of
+   sight and reach outside Daily, so the tabs never move. */
+.week-strip-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  padding: 0;
+  color: var(--text-subtle);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color var(--transition);
+}
+
+.week-strip-toggle:hover {
+  color: var(--text-main);
+}
+
+.week-strip-toggle:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.week-strip-toggle.is-idle {
+  visibility: hidden;
+}
+
+.week-strip-chevron {
+  width: 16px;
+  height: 16px;
+  transition: transform var(--transition);
+}
+
+.week-strip-toggle.is-collapsed .week-strip-chevron {
+  transform: rotate(-90deg);
+}
+
+/* On a narrow window, the box and the tabs' sides give back the room the chevron and the box take,
+   so the tabs' names still fit whole. */
+@media (max-width: 640px) {
+  .week-calendar {
+    padding: 8px;
+  }
+
+  .view-tabs-row {
+    gap: 6px;
+  }
+
+  .view-tab {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+}
+
 /* One card for the week's views: the Daily / Weekly Summary control on top, then Daily's weekday
    cards and selected day, or the Weekly Summary. The day panel's card, now around all of them. */
 .week-views {

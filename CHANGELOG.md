@@ -28,6 +28,7 @@ How to maintain this file (see "Changelog" under "Development and tests" in READ
   - Switching shows the other connection's week, issues, and Worklog Queue at once, in every open tab. There's one timer for all of them: it stays with the connection it was started on, and the Active timer names that site. A worklog is only ever submitted to the Jira site it was tracked on.
   - After an update from 1.2.3, your connections, timer, Worklog Queue, and settings carry over, and every connection starts with the Public Holidays and Working Hours & Targets you had.
 - A worklog changed after it was created, in Jira or here, by you or anyone else, shows a small gray Edited badge just left of its duration. Jira's own timestamps decide, so nothing more is asked of Jira.
+- The weekday cards can be collapsed with the chevron right of the Daily, Weekly Summary, and Worklog History tabs, for more room below; the tabs and the cards now share one box. Collapsed, only the tabs show, and the chevron brings the cards back. Week navigation, the weekly progress, the Active timer, and the selected day work as before, and your choice stays as you switch views, days, or weeks while the page is open.
 
 ### Changed
 

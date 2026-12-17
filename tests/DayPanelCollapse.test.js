@@ -216,7 +216,7 @@ describe('Day panel - collapsing the selected day', () => {
     };
     // My Work is below both views, outside their card: the same whichever is shown. The weekly
     // progress and the Active timer are there, hidden, without targets or a timer.
-    const expected = [['week-views', 'working-issues'], ['week-strip', 'week-progress', 'active-timer', 'day-panel']];
+    const expected = [['week-views', 'working-issues'], ['week-progress', 'active-timer', 'day-panel']];
     assert.deepEqual(order(true), expected);
     assert.deepEqual(order(false), expected);
   });

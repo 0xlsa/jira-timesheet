@@ -2104,6 +2104,10 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  *   collapsed otherwise. One state for every day.
  * @param {(expanded: boolean) => void} [options.onToggleDay] - Called after the selected day's
  *   panel header expands or collapses it
+ * @param {boolean} [options.weekExpanded=true] - Whether the Daily view shows the weekday cards
+ *   under the tabs; collapsed, only the tabs (and everything below stays as it is)
+ * @param {(expanded: boolean) => void} [options.onToggleWeek] - Called after the chevron right of the
+ *   view tabs expands or collapses the weekday cards
  * @param {'worklogs' | 'summary'} [options.dayTab] - The selected day's tab: its worklogs one by
  *   one (the default), or its time by issue. One tab for every day.
  * @param {(tab: 'worklogs' | 'summary') => void} [options.onSelectDayTab] - Called after another
@@ -2128,7 +2132,7 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  *   updateTargets() updates them in place.
  * @param {'24h' | '12h'} [options.timeFormat='24h'] - How the worklogs' start times are shown
  */
-export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, dayExpanded = false, onToggleDay, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat, history }) {
+export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, dayExpanded = false, onToggleDay, weekExpanded = true, onToggleWeek, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat, history }) {
   const shownProgress = container.querySelector('.week-progress');
   const previousProgress = shownProgress && !shownProgress.classList.contains('hidden')
     ? shownProgress.querySelector('.week-progress-fill')?.getAttribute('style') ?? null
@@ -2141,6 +2145,7 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
 
   // 1. Weekday cards strip
   const strip = document.createElement('div');
+  strip.id = 'weekStrip';
   strip.className = 'week-strip';
   strip.setAttribute('role', 'tablist');
   strip.setAttribute('aria-label', 'Days of the week');
@@ -2180,13 +2185,33 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
     strip.appendChild(dayCard);
   });
 
-  // The Daily view: the weekday cards, the week's progress (hidden without targets), the Active
-  // timer (hidden while no timer is active), then the selected day's panel.
+  // The chevron right of the view tabs shows or hides the weekday cards (only in Daily, the one view
+  // with them); collapsed, nothing takes their place.
+  const weekToggle = h('button', { type: 'button', class: 'week-strip-toggle', 'aria-controls': 'weekStrip', 'aria-label': 'Days of the week' },
+    svg('svg', { class: 'week-strip-chevron', ...ICON_STROKE, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svg('polyline', { points: '6 9 12 15 18 9' })));
+  let isDailyShown = true;
+  const showStrip = () => strip.classList.toggle('hidden', !isDailyShown || weekToggle.getAttribute('aria-expanded') !== 'true');
+  const setWeekExpanded = (expanded) => {
+    weekToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    weekToggle.title = expanded ? 'Collapse the days of the week' : 'Expand the days of the week';
+    weekToggle.classList.toggle('is-collapsed', !expanded);
+    showStrip();
+  };
+  weekToggle.addEventListener('click', () => {
+    const expanded = weekToggle.getAttribute('aria-expanded') !== 'true';
+    setWeekExpanded(expanded);
+    onToggleWeek?.(expanded);
+  });
+  setWeekExpanded(weekExpanded);
+
+  // The Daily view: the week's progress (hidden without targets), the Active timer (hidden while no
+  // timer is active), then the selected day's panel. Its weekday cards are above, with the tabs.
   const progress = renderWeekProgress(targets);
   const activeTimer = h('div', { id: 'activeTimer', class: 'active-timer hidden', role: 'group', 'aria-label': 'Active timer' });
   renderActiveTimer(activeTimer, timer, baseUrl);
   const dailyView = h('div', { id: 'dailyView', class: 'week-view-panel', role: 'tabpanel', 'aria-labelledby': 'viewTab-daily' },
-    strip, progress, activeTimer);
+    progress, activeTimer);
 
   // 2. Selected-day worklogs panel
   const panel = document.createElement('section');
@@ -2297,18 +2322,28 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
   // The one Active timer follows the selected view: below the weekly progress in Daily, at the top
   // of the Weekly Summary and of Worklog History (which have no weekly progress).
   const viewPanels = { daily: dailyView, weekly: weeklyView, history: historyView };
+  // The weekday cards' chevron, right of the tabs, only matters in Daily: elsewhere it keeps its place
+  // (the tabs don't move) but is out of sight and reach.
   const placeActiveTimer = (id) => {
     if (id === 'daily') progress.after(activeTimer);
     else viewPanels[id]?.prepend(activeTimer);
+    weekToggle.classList.toggle('is-idle', id !== 'daily');
+    isDailyShown = id === 'daily';
+    showStrip();
   };
   placeActiveTimer(viewPanels[view] ? view : VIEWS[0].id);
   // All of them in one card (options.css).
   container.appendChild(h('div', { class: 'week-views' },
-    renderTabs(VIEWS.filter(({ id }) => id !== 'history' || historyView), viewPanels, view, (id) => {
-      placeActiveTimer(id);
-      onSelectView?.(id);
-    },
-      { className: 'view-tabs', idPrefix: 'viewTab', label: 'Week views' }),
+    // The tabs and, below them in Daily, the weekday cards, in one box.
+    h('div', { class: 'week-calendar' },
+      h('div', { class: 'view-tabs-row' },
+        renderTabs(VIEWS.filter(({ id }) => id !== 'history' || historyView), viewPanels, view, (id) => {
+          placeActiveTimer(id);
+          onSelectView?.(id);
+        },
+          { className: 'view-tabs', idPrefix: 'viewTab', label: 'Week views' }),
+        weekToggle),
+      strip),
     dailyView,
     weeklyView,
     historyView));
