@@ -75,13 +75,14 @@ CONFIGURED = {
     }
 }
 
-# The selected day's worklogs are shown (the day panel is collapsed by default).
-LIGHT = {'jts-theme': 'light', 'jts-day-panel-expanded': 'true'}
-DARK = {'jts-day-panel-expanded': 'true'}
+# The selected day's panel starts expanded on every load (not stored), so its worklogs show. Dark is
+# the theme when none is stored.
+LIGHT = {'jts-theme': 'light'}
+DARK = {}
 EXPANDED = {'jts-working-issues-expanded': 'true'}
 # My Work, below the selected day's worklogs, stays collapsed (its default) in the overviews; the
 # Active timer, below the weekly progress, shows the running timer. timer-and-pending-worklogs shows
-# My Work expanded, with its Issues and Pending Worklogs groups, and the day panel collapsed (its default).
+# My Work expanded, with its Issues and Worklog Queue groups, and the day panel collapsed.
 TUESDAY = [
     {'do': 'wait', 'selector': '.worklog-duration-badge'},
     {'do': 'wait', 'selector': '.active-timer-controls:not(.hidden)'},
@@ -115,13 +116,16 @@ SCENARIOS = [
         {'do': 'click', 'selector': '.day-add-btn'},
         {'do': 'type', 'selector': '#worklogIssueSearch', 'text': 'KAN-1'},
         {'do': 'wait', 'selector': '.issue-picker-option-key'}]),
-    # A taller window, cropped to 1280x800 from just above the weekday cards: My Work is below the
-    # day panel, and headless Chrome's --screenshot doesn't capture a scrolled page.
-    screenshot('timer-and-pending-worklogs', storage=CONFIGURED, size=(1280, 1250), crop=(0, 309, 1280, 800),
+    # A taller window, cropped to 1280x800 from just above the Active timer: My Work, with its Worklog
+    # Queue, is below the day panel, and headless Chrome's --screenshot doesn't capture a scrolled page.
+    screenshot('timer-and-pending-worklogs', storage=CONFIGURED, size=(1280, 1500), crop=(0, 655, 1280, 800),
                localStorage={'jts-theme': 'light', **EXPANDED}, steps=[
         {'do': 'wait', 'selector': '.worklog-duration-badge'},
         {'do': 'wait', 'selector': '.active-timer-controls:not(.hidden)'},
-        {'do': 'wait', 'selector': '.pending-worklog'}]),
+        {'do': 'wait', 'selector': '.pending-worklog'},
+        # The day panel starts expanded on every load: collapsed, so My Work moves up into view.
+        {'do': 'click', 'selector': '.day-panel-toggle'},
+        {'do': 'blur'}]),
     screenshot('public-holidays-settings', storage=CONFIGURED, localStorage=LIGHT, steps=[
         {'do': 'wait', 'selector': '.worklog-duration-badge'},
         {'do': 'wait', 'selector': '#upcomingHolidaysBanner:not(.hidden)'},
