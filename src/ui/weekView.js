@@ -1523,7 +1523,8 @@ export function setTargetStatusClass(element, status) {
 
 /**
  * Shows a day's standing against its target on its card: the duration's and progress bar's color
- * (a class, `target-<status>`), the bar filled at the target, and the tooltip and spoken status.
+ * (a class, `target-<status>`), the bar filled at the target, and the tooltip and spoken status. A
+ * working day a counted public holiday takes off is greyed out, as a weekend is (`is-holiday-off`).
  * Without a target (`target` undefined: the week isn't loaded, or there are no targets), the card
  * is as it's always been, its bar full at 8 hours.
  *
@@ -1533,6 +1534,8 @@ export function setTargetStatusClass(element, status) {
  */
 function showDayTarget(dayCard, day, target) {
   setTargetStatusClass(dayCard, target?.status);
+  // A working day a public holiday of the primary holiday country takes off: greyed out like a weekend.
+  dayCard.classList.toggle('is-holiday-off', Boolean(target?.holidayOff));
   const full = target?.targetSeconds > 0 ? target.targetSeconds : DAY_INDICATOR_FULL_SECONDS;
   const fillPercent = Math.min(100, (day.totalDurationSeconds / full) * 100);
   dayCard.querySelector('.day-indicator-fill')?.setAttribute('style', `width: ${fillPercent.toFixed(1)}%`);

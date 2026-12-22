@@ -1229,20 +1229,23 @@ body {
   transition: border-color var(--transition), box-shadow var(--transition), background-color var(--transition);
 }
 
-/* Weekend (Sat/Sun): a subtly different surface. Declared before the hover, today
-   and selected rules so those states still take precedence. */
-.day-card.is-weekend {
+/* Weekend (Sat/Sun), and a working day a public holiday of the primary holiday country takes off
+  (its target, src/worklog/workingHours.js): a subtly different surface. Declared before the
+   hover, today and selected rules so those states still take precedence. */
+.day-card.is-weekend,
+.day-card.is-holiday-off {
   background-color: var(--bg-card-highlight);
 }
 
-.day-card.is-weekend .day-indicator {
+.day-card.is-weekend .day-indicator,
+.day-card.is-holiday-off .day-indicator {
   background-color: var(--bg-hover);
 }
 
 /* Time off (src/worklog/timeOff.js): a light grey tint and diagonal stripes, and a small
-   calendar-with-a-cross icon on the right of the weekday name's line. Declared before the today
-   and selected rules, so a selected day off keeps the selected background (the stripes stay over
-   it). The reason is in the card's tooltip and the day's panel. */
+  calendar-with-a-cross icon on the right of the weekday name's line. Declared before the today
+  and selected rules, so a selected day off keeps the selected background (the stripes stay over
+  it). The reason is in the card's tooltip and the day's panel. */
 .day-card.is-time-off {
   background-color: var(--time-off-tint);
   background-image: repeating-linear-gradient(135deg, transparent 0 7px, var(--time-off-stripe) 7px 8px);

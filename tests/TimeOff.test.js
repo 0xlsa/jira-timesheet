@@ -18,7 +18,7 @@ import { createTimeTrackingStore, siteId } from '../src/timer/timeTrackingStore.
 import { createMutex, createTestArea } from './support/testStorage.js';
 import { installFakeDocument } from './support/fakeDom.js';
 import { h } from '../src/ui/dom.js';
-import { renderWeek } from '../src/ui/weekView.js';
+import { renderWeek, updateTargets } from '../src/ui/weekView.js';
 import { createTimeOffSettings, formatPeriodDates, SAVE_FAILED_MESSAGE } from '../src/ui/timeOffSettings.js';
 
 // Monday Dec 21, 2026 to Sunday Dec 27, and the week after.
@@ -331,6 +331,34 @@ describe('Time Off - calendar', () => {
     assert.ok(card(container, '2026-12-21').classList.contains('has-time'), 'its logged time shows');
     assert.ok(card(container, '2026-12-21').classList.contains('target-off'), 'neutral, never overtime');
     assert.match(card(container, '2026-12-21').title, /Time off · No target/);
+  });
+
+  it('greys out a working day the primary holiday country\'s public holiday takes off, like a weekend, never for another country\'s', () => {
+    const holidays = buildHolidayIndicators([
+      { date: '2026-12-25', name: 'Christmas Day', countryCode: 'GB' },
+      { date: '2026-12-24', name: 'Christmas Eve', countryCode: 'DE' },
+      { date: '2026-12-26', name: 'Boxing Day', countryCode: 'GB' }
+    ]);
+    const today = new Date(2026, 11, 22);
+    const container = h('div');
+    const week = weekWith(MONDAY, {}, today);
+    const targets = evaluateWeek(week.weekDays, thirtyHours(), { todayKey: '2026-12-22', holidays, holidayDaysOff: 'GB' });
+    renderWeek(container, week, { selectedDateKey: '2026-12-22', onSelectDay: () => {}, holidays, targets });
+    const greyed = (key) => card(container, key).classList.contains('is-holiday-off');
+    assert.equal(greyed('2026-12-25'), true, 'the primary country\'s, on a working day');
+    assert.equal(greyed('2026-12-24'), false, 'another country\'s');
+    assert.equal(greyed('2026-12-26'), false, 'on a weekend');
+    assert.equal(card(container, '2026-12-25').querySelector('.day-time-off'), null, 'no time off icon');
+    assert.equal(card(container, '2026-12-25').classList.contains('is-time-off'), false, 'no stripes');
+    const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+    assert.match(css, /\.day-card\.is-weekend,\n\.day-card\.is-holiday-off \{\s*background-color: var\(--bg-card-highlight\);\s*\}/);
+    assert.match(css, /\.day-card\.is-weekend \.day-indicator,\n\.day-card\.is-holiday-off \.day-indicator \{\s*background-color: var\(--bg-hover\);\s*\}/);
+    // Another primary country: the stripes follow, in place.
+    updateTargets(container, week, evaluateWeek(week.weekDays, thirtyHours(), { todayKey: '2026-12-22', holidays, holidayDaysOff: 'DE' }));
+    assert.equal(greyed('2026-12-25'), false);
+    assert.equal(greyed('2026-12-24'), true);
+    updateTargets(container, week, null);
+    assert.equal(greyed('2026-12-24'), false, 'none without targets');
   });
 
   it('tints a day off and stripes it, before the selected card\'s background, which still wins', () => {
