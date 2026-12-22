@@ -60,7 +60,11 @@ function toSourceWorklog(worklog, entry, author) {
     timeSpentSeconds: Number(worklog.timeSpentSeconds) || 0,
     timeSpent: worklog.timeSpent ?? '',
     comment: worklog.comment,
-    author: worklog.author ?? author
+    author: worklog.author ?? author,
+    // A worklog already in Jira may have been edited there since.
+    created: worklog.created,
+    updated: worklog.updated,
+    updateAuthor: worklog.updateAuthor
   };
 }
 

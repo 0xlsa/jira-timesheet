@@ -12,7 +12,10 @@
  *   hours), else 0. A public holiday on a working day takes the day off: its target becomes 0. One
  *   on a non-working day changes nothing. Which countries' holidays count is a setting
  *   (`holidayDaysOff`): every selected country's, one of them, or none.
- * - A day with no target (non-working, or a holiday) is neutral, whatever is logged on it.
+ * - Time off (src/worklog/timeOff.js) on a working day takes it off too, the same way. A day that's
+ *   already off (a non-working day, or a public holiday that counts) stays as it is: its target is
+ *   never taken off twice, and `holidayOff` wins.
+ * - A day with no target (non-working, a holiday, or time off) is neutral, whatever is logged on it.
  * - Over target by strictly more than the overtime threshold: overtime (green by default). Exactly
  *   at the threshold, or anywhere from the target up to it: target reached (blue by default). The threshold is a
  *   percentage of each day's own target (30% by default), to two decimals; Settings also shows it
@@ -352,8 +355,10 @@ export function isHolidayOff(indicator, holidayDaysOff) {
  * @param {Map<string, object>} [options.holidays] - Public holiday indicators by date key (only
  *   while the feature is on)
  * @param {string} [options.holidayDaysOff] - From effectiveHolidayDaysOff()
+ * @param {Map<string, unknown>} [options.timeOff] - The connection's days off, by date key
+ *   (timeOffByDate() in src/worklog/timeOff.js)
  * @returns {{
- *   days: Map<string, { status: string, loggedSeconds: number, targetSeconds: number, scheduledSeconds: number, holidayOff: boolean, timing: string }>,
+ *   days: Map<string, { status: string, loggedSeconds: number, targetSeconds: number, scheduledSeconds: number, holidayOff: boolean, timeOff: boolean, timing: string }>,
  *   overtimePercent: number,
  *   loggedSeconds: number,
  *   expectedSeconds: number,
@@ -366,7 +371,7 @@ export function isHolidayOff(indicator, holidayDaysOff) {
  *   logged (the whole week once it's over); null for a week still to come, or without expected
  *   hours.
  */
-export function evaluateWeek(weekDays, hours, { todayKey, holidays = new Map(), holidayDaysOff = HOLIDAYS_ALL }) {
+export function evaluateWeek(weekDays, hours, { todayKey, holidays = new Map(), holidayDaysOff = HOLIDAYS_ALL, timeOff = new Map() }) {
   const days = new Map();
   let loggedSeconds = 0;
   let expectedSeconds = 0;
@@ -375,7 +380,8 @@ export function evaluateWeek(weekDays, hours, { todayKey, holidays = new Map(), 
     const scheduled = hours.days[weekdayIndex(day.date)];
     const scheduledSeconds = isWorkingDay(scheduled) ? scheduled.minutes * 60 : 0;
     const holidayOff = scheduledSeconds > 0 && isHolidayOff(holidays.get(day.dateKey), holidayDaysOff);
-    const targetSeconds = holidayOff ? 0 : scheduledSeconds;
+    const dayTimeOff = scheduledSeconds > 0 && !holidayOff && timeOff.has(day.dateKey);
+    const targetSeconds = holidayOff || dayTimeOff ? 0 : scheduledSeconds;
     const logged = Math.max(0, Number(day.totalDurationSeconds) || 0);
     const timing = day.dateKey < todayKey ? 'past' : day.dateKey === todayKey ? 'today' : 'future';
     days.set(day.dateKey, {
@@ -386,6 +392,7 @@ export function evaluateWeek(weekDays, hours, { todayKey, holidays = new Map(), 
       targetSeconds,
       scheduledSeconds,
       holidayOff,
+      timeOff: dayTimeOff,
       timing
     });
     loggedSeconds += logged;

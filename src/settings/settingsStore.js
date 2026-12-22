@@ -13,6 +13,22 @@
  * - cloudBaseUrl, serverBaseUrl, cloudToken, serverToken: per-edition values kept
  *   by the settings form, so switching edition never overwrites the other one
  * - lastTestResult: last successful connection test
+ * Settings of one Jira connection are kept per Jira site (`${deploymentType}|${baseUrl}`, siteId() in
+ * src/timer/timeTrackingStore.js; each connection has its own site, src/settings/connections.js),
+ * in the `…BySite` maps: Additional Assignment Fields, Public Holidays, Working Hours & Targets, and
+ * My Work's views and groups. Only Calendar Preferences, Time Off (whose periods each say which
+ * connection they're for), and how the page was left (the banner expanded, Show Recently Logged
+ * Issues), are for every connection. load() reads the settings of the
+ * connection in use (jiraBaseUrl and deploymentType).
+ *
+ * - publicHolidaysBySite: Public Holidays per Jira site: { [site]: { publicHolidaysEnabled,
+ *   publicHolidaysCountries, publicHolidaysCountry, publicHolidaysShowNext, primaryCountryIndicator } },
+ *   each key as below. A key a site's entry doesn't have (none, for a connection Public Holidays was
+ *   never changed for) reads from the keys below, which are the settings saved before connections
+ *   had their own (1.2.3), or before any connection was saved; they're written only until one is.
+ * - workingHoursBySite: Working Hours & Targets per Jira site: { [site]: workingHours }, as below. A
+ *   site without one reads `workingHours`, the schedule saved before connections had their own (or
+ *   before any connection was saved).
  * - publicHolidaysEnabled, publicHolidaysCountries: the Public Holidays switch, and the countries
  *   the user selected (ISO 3166-1 alpha-2 codes, in the order they were added; none by default).
  *   The countries are only ever what the user chose; they're kept when the feature is turned off.
@@ -60,8 +76,7 @@
  * - timeFormat: Calendar Preferences' Time format, '24h' or '12h', for every clock time the
  *   timesheet shows; only how they're shown (src/worklog/worklogUtils.js formatClockTime()). Saved
  *   on its own, by saveTimeFormat(). Missing (saved before it existed) or anything else: 24-hour.
- * - workingHours: Working Hours & Targets (src/worklog/workingHours.js), one schedule for every
- *   Jira site, like Public Holidays: the user's working week doesn't depend on the site.
+ * - workingHours: Working Hours & Targets (src/worklog/workingHours.js):
  *   { enabled, days: [{ enabled, minutes }] (seven, Monday first), overtimePercent (to two decimals;
  *   Settings also shows it as a time, derived from it, never stored), holidayDaysOff,
  *   colors: { below, met, overtime } }, `enabled` being the Enable Working Hours & Targets switch,
@@ -69,6 +84,10 @@
  *   or unknown one reads as its default: amber, blue, green).
  *   Saved on its own, by saveWorkingHours(). Missing (saved before it existed): on, Monday to
  *   Friday, 8 hours a day, overtime past 30%; `enabled` missing reads as on.
+ * - timeOff: Time Off, every connection's periods in one list (src/worklog/timeOff.js):
+ *   [{ id, startDate, endDate, reason, description, scope }], `scope` being 'all' (every
+ *   connection) or one connection's site. Each period is saved or removed on its own, by
+ *   saveTimeOffPeriod() and removeTimeOffPeriod(), so the others are kept as stored. Missing: none.
  */
 
 import { normalizeCountryCode } from '../holidays/nagerDateClient.js';
@@ -81,7 +100,9 @@ import {
   normalizeWorklogGroupsBySite, normalizeSiteGroups, normalizeGroup, WORKLOG_GROUPS_VERSION, MAX_WORKLOG_GROUPS
 } from '../worklog/worklogGroups.js';
 import { normalizeWorkingHours } from '../worklog/workingHours.js';
+import { normalizeTimeOff, withPeriod } from '../worklog/timeOff.js';
 import { normalizeFirstDayOfWeek, normalizeTimeFormat } from '../worklog/worklogUtils.js';
+import { siteId } from '../timer/timeTrackingStore.js';
 
 const STORAGE_KEYS = [
   'jiraBaseUrl',
@@ -107,8 +128,17 @@ const STORAGE_KEYS = [
   'firstDayOfWeek',
   'timeFormat',
   'primaryCountryIndicator',
-  'workingHours'
+  'workingHours',
+  'publicHolidaysBySite',
+  'workingHoursBySite',
+  'timeOff'
 ];
+const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/** A site's entry in a `…BySite` map, or null. */
+function siteEntry(map, site) {
+  return site && isPlainObject(map) && isPlainObject(map[site]) ? map[site] : null;
+}
 
 // My Work's groups, in their default order: Issues ('active'), Pending Worklogs, then Worklog History.
 // An order saved before Worklog History existed has it last.
@@ -146,6 +176,9 @@ function normalizeWorkingIssuesGroupOrderBySite(raw) {
  * `token`, which belong to the saved deployment type.
  *
  * @param {object} [raw]
+ * @param {object} [options]
+ * @param {string} [options.site] - Another connection's site, for its own Public Holidays and Working
+ *   Hours & Targets; the connection in use's by default
  * @returns {{
  *   jiraBaseUrl: string,
  *   deploymentType: 'cloud' | 'server',
@@ -165,12 +198,18 @@ function normalizeWorkingIssuesGroupOrderBySite(raw) {
  *   firstDayOfWeek: 'monday' | 'sunday',
  *   timeFormat: '24h' | '12h',
  *   primaryCountryIndicator: 'check' | 'circle' | 'star',
- *   workingHours: ReturnType<typeof normalizeWorkingHours>
+ *   workingHours: ReturnType<typeof normalizeWorkingHours>,
+ *   timeOff: ReturnType<typeof normalizeTimeOff>
  * }}
  */
-export function normalizeSettings(raw = {}) {
+export function normalizeSettings(raw = {}, { site: forSite } = {}) {
   const deploymentType = raw.deploymentType === 'server' ? 'server' : 'cloud';
   const activeBaseUrl = raw.jiraBaseUrl || '';
+  // The connection in use's own Public Holidays and Working Hours & Targets (or another
+  // connection's, when asked for), key by key over the ones saved for every connection before.
+  const site = forSite ?? (activeBaseUrl ? siteId(deploymentType, activeBaseUrl) : null);
+  const holidays = { ...raw, ...siteEntry(raw.publicHolidaysBySite, site) };
+  const workingHours = siteEntry(raw.workingHoursBySite, site) ?? raw.workingHours;
   const activeToken = raw.token || '';
   const forEdition = (cloudValue, serverValue, activeValue) => ({
     cloud: cloudValue ?? (deploymentType === 'cloud' ? activeValue : ''),
@@ -185,7 +224,7 @@ export function normalizeSettings(raw = {}) {
     baseUrlsByType: forEdition(raw.cloudBaseUrl, raw.serverBaseUrl, activeBaseUrl),
     tokensByType: forEdition(raw.cloudToken, raw.serverToken, activeToken),
     lastTestResult: raw.lastTestResult || null,
-    publicHolidays: normalizePublicHolidays(raw),
+    publicHolidays: normalizePublicHolidays(holidays),
     upcomingHolidaysExpanded: raw.upcomingHolidaysExpanded === true,
     showRecentlyLoggedIssues: raw.showRecentlyLoggedIssues === true,
     assignmentFieldsBySite: normalizeAssignmentFieldsBySite(raw.assignmentFieldsBySite),
@@ -195,8 +234,9 @@ export function normalizeSettings(raw = {}) {
     worklogGroupsBySite: normalizeWorklogGroupsBySite(raw.worklogGroupsBySite),
     firstDayOfWeek: normalizeFirstDayOfWeek(raw.firstDayOfWeek),
     timeFormat: normalizeTimeFormat(raw.timeFormat),
-    primaryCountryIndicator: normalizePrimaryCountryIndicator(raw.primaryCountryIndicator),
-    workingHours: normalizeWorkingHours(raw.workingHours)
+    primaryCountryIndicator: normalizePrimaryCountryIndicator(holidays.primaryCountryIndicator),
+    workingHours: normalizeWorkingHours(workingHours),
+    timeOff: normalizeTimeOff(raw.timeOff)
   };
 }
 
@@ -304,9 +344,30 @@ export function isConfigured(settings) {
  * @param {{ get: Function, set: Function, remove: Function }} storageArea
  */
 export function createSettingsStore(storageArea) {
+  /**
+   * Writes Public Holidays keys: into a site's entry (other sites' kept), or, without a site (no
+   * connection saved yet), as the settings for every connection.
+   */
+  async function setPublicHolidays(site, items) {
+    if (!site) return storageArea.set(items);
+    const { publicHolidaysBySite } = await storageArea.get(['publicHolidaysBySite']);
+    const bySite = isPlainObject(publicHolidaysBySite) ? { ...publicHolidaysBySite } : {};
+    bySite[site] = { ...siteEntry(bySite, site), ...items };
+    return storageArea.set({ publicHolidaysBySite: bySite });
+  }
+
   return {
     async load() {
       return normalizeSettings(await storageArea.get(STORAGE_KEYS));
+    },
+
+    /**
+     * The settings as load() reads them, with another connection's Public Holidays and Working
+     * Hours & Targets in place of the connection in use's (for its Time Off's working days).
+     * @param {string} site
+     */
+    async loadForSite(site) {
+      return normalizeSettings(await storageArea.get(STORAGE_KEYS), { site });
     },
 
     /**
@@ -350,11 +411,13 @@ export function createSettingsStore(storageArea) {
     },
 
     /**
-     * Saves the Public Holidays settings on their own, as they change; the other settings are kept.
+     * Saves the Public Holidays settings on their own, as they change, for a Jira connection's site;
+     * the other settings, and other sites', are kept.
      * @param {{ enabled: boolean, countryCodes: string[], showNext: boolean }} publicHolidays
+     * @param {string | null} [site] - The connection's site; none before a connection is saved
      */
-    async savePublicHolidays({ enabled, countryCodes, showNext }) {
-      await storageArea.set({
+    async savePublicHolidays({ enabled, countryCodes, showNext }, site) {
+      await setPublicHolidays(site, {
         publicHolidaysEnabled: Boolean(enabled),
         ...storedCountries(countryCodes),
         publicHolidaysShowNext: Boolean(showNext)
@@ -383,20 +446,49 @@ export function createSettingsStore(storageArea) {
      * Saves Public Holidays' Primary country indicator, on its own, as it changes; the other
      * settings are kept.
      * @param {'check' | 'circle' | 'star'} indicator - Anything else is saved as the green circle
+     * @param {string | null} [site] - The connection's site; none before a connection is saved
      */
-    async savePrimaryCountryIndicator(indicator) {
-      await storageArea.set({ primaryCountryIndicator: normalizePrimaryCountryIndicator(indicator) });
+    async savePrimaryCountryIndicator(indicator, site) {
+      await setPublicHolidays(site, { primaryCountryIndicator: normalizePrimaryCountryIndicator(indicator) });
     },
 
     /**
-     * Saves Working Hours & Targets on their own, as they change; the other settings are kept.
+     * Saves Working Hours & Targets on their own, as they change, for a Jira connection's site; the
+     * other settings, and other sites' schedules, are kept.
      * @param {{ enabled: boolean, days: Array<{ enabled: boolean, minutes: number }>, overtimePercent: number, holidayDaysOff: string, colors: object }} workingHours
+     * @param {string | null} [site] - The connection's site; none before a connection is saved
      */
-    async saveWorkingHours(workingHours) {
+    async saveWorkingHours(workingHours, site) {
       const valid = normalizeWorkingHours(workingHours);
-      await storageArea.set({
-        workingHours: { enabled: valid.enabled, days: valid.days.map(({ enabled, minutes }) => ({ enabled, minutes })), overtimePercent: valid.overtimePercent, holidayDaysOff: valid.holidayDaysOff, colors: { ...valid.colors } }
-      });
+      const stored = { enabled: valid.enabled, days: valid.days.map(({ enabled, minutes }) => ({ enabled, minutes })), overtimePercent: valid.overtimePercent, holidayDaysOff: valid.holidayDaysOff, colors: { ...valid.colors } };
+      if (!site) {
+        await storageArea.set({ workingHours: stored });
+        return;
+      }
+      const { workingHoursBySite } = await storageArea.get(['workingHoursBySite']);
+      await storageArea.set({ workingHoursBySite: { ...(isPlainObject(workingHoursBySite) ? workingHoursBySite : {}), [site]: stored } });
+    },
+
+    /**
+     * Saves one Time Off period: added, or replacing the one with its ID. The other periods are
+     * kept as stored. Rejects a period whose dates aren't valid.
+     * @param {{ id: string, startDate: string, endDate: string, reason: string, description?: string, scope: string }} period
+     */
+    async saveTimeOffPeriod(period) {
+      const { timeOff } = await storageArea.get(['timeOff']);
+      const current = normalizeTimeOff(timeOff);
+      const next = withPeriod(current, period);
+      if (!next.some((item) => item.id === period?.id)) throw new Error('Invalid time off period');
+      await storageArea.set({ timeOff: next });
+    },
+
+    /**
+     * Removes one Time Off period; the others are kept as stored.
+     * @param {string} id
+     */
+    async removeTimeOffPeriod(id) {
+      const { timeOff } = await storageArea.get(['timeOff']);
+      await storageArea.set({ timeOff: normalizeTimeOff(timeOff).filter((period) => period.id !== id) });
     },
 
     /**
@@ -421,9 +513,10 @@ export function createSettingsStore(storageArea) {
      * Saves the Show Upcoming Public Holidays switch on its own, as it changes; the other settings
      * are kept.
      * @param {boolean} showNext
+     * @param {string | null} [site] - The connection's site; none before a connection is saved
      */
-    async saveShowNextHoliday(showNext) {
-      await storageArea.set({ publicHolidaysShowNext: Boolean(showNext) });
+    async saveShowNextHoliday(showNext, site) {
+      await setPublicHolidays(site, { publicHolidaysShowNext: Boolean(showNext) });
     },
 
     /**

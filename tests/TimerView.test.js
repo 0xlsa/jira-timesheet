@@ -2,7 +2,8 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { installFakeDocument, toHtml } from './support/fakeDom.js';
-import { renderWeek, renderWorkingIssues, updateWorkingIssuesTimer, formatElapsed } from '../src/ui/weekView.js';
+import { renderWeek, renderWorkingIssues, renderActiveTimer, updateWorkingIssuesTimer, formatElapsed } from '../src/ui/weekView.js';
+import { h } from '../src/ui/dom.js';
 import { siteId } from '../src/timer/timeTrackingStore.js';
 import { createMemoryStorageArea, createPlatform } from '../src/compat/browser-api.js';
 import { buildEmptyWeek } from '../src/worklog/worklogUtils.js';
@@ -37,7 +38,7 @@ function timerOptions(overrides = {}) {
   };
 }
 
-// The list, below the header (which has its own timer buttons while a timer runs).
+// The list, below the header.
 const bodyOf = (section) => section.querySelector('.working-issues-body');
 // The row's first timer button: Start, Pause, or Resume.
 const timerButton = (section, issueKey) =>
@@ -45,8 +46,8 @@ const timerButton = (section, issueKey) =>
 // The running issue's Stop button.
 const stopButton = (section, issueKey) =>
   bodyOf(section).querySelectorAll('.working-issue-timer-btn').find((btn) => btn.dataset.issueKey === issueKey && btn.dataset.timerAction === 'stop');
-// The header's timer controls, and their buttons.
-const headerTimerOf = (section) => section.querySelector('.working-issues-timer');
+// The Active timer's controls, and their buttons.
+const headerTimerOf = (container) => container.querySelector('.active-timer-controls');
 const headerButtons = (section) => headerTimerOf(section).querySelectorAll('.working-issue-timer-btn');
 
 describe('Timer - elapsed time format', () => {
@@ -188,7 +189,7 @@ describe('Timer - elapsed time updates', () => {
   before(() => { restoreDocument = installFakeDocument(); });
   after(() => restoreDocument());
 
-  it('updates the row and header times in place, from the stored start, without rebuilding the list', () => {
+  it('updates the row times in place, from the stored start, without rebuilding the list', () => {
     const section = document.createElement('section');
     renderWorkingIssues(section, { state: READY, expanded: true, ...timerOptions({ running: RUNNING_KAN_12 }) });
     const list = section.querySelector('.working-issues-list');
@@ -198,7 +199,6 @@ describe('Timer - elapsed time updates', () => {
     updateWorkingIssuesTimer(section, NOW + 57_000);
 
     assert.equal(bodyOf(section).querySelector('.working-issue-elapsed').textContent, '01:03:00');
-    assert.equal(headerTimerOf(section).querySelector('.working-issue-elapsed').textContent, '01:03:00');
     assert.equal(section.querySelector('.working-issues-list'), list);
     assert.deepEqual(section.querySelectorAll('.working-issue'), rows);
     assert.equal(timerButton(section, 'KAN-12'), stop);
@@ -212,237 +212,262 @@ describe('Timer - elapsed time updates', () => {
   });
 });
 
-describe('Timer - header controls', () => {
+describe('Timer - Active timer', () => {
   let restoreDocument;
   before(() => { restoreDocument = installFakeDocument(); });
   after(() => restoreDocument());
 
-  const summaryOf = (section) => section.querySelector('.working-issues-timer-summary');
+  const summaryOf = (container) => container.querySelector('.active-timer-summary');
   // The timed issue's line as [key, summary] (null for a summary it doesn't show).
-  const timedIssueOf = (section) => [
-    summaryOf(section).querySelector('.issue-key-badge')?.textContent ?? null,
-    summaryOf(section).querySelector('.working-issues-timer-summary-text')?.textContent ?? null
+  const timedIssueOf = (container) => [
+    summaryOf(container).querySelector('.issue-key-badge')?.textContent ?? null,
+    summaryOf(container).querySelector('.active-timer-summary-text')?.textContent ?? null
   ];
-  function render(running, { expanded = false, state = READY, baseUrl, ...extra } = {}) {
+  function render(running, { baseUrl, ...extra } = {}) {
     const calls = [];
-    const toggles = [];
-    const section = document.createElement('section');
-    const options = (r = running, more = {}) => ({
-      state, expanded, baseUrl, onToggle: (value) => toggles.push(value),
-      ...timerOptions({ running: r, onPause: () => calls.push('pause'), onResume: () => calls.push('resume'), onStop: () => calls.push('stop'), ...extra, ...more })
-    });
-    renderWorkingIssues(section, options());
-    return { section, calls, toggles, rerender: (r, more) => renderWorkingIssues(section, options(r, more)) };
+    const container = document.createElement('div');
+    const timer = (r = running, more = {}) =>
+      timerOptions({ running: r, onPause: () => calls.push('pause'), onResume: () => calls.push('resume'), onStop: () => calls.push('stop'), ...extra, ...more }).timer;
+    renderActiveTimer(container, timer(), baseUrl);
+    return { container, calls, rerender: (r, more) => renderActiveTimer(container, timer(r, more), baseUrl) };
   }
+  // The week as options.js renders it, with My Work (collapsed unless said otherwise) and the timer.
+  function renderPage(running, { view, expanded = false, workingIssues = true } = {}) {
+    const container = document.createElement('div');
+    const selected = [];
+    const { timer } = timerOptions({ running });
+    renderWeek(container, buildEmptyWeek(new Date(2026, 9, 26)), {
+      selectedDateKey: '2026-10-26', onSelectDay: () => {}, timer, view, onSelectView: (id) => selected.push(id),
+      history: { element: h('div', { class: 'worklog-history' }) },
+      workingIssues: workingIssues ? { state: READY, expanded, timer } : undefined
+    });
+    return { container, selected, activeTimer: container.querySelector('#activeTimer'), timer };
+  }
+  const classesOf = (element) => element.children.map((n) => n.className.split(' ')[0]);
 
-  it('shows the elapsed time, Pause, and Stop on their own line while running, collapsed', () => {
-    const { section } = render(RUNNING_KAN_12);
-    assert.ok(section.classList.contains('is-collapsed'));
-    const controls = headerTimerOf(section);
+  it('shows the elapsed time, Pause, and Stop while running', () => {
+    const { container } = render(RUNNING_KAN_12);
+    const controls = headerTimerOf(container);
     assert.ok(!controls.classList.contains('hidden'));
     assert.deepEqual(controls.childNodes.map((n) => n.className),
       ['sr-only', 'working-issue-elapsed', 'working-issue-timer-btn', 'working-issue-timer-btn is-running']);
     assert.equal(controls.textContent, 'Timer running on KAN-12: 01:02:03');
-    assert.deepEqual(headerButtons(section).map((b) => [b.dataset.timerAction, b.getAttribute('aria-label')]),
+    assert.deepEqual(headerButtons(container).map((b) => [b.dataset.timerAction, b.getAttribute('aria-label')]),
       [['pause', 'Pause the timer on KAN-12'], ['stop', 'Stop the timer on KAN-12']]);
   });
 
-  it('is a container of its own under a header that holds only the button: its label, then the timed issue and controls', () => {
-    const { section } = render(RUNNING_KAN_12);
-    const header = section.querySelector('.working-issues-header');
-    assert.deepEqual(header.childNodes.map((n) => n.className), ['working-issues-heading'], 'the header: the button alone');
-    assert.equal(section.querySelector('.working-issues-toggle').querySelector('button'), null, 'no button in the button');
-    // My Work: the header, the Active timer, then the body (the groups), and the announcer.
-    assert.deepEqual(section.children.map((n) => n.className.split(' ')[0]),
-      ['working-issues-header', 'working-issues-active-timer', 'working-issues-body', 'sr-only']);
-    const container = section.querySelector('.working-issues-active-timer');
+  it('is a group of its own: its label, then the timed issue and controls', () => {
+    const { container } = render(RUNNING_KAN_12);
     assert.ok(!container.classList.contains('hidden'));
-    assert.equal(container.getAttribute('role'), 'group');
-    assert.equal(container.getAttribute('aria-label'), 'Active timer');
-    assert.deepEqual(container.children.map((n) => n.className), ['working-issues-active-timer-label', 'working-issues-active-timer-row']);
-    assert.deepEqual(container.children[1].children.map((n) => n.className.split(' ')[0]), ['working-issues-timer-summary', 'working-issues-timer']);
-    assert.equal(container.querySelector('.working-issues-active-timer-label').textContent, 'Active timer');
-    assert.ok(section.classList.contains('has-timer'));
+    assert.deepEqual(container.children.map((n) => n.className), ['active-timer-label', 'active-timer-row']);
+    assert.deepEqual(classesOf(container.children[1]), ['active-timer-summary', 'active-timer-controls']);
+    assert.equal(container.querySelector('.active-timer-label').textContent, 'Active timer');
+    const { activeTimer } = renderPage(RUNNING_KAN_12);
+    assert.equal(activeTimer.getAttribute('role'), 'group');
+    assert.equal(activeTimer.getAttribute('aria-label'), 'Active timer');
+    assert.ok(activeTimer.classList.contains('active-timer'));
   });
 
   it('says when the timer is paused, and is hidden, empty, without a timer', () => {
-    const { section, rerender } = render({ ...RUNNING_KAN_12, accumulatedMs: 300_000, resumedAt: null });
-    const container = section.querySelector('.working-issues-active-timer');
-    assert.equal(container.querySelector('.working-issues-active-timer-label').textContent, 'Timer paused');
+    const { container, rerender } = render({ ...RUNNING_KAN_12, accumulatedMs: 300_000, resumedAt: null });
+    assert.equal(container.querySelector('.active-timer-label').textContent, 'Timer paused');
     assert.ok(container.classList.contains('is-paused'));
+    assert.ok(!container.classList.contains('hidden'), 'a paused timer stays shown');
     rerender(RUNNING_KAN_12);
     assert.ok(!container.classList.contains('is-paused'));
     rerender(null);
     assert.ok(container.classList.contains('hidden'));
-    assert.equal(container.querySelector('.working-issues-active-timer-label').textContent, '');
+    assert.equal(container.textContent, '');
+    assert.ok(!container.classList.contains('is-paused'));
   });
 
-  it('stays shown while My Work and its groups are collapsed, outside the section\'s body', () => {
-    const { section } = render(RUNNING_KAN_12, { expanded: false });
-    assert.ok(section.classList.contains('is-collapsed'));
-    const container = section.querySelector('.working-issues-active-timer');
-    assert.equal(container.parentNode, section);
-    assert.ok(!container.classList.contains('hidden'));
-    assert.equal(section.querySelector('.working-issues-body').querySelector('.working-issues-active-timer'), null);
+  it('sits below the weekly progress and above the selected day in the Daily view, outside My Work', () => {
+    const { container, activeTimer } = renderPage(RUNNING_KAN_12);
+    const daily = container.querySelector('#dailyView');
+    assert.equal(activeTimer.parentNode, daily);
+    assert.deepEqual(classesOf(daily), ['week-progress', 'active-timer', 'day-panel']);
+    assert.equal(container.querySelectorAll('.active-timer').length, 1, 'one Active timer');
+    const section = container.querySelector('#workingIssues');
+    assert.equal(section.querySelector('.active-timer'), null);
+    assert.equal(section.querySelector('.active-timer-controls'), null);
+    // My Work: the header, the body (the groups), and the announcer; its header holds only the button.
+    assert.deepEqual(classesOf(section), ['working-issues-header', 'working-issues-body', 'sr-only']);
+    assert.deepEqual(classesOf(section.querySelector('.working-issues-header')), ['working-issues-heading']);
+  });
+
+  it('stays shown while My Work is collapsed, and without My Work', () => {
+    for (const workingIssues of [true, false]) {
+      const { container, activeTimer } = renderPage(RUNNING_KAN_12, { expanded: false, workingIssues });
+      if (workingIssues) assert.ok(container.querySelector('#workingIssues').classList.contains('is-collapsed'));
+      assert.ok(!activeTimer.classList.contains('hidden'));
+      assert.deepEqual(headerButtons(activeTimer).map((b) => b.dataset.timerAction), ['pause', 'stop']);
+    }
+  });
+
+  it('is hidden and empty while no timer is active, and before the timer has loaded', () => {
+    const { activeTimer } = renderPage(null);
+    assert.ok(activeTimer.classList.contains('hidden'));
+    assert.equal(activeTimer.textContent, '');
+    // Without the timer's options (it's still loading).
+    const page = document.createElement('div');
+    renderWeek(page, buildEmptyWeek(new Date(2026, 9, 26)), { selectedDateKey: '2026-10-26', onSelectDay: () => {} });
+    const loading = page.querySelector('#activeTimer');
+    assert.ok(loading.classList.contains('hidden'));
+    assert.equal(loading.textContent, '');
+  });
+
+  it('follows the selected view: at the top of the Weekly Summary and Worklog History, back below the progress in Daily', () => {
+    for (const view of ['weekly', 'history']) {
+      const { container, activeTimer } = renderPage(RUNNING_KAN_12, { view });
+      const panel = container.querySelector(view === 'weekly' ? '#weeklySummaryView' : '#worklogHistoryView');
+      assert.equal(panel.children[0], activeTimer);
+    }
+    const { container, activeTimer, selected } = renderPage(RUNNING_KAN_12);
+    container.querySelector('#viewTab-weekly').click();
+    assert.equal(container.querySelector('#weeklySummaryView').children[0], activeTimer);
+    container.querySelector('#viewTab-history').click();
+    assert.equal(container.querySelector('#worklogHistoryView').children[0], activeTimer);
+    container.querySelector('#viewTab-daily').click();
+    assert.deepEqual(classesOf(container.querySelector('#dailyView')), ['week-progress', 'active-timer', 'day-panel']);
+    assert.deepEqual(selected, ['weekly', 'history', 'daily'], 'the page still hears of each view chosen');
+    assert.equal(container.querySelectorAll('.active-timer').length, 1, 'still one Active timer');
   });
 
   it('shows Resume and Stop while paused, with the time standing still', () => {
-    const { section } = render({ ...RUNNING_KAN_12, accumulatedMs: 300_000, resumedAt: null });
-    assert.deepEqual(headerButtons(section).map((b) => b.dataset.timerAction), ['resume', 'stop']);
-    const elapsed = headerTimerOf(section).querySelector('.working-issue-elapsed');
+    const { container } = render({ ...RUNNING_KAN_12, accumulatedMs: 300_000, resumedAt: null });
+    assert.deepEqual(headerButtons(container).map((b) => b.dataset.timerAction), ['resume', 'stop']);
+    const elapsed = headerTimerOf(container).querySelector('.working-issue-elapsed');
     assert.equal(elapsed.textContent, '00:05:00');
     assert.ok(elapsed.classList.contains('is-paused'));
-    assert.equal(headerTimerOf(section).textContent, 'Timer paused on KAN-12: 00:05:00');
-    updateWorkingIssuesTimer(section, NOW + 60_000);
+    assert.equal(headerTimerOf(container).textContent, 'Timer paused on KAN-12: 00:05:00');
+    updateWorkingIssuesTimer(container, NOW + 60_000);
     assert.equal(elapsed.textContent, '00:05:00');
   });
 
-  it('keeps the running time current, collapsed', () => {
-    const { section } = render(RUNNING_KAN_12);
-    updateWorkingIssuesTimer(section, NOW + 1000);
-    assert.equal(headerTimerOf(section).querySelector('.working-issue-elapsed').textContent, '01:02:04');
+  it('keeps the running time current, with My Work\'s row, in one update of the page', () => {
+    const { container, activeTimer } = renderPage(RUNNING_KAN_12, { expanded: true });
+    updateWorkingIssuesTimer(container, NOW + 1000);
+    assert.equal(headerTimerOf(activeTimer).querySelector('.working-issue-elapsed').textContent, '01:02:04');
+    assert.equal(bodyOf(container.querySelector('#workingIssues')).querySelector('.working-issue-elapsed').textContent, '01:02:04');
   });
 
   it('shows the timed issue as its key badge (a link to Jira) and summary, and just the key without a summary', () => {
-    const { section, rerender } = render(RUNNING_KAN_12, { expanded: false, baseUrl: 'https://acme.atlassian.net' });
-    assert.ok(!summaryOf(section).classList.contains('hidden'));
-    assert.ok(section.classList.contains('is-collapsed'), 'shown collapsed');
-    assert.deepEqual(summaryOf(section).childNodes.map((n) => n.className), ['issue-key-badge', 'working-issues-timer-summary-text']);
-    assert.deepEqual(timedIssueOf(section), ['KAN-12', 'Fix the login page']);
-    const key = summaryOf(section).querySelector('.issue-key-badge');
+    const { container, rerender } = render(RUNNING_KAN_12, { baseUrl: 'https://acme.atlassian.net' });
+    assert.ok(!summaryOf(container).classList.contains('hidden'));
+    assert.deepEqual(summaryOf(container).childNodes.map((n) => n.className), ['issue-key-badge', 'active-timer-summary-text']);
+    assert.deepEqual(timedIssueOf(container), ['KAN-12', 'Fix the login page']);
+    const key = summaryOf(container).querySelector('.issue-key-badge');
     assert.equal(key.tagName, 'A');
     assert.equal(key.getAttribute('href'), 'https://acme.atlassian.net/browse/KAN-12');
     assert.equal(key.getAttribute('target'), '_blank');
-    assert.equal(summaryOf(section).getAttribute('title'), 'KAN-12: Fix the login page', 'in full when truncated');
+    assert.equal(summaryOf(container).getAttribute('title'), 'KAN-12: Fix the login page', 'in full when truncated');
     rerender({ ...RUNNING_KAN_12, issueId: '20001', issueKey: 'OPS-4', issueSummary: '' });
-    assert.deepEqual(timedIssueOf(section), ['OPS-4', null]);
-    assert.equal(summaryOf(section).getAttribute('title'), 'OPS-4');
+    assert.deepEqual(timedIssueOf(container), ['OPS-4', null]);
+    assert.equal(summaryOf(container).getAttribute('title'), 'OPS-4');
   });
 
-  it('links a timed issue on another Jira site to that site', () => {
+  it('names and links a timed issue on another Jira site, which keeps its own timer controls', () => {
     const other = siteId('cloud', 'https://other.atlassian.net');
-    const { section } = render({ ...RUNNING_KAN_12, site: other }, { baseUrl: 'https://acme.atlassian.net' });
-    assert.equal(summaryOf(section).querySelector('.issue-key-badge').getAttribute('href'), 'https://other.atlassian.net/browse/KAN-12');
+    const { container } = render({ ...RUNNING_KAN_12, site: other }, { baseUrl: 'https://acme.atlassian.net' });
+    assert.equal(summaryOf(container).querySelector('.issue-key-badge').getAttribute('href'), 'https://other.atlassian.net/browse/KAN-12');
+    assert.equal(summaryOf(container).querySelector('.active-timer-site').textContent, 'other.atlassian.net');
+    assert.equal(summaryOf(container).getAttribute('title'), 'KAN-12: Fix the login page (on other.atlassian.net)');
+    assert.deepEqual(headerButtons(container).map((b) => b.dataset.timerAction), ['pause', 'stop']);
   });
 
   it('follows the timer to another issue, and is hidden without one', () => {
-    const { section, rerender } = render(RUNNING_KAN_12);
+    const { container, rerender } = render(RUNNING_KAN_12);
     rerender({ ...RUNNING_KAN_12, issueId: '10013', issueKey: 'KAN-13', issueSummary: 'Write the release notes' });
-    assert.deepEqual(timedIssueOf(section), ['KAN-13', 'Write the release notes']);
-    assert.deepEqual(headerButtons(section).map((b) => b.dataset.issueKey), ['KAN-13', 'KAN-13']);
+    assert.deepEqual(timedIssueOf(container), ['KAN-13', 'Write the release notes']);
+    assert.deepEqual(headerButtons(container).map((b) => b.dataset.issueKey), ['KAN-13', 'KAN-13']);
 
     rerender(null);
-    assert.ok(headerTimerOf(section).classList.contains('hidden'));
-    assert.equal(headerTimerOf(section).childNodes.length, 0);
-    assert.ok(summaryOf(section).classList.contains('hidden'));
-    assert.equal(summaryOf(section).childNodes.length, 0);
-    assert.equal(summaryOf(section).getAttribute('title'), null);
-    assert.ok(!section.classList.contains('has-timer'));
-
-    const plain = document.createElement('section');
-    renderWorkingIssues(plain, { state: READY, expanded: false });
-    assert.ok(headerTimerOf(plain).classList.contains('hidden'));
-    assert.ok(summaryOf(plain).classList.contains('hidden'));
+    assert.ok(headerTimerOf(container).classList.contains('hidden'));
+    assert.equal(headerTimerOf(container).childNodes.length, 0);
+    assert.ok(summaryOf(container).classList.contains('hidden'));
+    assert.equal(summaryOf(container).childNodes.length, 0);
+    assert.equal(summaryOf(container).getAttribute('title'), null);
   });
 
-  it('shows a timed issue that isn\'t in the list, and one while the issues load', () => {
-    const elsewhere = { ...RUNNING_KAN_12, issueId: '20001', issueKey: 'OPS-4', issueSummary: 'Rotate keys' };
-    const { section } = render(elsewhere, { state: { status: 'loading' } });
-    assert.deepEqual(headerButtons(section).map((b) => b.dataset.issueKey), ['OPS-4', 'OPS-4']);
-    assert.deepEqual(timedIssueOf(section), ['OPS-4', 'Rotate keys']);
-  });
-
-  it('calls the page\'s Pause, Resume, and Stop, without expanding or collapsing the section', () => {
+  it('calls the page\'s Pause, Resume, and Stop, without expanding or collapsing My Work', () => {
     const running = render(RUNNING_KAN_12);
-    headerButtons(running.section)[0].click();
-    headerButtons(running.section)[1].click();
-    const paused = render({ ...RUNNING_KAN_12, resumedAt: null, accumulatedMs: 1000 }, { expanded: true });
-    headerButtons(paused.section)[0].click();
+    headerButtons(running.container)[0].click();
+    headerButtons(running.container)[1].click();
+    const paused = render({ ...RUNNING_KAN_12, resumedAt: null, accumulatedMs: 1000 });
+    headerButtons(paused.container)[0].click();
     assert.deepEqual(running.calls, ['pause', 'stop']);
     assert.deepEqual(paused.calls, ['resume']);
-    assert.deepEqual([...running.toggles, ...paused.toggles], []);
-    assert.ok(running.section.classList.contains('is-collapsed'));
-    assert.ok(!paused.section.classList.contains('is-collapsed'));
+
+    const { container, activeTimer } = renderPage(RUNNING_KAN_12, { expanded: false });
+    headerButtons(activeTimer)[0].click();
+    assert.ok(container.querySelector('#workingIssues').classList.contains('is-collapsed'));
   });
 
   it('ignores clicks while busy, and passes them on when unavailable, as the rows do', () => {
     const busy = render(RUNNING_KAN_12, { busy: true });
-    assert.deepEqual(headerButtons(busy.section).map((b) => b.getAttribute('aria-disabled')), ['true', 'true']);
-    headerButtons(busy.section)[1].click();
+    assert.deepEqual(headerButtons(busy.container).map((b) => b.getAttribute('aria-disabled')), ['true', 'true']);
+    headerButtons(busy.container)[1].click();
     assert.deepEqual(busy.calls, []);
 
     const off = render(RUNNING_KAN_12, { unavailable: 'The timer is turned off.' });
-    assert.equal(headerButtons(off.section)[0].getAttribute('title'), 'The timer is turned off.');
-    headerButtons(off.section)[1].click();
+    assert.equal(headerButtons(off.container)[0].getAttribute('title'), 'The timer is turned off.');
+    headerButtons(off.container)[1].click();
     assert.deepEqual(off.calls, ['stop']);
   });
 
-  it('toggles from a click in the header, never from the Active timer', () => {
-    const { section, toggles } = render(RUNNING_KAN_12);
-    headerTimerOf(section).querySelector('.working-issue-elapsed').dispatchEvent({ type: 'click', bubbles: true });
-    summaryOf(section).querySelector('.issue-key-badge').dispatchEvent({ type: 'click', bubbles: true });
-    summaryOf(section).dispatchEvent({ type: 'click', bubbles: true });
-    section.querySelector('.working-issues-active-timer').dispatchEvent({ type: 'click', bubbles: true });
-    assert.deepEqual(toggles, []);
-    section.querySelector('.working-issues-header').dispatchEvent({ type: 'click', bubbles: true });
-    assert.deepEqual(toggles, [true]);
-    assert.ok(!section.classList.contains('is-collapsed'));
-  });
-
-  it('keeps focus from Pause to Resume, and gives it to the header button when the timer stops', () => {
-    const { section, rerender } = render(RUNNING_KAN_12);
-    headerButtons(section)[0].focus();
-    rerender({ ...RUNNING_KAN_12, resumedAt: null, accumulatedMs: 1000 });
-    assert.equal(document.activeElement, headerButtons(section)[0]);
+  it('keeps focus from Pause to Resume, and gives it to the selected view\'s tab when the timer stops', () => {
+    const { container, activeTimer, timer } = renderPage(RUNNING_KAN_12);
+    headerButtons(activeTimer)[0].focus();
+    renderActiveTimer(activeTimer, { ...timer, running: { ...RUNNING_KAN_12, resumedAt: null, accumulatedMs: 1000 } });
+    assert.equal(document.activeElement, headerButtons(activeTimer)[0]);
     assert.equal(document.activeElement.dataset.timerAction, 'resume');
 
-    headerButtons(section)[1].focus();
-    rerender(null);
-    assert.equal(document.activeElement, section.querySelector('.working-issues-toggle'));
+    headerButtons(activeTimer)[1].focus();
+    renderActiveTimer(activeTimer, { ...timer, running: null });
+    assert.equal(document.activeElement, container.querySelector('#viewTab-daily'));
   });
 
-  it('comes with the section in the weekly view', () => {
-    const container = document.createElement('div');
-    renderWeek(container, buildEmptyWeek(new Date(2026, 9, 26)), {
-      selectedDateKey: '2026-10-26', onSelectDay: () => {},
-      workingIssues: { state: READY, expanded: false, ...timerOptions({ running: RUNNING_KAN_12 }) }
-    });
-    const controls = container.querySelector('#workingIssues').querySelector('.working-issues-timer');
-    assert.ok(!controls.classList.contains('hidden'));
+  it('leaves focus elsewhere alone', () => {
+    const { container, activeTimer, timer } = renderPage(RUNNING_KAN_12);
+    const tab = container.querySelector('#viewTab-weekly');
+    tab.focus();
+    renderActiveTimer(activeTimer, { ...timer, running: null });
+    assert.equal(document.activeElement, tab);
   });
 
   it('is laid out compactly: the label on one line, the timed issue (truncating) and controls on the next', () => {
     const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
     const rule = (selector) => css.match(new RegExp(`\\n${selector.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`))[1];
     assert.doesNotMatch(rule('.working-issues-header'), /grid/, 'the header: the button alone');
-    const container = rule('.working-issues-active-timer');
+    const container = rule('.active-timer');
     for (const declaration of ['display: flex;', 'flex-direction: column;', 'border: 1px solid var(--success-border);', 'border-radius: var(--radius-md);']) {
       assert.ok(container.includes(declaration), declaration);
     }
     assert.doesNotMatch(container, /background|shadow/, 'no decoration beyond the border');
-    assert.match(rule('.working-issues-active-timer.is-paused'), /border-color: var\(--border-color\);/);
-    const row = rule('.working-issues-active-timer-row');
+    assert.doesNotMatch(container, /margin/, 'spaced by its view\'s gap, as the progress and the day are');
+    assert.match(rule('.active-timer.is-paused'), /border-color: var\(--border-color\);/);
+    const row = rule('.active-timer-row');
     for (const declaration of ['display: flex;', 'align-items: center;']) {
       assert.ok(row.includes(declaration), declaration);
     }
     assert.doesNotMatch(row, /flex-wrap/, 'never wraps: the issue truncates instead');
-    const controls = rule('.working-issues-timer');
+    const controls = rule('.active-timer-controls');
     for (const declaration of ['display: inline-flex;', 'margin-left: auto;', 'white-space: nowrap;']) {
       assert.ok(controls.includes(declaration), declaration);
     }
-    const summary = rule('.working-issues-timer-summary');
+    const summary = rule('.active-timer-summary');
     for (const declaration of ['display: flex;', 'flex: 1 1 auto;', 'min-width: 0;']) {
       assert.ok(summary.includes(declaration), declaration);
     }
-    assert.match(css, /\n\.working-issues-timer,\n\.working-issues-timer-summary \.issue-key-badge \{\n  flex-shrink: 0;/,
+    assert.match(css, /\n\.active-timer-controls,\n\.active-timer-summary \.issue-key-badge \{\n  flex-shrink: 0;/,
       'the controls and key never shrink');
     assert.doesNotMatch(summary, /justify-content/, 'the issue starts on the left');
-    const text = rule('.working-issues-timer-summary-text');
+    const text = rule('.active-timer-summary-text');
     for (const declaration of ['min-width: 0;', 'overflow: hidden;', 'text-overflow: ellipsis;', 'white-space: nowrap;']) {
       assert.ok(text.includes(declaration), declaration);
     }
-    assert.doesNotMatch(css, /working-issues-timer[^{]*\{[^}]*position: absolute/);
-    assert.doesNotMatch(css, /\.working-issues\.has-timer \.working-issues-(heading|toggle)/, 'the header never makes room for the timer');
+    assert.doesNotMatch(css, /active-timer[^{]*\{[^}]*position: absolute/);
+    assert.doesNotMatch(css, /working-issues-(active-)?timer/, 'nothing of the timer left in My Work');
   });
 
   it('colors the time green while running and muted while paused, Stop red, and Pause and Resume neutral', () => {
@@ -660,7 +685,6 @@ describe('Timer - pause and resume controls', () => {
     const { section } = render(RUNNING);
     updateWorkingIssuesTimer(section, NOW + 30_000);
     assert.equal(bodyOf(section).querySelector('.working-issue-elapsed').textContent, '00:07:30');
-    assert.equal(headerTimerOf(section).querySelector('.working-issue-elapsed').textContent, '00:07:30');
   });
 
   it('calls Pause, Resume, and Stop', () => {

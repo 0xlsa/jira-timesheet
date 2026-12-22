@@ -271,11 +271,11 @@ describe('Jira Connection section - markup', () => {
     assert.match(html, /id="settingsBtn"[^>]*aria-label="Settings"[^>]*data-tooltip="Settings"/s);
   });
 
-  it('holds the edition selector first in the body, above the instance URL, with no selector outside it', () => {
+  it('holds the saved connections, then the form: its title, the edition selector, and the instance URL, with no selector outside it', () => {
     const fieldset = elementHtml('typeCloud', 'fieldset');
     assert.match(fieldset, /<legend class="form-label">Jira Edition<\/legend>/);
     assert.ok(fieldset.includes('id="typeServer"'));
-    assert.match(body, /^<div id="connectionBody" class="connection-body">\s*<!-- Jira Edition Selector -->\s*<fieldset class="form-group deployment-group">/);
+    assert.match(body, /^<div id="connectionBody" class="connection-body">\s*<!--[^>]*-->\s*<div id="connectionList" class="connection-list hidden"><\/div>\s*<div id="connectionForm" class="connection-form">\s*<p id="connectionFormTitle" class="connection-form-title hidden"><\/p>\s*<!-- Jira Edition Selector -->\s*<fieldset class="form-group deployment-group">/);
     assert.ok(body.indexOf(fieldset) < body.indexOf('id="jiraBaseUrl"'));
     // Moved, not copied: one edition selector on the page, and no nested collapsible.
     assert.equal(html.split('name="deploymentType"').length, 3);
@@ -309,27 +309,27 @@ describe('Connection status - options page wiring', () => {
   });
 
   it("doesn't show the saved test result again when the drawer opens", () => {
-    const fill = fn('fillSettingsForm');
+    assert.match(fn('fillSettingsForm'), /fillConnectionForm\(/);
+    const fill = fn('fillConnectionForm');
     assert.match(fill, /invalidateConnectionStatus\(\);/);
     assert.doesNotMatch(fill, /renderStatus|lastTestResult/);
   });
 
   it('keeps the saved test result: hiding the card neither clears nor saves it', () => {
-    for (const name of ['closeSettings', 'hideConnectionStatus', 'fillSettingsForm']) {
+    for (const name of ['closeSettings', 'hideConnectionStatus', 'fillSettingsForm', 'fillConnectionForm']) {
       assert.doesNotMatch(fn(name), /clearTestResult|saveTestResult|settingsStore/, name);
     }
   });
 
-  it('collapses Jira Connection after a successful save, keeping the drawer open and the form as entered', () => {
+  it('goes back to the list of connections after a successful save, keeping the drawer open; a failed one keeps the form as entered', () => {
     const save = fn('onSaveSettings');
     const [success, failure] = save.split('} catch (err) {');
-    const collapse = success.indexOf('connectionSection.setExpanded(false);');
-    assert.ok(collapse > success.indexOf('await settingsStore.save('), 'only once saved');
-    assert.ok(collapse > success.lastIndexOf('await '), 'after the last step that can fail');
-    assert.ok(success.indexOf('connectionToggle.focus();') > collapse, 'focus moves to the header');
-    assert.doesNotMatch(success, /closeSettings\(|fillSettingsForm\(|\.value = ''|\.reset\(/);
+    const back = success.indexOf('closeConnectionForm();');
+    assert.ok(success.indexOf('await connectionsStore.save(') > 0 && back > success.indexOf('await connectionsStore.save('), 'only once saved');
+    assert.ok(back > success.lastIndexOf('await '), 'after the last step that can fail');
+    assert.doesNotMatch(success, /closeSettings\(|fillSettingsForm\(|\.value = ''|\.reset\(|setExpanded\(false\)/);
     assert.match(failure, /connectionSection\.setExpanded\(true\);/);
-    assert.doesNotMatch(failure, /setExpanded\(false\)/);
+    assert.doesNotMatch(failure, /setExpanded\(false\)|closeConnectionForm|fillConnectionForm/);
   });
 
   it('shows the setup prompt from the saved settings, when Settings opens and after a successful save', () => {
@@ -338,7 +338,7 @@ describe('Connection status - options page wiring', () => {
     const [success, failure] = fn('onSaveSettings').split('} catch (err) {');
     const configured = success.indexOf('connectionSection.setConfigured(shouldCollapseConnection(savedSettings));');
     assert.ok(configured > success.indexOf('savedSettings = await settingsStore.load()'), 'from the newly saved settings');
-    assert.ok(configured < success.indexOf('connectionSection.setExpanded(false);'));
+    assert.ok(configured < success.indexOf('closeConnectionForm();'));
     assert.doesNotMatch(failure, /setConfigured/);
     // Saved isn't tested: neither the test nor its result changes the header.
     assert.doesNotMatch(fn('onTestConnection'), /setConfigured/);
@@ -353,5 +353,91 @@ describe('Connection status - options page wiring', () => {
     assert.match(onTest, /renderStatus\('success', result\);/);
     assert.match(onTest, /settingsStore\.saveTestResult\(result\);/);
     assert.match(onTest, /renderStatus\('error', result\);/);
+  });
+});
+
+describe('Jira Connection - the list of connections, or the form', () => {
+  const options = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
+  const fn = (name) => {
+    const start = options.indexOf(`function ${name}(`);
+    assert.ok(start >= 0, name);
+    const next = options.slice(start + 1).search(/\n(?:async )?function |\n\/\*\*|\n\/\/ =+/);
+    return options.slice(start, start + 1 + next);
+  };
+  const actions = elementHtml('cancelConnectionBtn', 'button');
+  const form = elementHtml('connectionForm', 'div');
+
+  it('opens on the list alone: Settings refills the form closed, and the list and form never show together', () => {
+    assert.match(fn('fillSettingsForm'), /fillConnectionForm\(connections\.activeId, settings\);/);
+    const fill = fn('fillConnectionForm');
+    assert.match(fill, /function fillConnectionForm\(id, settings = savedSettings, \{ open = false \} = \{\}\)/);
+    assert.match(fill, /isConnectionFormOpen = open;\s*showConnectionList\(\);/);
+    const show = fn('showConnectionList');
+    assert.match(show, /const showsForm = !hasConnections \|\| isConnectionFormOpen;/);
+    assert.match(show, /connectionList\.classList\.toggle\('hidden', showsForm\);\s*connectionForm\.classList\.toggle\('hidden', !showsForm\);/);
+    // Before any connection is saved: the form alone, with no title and nothing to cancel back to.
+    assert.match(show, /connectionFormTitle\.classList\.toggle\('hidden', !hasConnections\);\s*cancelConnectionBtn\.classList\.toggle\('hidden', !hasConnections\);/);
+    // Focus doesn't go to a hidden field when Settings opens on the list.
+    assert.match(fn('openSettings'), /\(isConnectionCollapsed \|\| connectionForm\.classList\.contains\('hidden'\) \? connectionToggle : jiraBaseUrlInput\)\.focus\(\);/);
+  });
+
+  it('Edit opens the form on that connection, its title naming it; Add connection opens a blank one', () => {
+    const click = options.slice(options.indexOf("connectionList.addEventListener('click'"), options.indexOf("connectionList.addEventListener('click'") + 900);
+    assert.match(click, /fillConnectionForm\(button\.dataset\.action === 'edit' \? id : null, savedSettings, \{ open: true \}\);\s*jiraBaseUrlInput\.focus\(\);/);
+    assert.match(fn('showConnectionList'), /connectionFormTitle\.textContent = editing \? `Editing \$\{connectionName\(editing\)\}` : 'New connection';/);
+    // A new connection, when others exist, starts blank (Cloud, with the saved email).
+    assert.match(fn('fillConnectionForm'), /\{ deploymentType: 'cloud', email: settings\?\.email \|\| '', baseUrlsByType: only\('cloud', ''\), tokensByType: only\('cloud', ''\) \}/);
+  });
+
+  it('Cancel discards what was not saved and goes back to the list, focus on that connection\'s Edit', () => {
+    assert.match(actions, /^<button type="button" id="cancelConnectionBtn" class="btn btn-secondary hidden">/);
+    assert.ok(form.indexOf('id="cancelConnectionBtn"') < form.indexOf('id="testConnectionBtn"'), 'beside Test Connection and Save Settings');
+    assert.match(options, /cancelConnectionBtn\.addEventListener\('click', closeConnectionForm\);/);
+    const close = fn('closeConnectionForm');
+    assert.match(close, /fillConnectionForm\(connections\.activeId\);/, 'refilled from what is saved, closed');
+    assert.match(close, /\[data-action="edit"\]\[data-connection-id=/);
+    assert.match(fn('setBusy'), /cancelConnectionBtn\.disabled = isBusy;/);
+  });
+
+  it('Save Settings saves the connection the form edits, then goes back to the list', () => {
+    const [success] = fn('onSaveSettings').split('} catch (err) {');
+    assert.match(success, /connectionsStore\.save\(\{ deploymentType, baseUrl, email, token \}, \{ id: editingConnectionId \}\)/);
+    assert.ok(success.indexOf('closeConnectionForm();') > success.indexOf("connectionsStore.save("));
+    // Enter in another section's field (the drawer is one form) saves no connection while the list shows.
+    assert.match(fn('onSaveSettings'), /if \(saveSettingsBtn\.disabled \|\| connectionForm\.classList\.contains\('hidden'\)\) return;/);
+  });
+
+  it('Test Connection keeps the form open and shows the result', () => {
+    const test = fn('onTestConnection');
+    assert.doesNotMatch(test, /closeConnectionForm|fillConnectionForm|isConnectionFormOpen/);
+    assert.match(test, /renderStatus\('success', result\);/);
+    assert.ok(form.includes('id="statusArea"'), 'the result shows in the form');
+  });
+});
+
+describe('Jira Connection - a connection card', () => {
+  let restoreDocument;
+  beforeEach(() => { restoreDocument = installFakeDocument(); });
+  afterEach(() => restoreDocument());
+
+  it('puts the connection on the left and its edition badge on the right of the first row, then In use or the buttons, on every card', async () => {
+    const { renderConnectionList } = await import('../src/ui/connectionList.js');
+    const registry = { activeId: 'a', connections: [
+      { id: 'a', deploymentType: 'cloud', baseUrl: 'https://acme.atlassian.net', email: 'dev@acme.example', token: 't' },
+      { id: 'b', deploymentType: 'server', baseUrl: 'https://jira.acme.example', email: '', token: 'p' }
+    ] };
+    const [list] = renderConnectionList({ registry, editingId: null, pendingCounts: new Map([['server|https://jira.acme.example', 2]]) });
+    for (const item of list.querySelectorAll('.connection-item')) {
+      assert.deepEqual(item.children.map((child) => child.className), ['connection-item-main', 'connection-item-actions']);
+      const main = item.children[0];
+      assert.deepEqual(main.children.map((child) => child.className.split(' ')[0]), ['connection-item-text', 'stat-badge']);
+    }
+    const [active, other] = list.querySelectorAll('.connection-item');
+    assert.equal(active.querySelector('.stat-badge').textContent, 'Cloud');
+    assert.equal(active.querySelector('.connection-item-meta').textContent, 'dev@acme.example');
+    assert.equal(active.querySelector('.connection-item-actions').textContent, 'In useEdit');
+    assert.equal(other.querySelector('.stat-badge').className, 'stat-badge badge-server');
+    assert.equal(other.querySelector('.connection-item-meta').textContent, '2 queued worklogs');
+    assert.equal(other.querySelector('.connection-item-actions').textContent, 'SwitchEditRemove');
   });
 });

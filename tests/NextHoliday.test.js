@@ -301,9 +301,9 @@ describe('Upcoming public holidays - banner', () => {
     const fn = options.slice(options.indexOf('function holidayTargetCountries()'));
     assert.match(fn, /return savedSettings\?\.workingHours\?\.enabled \? primaryHolidayCountries\(savedSettings\) : \[\];/);
     assert.match(fn, /effectiveHolidayDaysOff\(hours\.holidayDaysOff, countryCodes\)/);
-    // A change of Working Hours & Targets, here or in another tab, or of the primary country in
-    // Public Holidays' Countries list, moves it.
-    assert.equal(options.match(/showTargets\(\);\n\s*showUpcomingHolidays\(\);/g)?.length, 3);
+    // A change of Working Hours & Targets, here or in another tab, of the primary country in
+    // Public Holidays' Countries list, or of the connection in use, moves it.
+    assert.equal(options.match(/showTargets\(\);\n\s*showUpcomingHolidays\(\);/g)?.length, 4);
   });
 
   it('has a header that expands and collapses it, with the count, and the next date while collapsed', () => {
@@ -669,7 +669,7 @@ describe('Next public holiday - page', () => {
     const start = options.indexOf('async onChange(values) {');
     assert.ok(start > 0);
     const handler = options.slice(start, options.indexOf('\n  },\n', start));
-    assert.match(handler, /await settingsStore\.savePublicHolidays\(values\);\s*savedSettings = await settingsStore\.load\(\);/);
+    assert.match(handler, /await settingsStore\.savePublicHolidays\(values, connectionSiteShown\(\)\);\s*savedSettings = await settingsStore\.load\(\);/);
     assert.match(handler, /publicHolidays\.configure\(savedSettings\.publicHolidays\);/);
   });
 
@@ -677,7 +677,7 @@ describe('Next public holiday - page', () => {
     const start = options.indexOf('async onShowNextChange(showNext) {');
     assert.ok(start > 0);
     const handler = options.slice(start, options.indexOf('\n  }\n', start));
-    assert.match(handler, /await settingsStore\.saveShowNextHoliday\(showNext\);\s*savedSettings = await settingsStore\.load\(\);/);
+    assert.match(handler, /await settingsStore\.saveShowNextHoliday\(showNext, connectionSiteShown\(\)\);\s*savedSettings = await settingsStore\.load\(\);/);
     assert.ok(handler.indexOf('showUpcomingHolidays();') > handler.indexOf('savedSettings = await settingsStore.load();'));
   });
 

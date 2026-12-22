@@ -224,8 +224,8 @@ describe('Primary country indicator - Public Holidays settings', () => {
     const options = readFileSync(new URL('../options.js', import.meta.url), 'utf8');
     const wiring = options.slice(options.indexOf('const publicHolidaysSettings = createPublicHolidaysSettings({'));
     assert.match(wiring, /indicator: primaryCountryIndicatorOptions,\s*primarySelect: primaryHolidayCountrySelect\n\}, holidayCache, \{/);
-    assert.match(wiring, /async onIndicatorChange\(indicator\) \{\s*try \{\s*await settingsStore\.savePrimaryCountryIndicator\(indicator\);[\s\S]*?showUpcomingHolidays\(\);\s*\}/);
-    assert.match(options, /if \(!\('primaryCountryIndicator' in changes\)\) return;[\s\S]{0,300}showUpcomingHolidays\(\);/);
+    assert.match(wiring, /async onIndicatorChange\(indicator\) \{\s*try \{\s*await settingsStore\.savePrimaryCountryIndicator\(indicator, connectionSiteShown\(\)\);[\s\S]*?showUpcomingHolidays\(\);\s*\}/);
+    assert.match(options, /if \(!\('primaryCountryIndicator' in changes\) && !\('publicHolidaysBySite' in changes\)\) return;[\s\S]{0,500}showUpcomingHolidays\(\);/);
     const show = options.slice(options.indexOf('function showUpcomingHolidays('), options.indexOf('\n}\n', options.indexOf('function showUpcomingHolidays(')));
     assert.match(show, /targetCountryCodes: holidayTargetCountries\(\),\s*indicator: savedSettings\?\.primaryCountryIndicator/);
     assert.match(show, /showPrimaryCountry\(\);/);

@@ -108,14 +108,16 @@ describe('Settings draft - options page wiring', () => {
 
   it('refills the form from the saved settings each time the drawer opens', () => {
     assert.match(fn('openSettings'), /if \(savedSettings\) fillSettingsForm\(savedSettings\);/);
-    assert.match(fn('fillSettingsForm'), /settingsDraft = createSettingsDraft\(settings\)/);
+    assert.match(fn('fillSettingsForm'), /fillConnectionForm\(connections\.activeId, settings\);/);
+    assert.match(fn('fillConnectionForm'), /settingsDraft = createSettingsDraft\(/);
   });
 
   it('switches edition in the draft only, and updates the saved settings only after a successful save', () => {
     assert.match(fn('switchDeploymentType'), /switchDraftEdition\(settingsDraft, type/);
     assert.doesNotMatch(fn('switchDeploymentType'), /settingsStore|savedSettings/);
     const save = fn('onSaveSettings');
-    assert.ok(save.indexOf('await settingsStore.save(') < save.indexOf('savedSettings = await settingsStore.load()'));
+    assert.ok(save.indexOf('await connectionsStore.save(') > 0);
+    assert.ok(save.indexOf('await connectionsStore.save(') < save.indexOf('savedSettings = await settingsStore.load()'));
     assert.ok(save.indexOf('savedSettings = await settingsStore.load()') < save.indexOf('} catch (err) {'));
   });
 });

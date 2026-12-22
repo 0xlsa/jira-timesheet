@@ -7,6 +7,9 @@
   /* Color Palette - Dark Canvas */
   --bg-page: #0d1117;
   --bg-card: #161b22;
+  /* A time off day's card (.day-card.is-time-off): its tint and stripes, stronger on the dark canvas */
+  --time-off-tint: color-mix(in srgb, var(--text-subtle) 12%, var(--bg-card));
+  --time-off-stripe: color-mix(in srgb, var(--text-subtle) 30%, transparent);
   --bg-card-elevated: #21262d;
   --bg-card-highlight: #1c2128;
   --bg-hover: #30363d;
@@ -98,6 +101,8 @@
 [data-theme="light"] {
   --bg-page: #f4f6f9;
   --bg-card: #ffffff;
+  --time-off-tint: color-mix(in srgb, var(--text-muted) 7%, var(--bg-card));
+  --time-off-stripe: color-mix(in srgb, var(--text-muted) 20%, transparent);
   --bg-card-elevated: #eef1f5;
   --bg-card-highlight: #f0f3f7;
   --bg-hover: #e2e6ec;
@@ -984,6 +989,146 @@ body {
   text-overflow: ellipsis;
 }
 
+/* The Jira Account card: the connection menu's button (src/ui/connectionMenu.js). Same size and
+   contents as before; a chevron beside the badge, and hover, focus, and open states. */
+.stat-card-menu {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.stat-card-menu:hover,
+.stat-card-menu[aria-expanded="true"] {
+  border-color: var(--border-focus);
+}
+
+.stat-card-menu:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.stat-header-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stat-card-chevron {
+  width: 14px;
+  height: 14px;
+  color: var(--text-subtle);
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.stat-card-menu:hover .stat-card-chevron {
+  color: var(--text-main);
+}
+
+.stat-card-menu[aria-expanded="true"] .stat-card-chevron {
+  transform: rotate(180deg);
+}
+
+/* The connection menu: one for the page, placed under the Jira Account card */
+.connection-menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 240px;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 4px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm), 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.connection-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text-main);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.connection-menu-item:hover,
+.connection-menu-item:focus {
+  background-color: var(--bg-hover);
+  outline: none;
+}
+
+.connection-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--border-focus);
+}
+
+.connection-menu-check,
+.connection-menu-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--text-subtle);
+}
+
+.connection-menu-check {
+  visibility: hidden;
+  color: var(--primary);
+}
+
+.connection-menu-item.is-active .connection-menu-check {
+  visibility: visible;
+}
+
+.connection-menu-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.connection-menu-name,
+.connection-menu-host {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.connection-menu-name {
+  font-weight: 500;
+}
+
+.connection-menu-item.is-active .connection-menu-name {
+  font-weight: 600;
+}
+
+.connection-menu-host {
+  font-size: 11px;
+  color: var(--text-subtle);
+}
+
+.connection-menu-item .stat-badge {
+  flex-shrink: 0;
+}
+
+.connection-menu-separator {
+  height: 1px;
+  margin: 4px 2px;
+  background-color: var(--border-subtle);
+}
+
+.connection-menu-manage {
+  color: var(--text-subtle);
+}
+
+.connection-menu-manage:hover,
+.connection-menu-manage:focus {
+  color: var(--text-main);
+}
+
 /* Panel Alerts */
 .panel-alert {
   display: flex;
@@ -1084,14 +1229,37 @@ body {
   transition: border-color var(--transition), box-shadow var(--transition), background-color var(--transition);
 }
 
-/* Weekend (Sat/Sun): a subtly different surface. Declared before the hover, today
-   and selected rules so those states still take precedence. */
-.day-card.is-weekend {
+/* Weekend (Sat/Sun), and a working day a public holiday of the primary holiday country takes off
+  (its target, src/worklog/workingHours.js): a subtly different surface. Declared before the
+   hover, today and selected rules so those states still take precedence. */
+.day-card.is-weekend,
+.day-card.is-holiday-off {
   background-color: var(--bg-card-highlight);
 }
 
-.day-card.is-weekend .day-indicator {
+.day-card.is-weekend .day-indicator,
+.day-card.is-holiday-off .day-indicator {
   background-color: var(--bg-hover);
+}
+
+/* Time off (src/worklog/timeOff.js): a light grey tint and diagonal stripes, and a small
+  calendar-with-a-cross icon on the right of the weekday name's line. Declared before the today
+  and selected rules, so a selected day off keeps the selected background (the stripes stay over
+  it). The reason is in the card's tooltip and the day's panel. */
+.day-card.is-time-off {
+  background-color: var(--time-off-tint);
+  background-image: repeating-linear-gradient(135deg, transparent 0 7px, var(--time-off-stripe) 7px 8px);
+}
+
+.day-time-off {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.day-time-off-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .day-card:hover {
@@ -1379,16 +1547,19 @@ body {
   --schedule-color: var(--text-muted);
 }
 
+/* Its own container, as the Active timer below it has (same border, radius, and padding), and
+   always neutral: no background, and the plain border. */
 .week-progress {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: -6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
   font-variant-numeric: tabular-nums;
 }
 
-.week-progress-header,
-.week-progress-details {
+.week-progress-header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -1396,46 +1567,48 @@ body {
   min-width: 0;
 }
 
-/* The footer, on one line where it fits: logged time · difference on the left, the target and
-   remaining time on the right. On a narrow window the target and remaining time go under the rest
-   as a whole, still on the right, and the difference wraps under the logged time, never past the
-   card. Each
-   part of the left side starts with a 14px lead, shifted out of view (the footer clips it): the
-   separator sits in the difference's lead, so it shows between the two on one line, and is cut
-   off when the difference starts a line of its own. */
+/* The footer: two columns, each a main figure over a secondary one (logged over the difference;
+   remaining over the targets), with the same line heights, so the two lines of each column line up
+   with the other's. On a window too narrow for both, the right column goes under the left, still
+   on the right, never past the container. */
 .week-progress-details {
+  display: flex;
   flex-wrap: wrap;
-  row-gap: 2px;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 4px 16px;
+  min-width: 0;
   overflow: hidden;
 }
 
-.week-progress-summary {
+.week-progress-summary,
+.week-progress-target {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  flex-direction: column;
   min-width: 0;
-  margin-left: -14px;
 }
 
-.week-progress-logged {
-  padding-left: 14px;
+.week-progress-target {
+  align-items: flex-end;
+  margin-left: auto;
+  text-align: right;
 }
 
-.week-progress-change {
-  display: inline-flex;
-  align-items: baseline;
-  white-space: nowrap;
+.week-progress-logged,
+.week-progress-remaining {
+  line-height: 18px;
 }
 
-.week-progress-separator {
-  width: 14px;
-  text-align: center;
+.week-progress-difference,
+.week-progress-targets {
+  line-height: 16px;
 }
 
+/* A section heading, as My Work's group headings (Worklog Queue) are. */
 .week-progress-title {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
-  color: var(--text-subtle);
+  color: var(--text-main);
 }
 
 .week-progress-status {
@@ -1487,16 +1660,13 @@ body {
   color: var(--text-subtle);
 }
 
-/* The footer's most prominent part. */
-.week-progress-logged {
+/* Each column's main figure, the footer's most prominent: what's logged, and what remains. */
+.week-progress-logged,
+.week-progress-remaining {
   font-size: 13px;
   font-weight: 700;
   color: var(--text-main);
   white-space: nowrap;
-}
-
-.week-progress-separator {
-  color: var(--text-muted);
 }
 
 /* Semibold and smaller than the logged time: secondary, in the week's schedule color. */
@@ -1506,10 +1676,10 @@ body {
   white-space: nowrap;
 }
 
-/* Secondary: the footer's plain grey, smaller than the logged time. */
-.week-progress-target {
-  margin-left: auto;
-  text-align: right;
+/* Secondary: the weekly target and today's, smaller, in the footer's gray (which keeps its contrast
+   at this size). */
+.week-progress-targets {
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -1569,6 +1739,86 @@ body {
 .view-tab:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 1px;
+}
+
+/* The view tabs and, below them in Daily, the weekday cards, in one box: the weekly progress's and
+   the Active timer's border, radius, and padding, with no background. */
+.week-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+/* The view tabs, across the width, then the weekday cards' chevron, centered on them. */
+.view-tabs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.view-tabs-row .view-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Just the chevron, as My Work's and the selected day's: no background, border, or padding; down
+   while the cards show and right while they're collapsed, darker on hover. Kept in place but out of
+   sight and reach outside Daily, so the tabs never move. */
+.week-strip-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  padding: 0;
+  color: var(--text-subtle);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color var(--transition);
+}
+
+.week-strip-toggle:hover {
+  color: var(--text-main);
+}
+
+.week-strip-toggle:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.week-strip-toggle.is-idle {
+  visibility: hidden;
+}
+
+.week-strip-chevron {
+  width: 16px;
+  height: 16px;
+  transition: transform var(--transition);
+}
+
+.week-strip-toggle.is-collapsed .week-strip-chevron {
+  transform: rotate(-90deg);
+}
+
+/* On a narrow window, the box and the tabs' sides give back the room the chevron and the box take,
+   so the tabs' names still fit whole. */
+@media (max-width: 640px) {
+  .week-calendar {
+    padding: 8px;
+  }
+
+  .view-tabs-row {
+    gap: 6px;
+  }
+
+  .view-tab {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
 }
 
 /* One card for the week's views: the Daily / Weekly Summary control on top, then Daily's weekday
@@ -1915,12 +2165,9 @@ body {
   min-width: 0;
 }
 
+/* Its type is My Work's heading's (.working-issues-title). */
 .day-panel-title {
-  font-size: 20px;
-  font-weight: 700;
   line-height: 1.25;
-  color: var(--text-main);
-  letter-spacing: -0.2px;
 }
 
 .day-panel-meta {
@@ -1928,8 +2175,25 @@ body {
   color: var(--text-subtle);
 }
 
+/* The selected day's time off, under its worklog count: "Time off · Annual Leave · Trip". */
+.day-panel-time-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+
+.day-panel-time-off-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--text-muted);
+}
+
 .day-panel-total {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
   line-height: 1.2;
   color: var(--text-muted);
@@ -2419,6 +2683,44 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* A worklog changed in Jira after it was created: Edited, then the duration, on one row, centered
+  on each other. Edited is shorter than the duration, so the row (and the card) is no taller. It
+  hangs to the left of the side column (the negative margin) rather than widening it, so the
+  metadata, comment, and actions keep their width and place; only the summary's line makes room
+  for it, and a long summary is cut that much sooner. */
+.worklog-item {
+  --worklog-edited-width: 48px;
+  --worklog-edited-gap: 6px;
+}
+
+.worklog-duration-row {
+  display: flex;
+  align-items: center;
+  gap: var(--worklog-edited-gap);
+  margin-left: calc(-1 * (var(--worklog-edited-width) + var(--worklog-edited-gap)));
+}
+
+.worklog-item:has(.worklog-edited-badge) .issue-summary {
+  padding-right: var(--worklog-edited-width);
+}
+
+/* Small, outlined, and grey: secondary to the duration. A fixed width, which the margin above
+   and the summary's room are measured by. */
+.worklog-edited-badge {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  width: var(--worklog-edited-width);
+  padding: 0 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  color: var(--text-subtle);
+  white-space: nowrap;
+}
+
 /* Duration with the log work and edit buttons directly beneath it, in their own column
    spanning every row, so the summary, comment, and metadata never move them. */
 .worklog-side {
@@ -2753,6 +3055,8 @@ body {
   min-width: 0;
 }
 
+/* The timesheet's section headings: My Work, Upcoming public holidays, and the selected day. */
+.day-panel-title,
 .working-issues-title,
 .upcoming-holidays-title {
   font-size: 18px;
@@ -2771,33 +3075,32 @@ body {
   display: none;
 }
 
-/* The Active timer, between the header and the groups (shown while the section is collapsed too):
-   a compact container with a thin border, the inner containers' radius, and no background; its
-   border tinted green while the timer runs, which sets it apart from the groups, neutral while
-   paused. Its label (a dot and "Active timer") on the first line; the timed issue and, on the
-   right, the controls on the second. */
-.working-issues-active-timer {
+/* The Active timer, below the weekly progress (at the top of the Weekly Summary and Worklog
+   History), spaced by its view's gap: a compact container with a thin border, the inner
+   containers' radius, and no background; its border tinted green while the timer runs, neutral
+   while paused. Its label (a dot and "Active timer") on the first line; the timed issue and, on
+   the right, the controls on the second. */
+.active-timer {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 0 18px 12px;
   padding: 10px 12px;
   border: 1px solid var(--success-border);
   border-radius: var(--radius-md);
   cursor: default;
 }
 
-.working-issues-active-timer.is-paused {
+.active-timer.is-paused {
   border-color: var(--border-color);
 }
 
-.working-issues-active-timer-row {
+.active-timer-row {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.working-issues-active-timer-label {
+.active-timer-label {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -2807,7 +3110,7 @@ body {
   white-space: nowrap;
 }
 
-.working-issues-active-timer-label::before {
+.active-timer-label::before {
   content: '';
   width: 8px;
   height: 8px;
@@ -2815,13 +3118,13 @@ body {
   background-color: currentColor;
 }
 
-.working-issues-active-timer.is-paused .working-issues-active-timer-label {
+.active-timer.is-paused .active-timer-label {
   color: var(--text-subtle);
 }
 
 /* The timer controls, on the right: the elapsed time, Pause (or Resume), and Stop, as in the timed
    issue's row. They never wrap or shrink. */
-.working-issues-timer {
+.active-timer-controls {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -2829,19 +3132,19 @@ body {
   white-space: nowrap;
 }
 
-.working-issues-timer.hidden {
+.active-timer-controls.hidden {
   display: none;
 }
 
 /* The Active timer's elapsed time stands out more than a row's */
-.working-issues-timer .working-issue-elapsed {
+.active-timer-controls .working-issue-elapsed {
   margin-right: 4px;
   font-size: 15px;
 }
 
 /* The timed issue, on the second line before the controls: its key badge, then its summary in
    muted text; it takes the room left, and a long summary truncates (the key never does). */
-.working-issues-timer-summary {
+.active-timer-summary {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
@@ -2851,16 +3154,21 @@ body {
   color: var(--text-subtle);
 }
 
-.working-issues-timer,
-.working-issues-timer-summary .issue-key-badge {
+.active-timer-controls,
+.active-timer-summary .issue-key-badge {
   flex-shrink: 0;
 }
 
-.working-issues-timer-summary-text {
+.active-timer-summary-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The Active timer's site, when it runs on another Jira connection than the one in use */
+.active-timer-site {
+  flex-shrink: 0;
 }
 
 /* Running: green; paused: muted (below) */
@@ -3907,11 +4215,11 @@ body {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
 
-  .working-issues-timer {
+  .active-timer-controls {
     gap: 6px;
   }
 
-  .working-issues-timer .working-issue-elapsed {
+  .active-timer-controls .working-issue-elapsed {
     margin-right: 2px;
     font-size: 13px;
   }
@@ -3989,6 +4297,16 @@ body {
   .worklog-side {
     grid-column: 2;
     grid-row: 1;
+  }
+
+  /* The summary has its own row here: Edited simply takes its place beside the duration, from the
+     issue key's column, which has room to spare. */
+  .worklog-duration-row {
+    margin-left: 0;
+  }
+
+  .worklog-item:has(.worklog-edited-badge) .issue-summary {
+    padding-right: 0;
   }
 }
 
@@ -5469,6 +5787,107 @@ body {
   margin-top: 14px;
 }
 
+/* The saved Jira connections (src/ui/connectionList.js): shown in place of the form that edits one */
+.connection-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.connection-list-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.connection-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-card);
+}
+
+.connection-item.is-active {
+  border-color: var(--primary-border);
+  background-color: var(--primary-light);
+}
+
+.connection-item.is-editing {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+/* The card's first row, on every card: the connection on the left, its edition badge on the right.
+   The In use mark and the buttons follow on the row below, at the right. */
+.connection-item-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.connection-item-main .stat-badge {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.connection-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.connection-item-host {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connection-item-meta {
+  font-size: 11px;
+  color: var(--text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connection-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.connection-item-in-use {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary);
+  padding: 0 4px;
+}
+
+.connection-add-btn {
+  align-self: flex-start;
+}
+
+.connection-form-title {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .connection-chevron {
     transition: none;
@@ -6789,4 +7208,132 @@ select:disabled {
 [data-theme="light"] .theme-toggle__knob {
   transform: translateX(26px);
   background: #f59e0b;
+}
+
+/* ==========================================================================
+   Time Off (Settings; src/ui/timeOffSettings.js): the periods, like Additional Assignment Fields'
+   list, each with Edit and Delete; the form below them, while adding or editing one.
+   ========================================================================== */
+
+.time-off-hint {
+  margin: 0 0 10px;
+}
+
+.time-off-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.time-off-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 6px 8px 12px;
+  background-color: var(--bg-card-highlight);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.time-off-item.is-editing {
+  border-color: var(--primary-border);
+}
+
+.time-off-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.time-off-item-dates {
+  font-weight: 600;
+}
+
+.time-off-item-meta,
+.time-off-item-description {
+  font-size: 12px;
+  color: var(--text-subtle);
+  overflow-wrap: anywhere;
+}
+
+.time-off-item-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.time-off-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-subtle);
+  cursor: pointer;
+}
+
+.time-off-action-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.time-off-action-btn:hover {
+  color: var(--text-main);
+  background-color: var(--bg-hover);
+}
+
+.time-off-delete-btn:hover {
+  color: var(--danger);
+}
+
+.time-off-action-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.time-off-form {
+  margin: 0 0 10px;
+  padding: 12px;
+  background-color: var(--bg-card-highlight);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.time-off-form-title {
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.time-off-form .time-off-field {
+  margin-bottom: 10px;
+}
+
+.time-off-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.time-off-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.time-off-status {
+  margin-top: 8px;
+  color: var(--danger);
 }

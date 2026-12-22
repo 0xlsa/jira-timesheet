@@ -6,7 +6,7 @@
 import { h, svg, fragment } from './dom.js';
 import { isEditableWorklog } from '../worklog/worklogEdit.js';
 import { summarizeByIssue } from '../worklog/timeDistribution.js';
-import { formatDuration, formatClockTime, getIsoWeekOfWeek } from '../worklog/worklogUtils.js';
+import { formatDuration, formatClockTime, formatShortDate, getIsoWeekOfWeek } from '../worklog/worklogUtils.js';
 import { elapsedSeconds, isSameIssue, isPaused } from '../timer/timeTrackingStore.js';
 import { formatPendingTotal, pendingTabTotals, renderPendingWorklogs, siteBaseUrl } from './pendingWorklogs.js';
 import { renderSavedIndicator, savedRowAttributes } from './savedHighlight.js';
@@ -14,6 +14,7 @@ import { renderTimerIcon } from './timerIcon.js';
 import { ALL_VIEW_ID, ALL_VIEW_NAME, dropPosition } from '../jira/customViews.js';
 import { tabAddButton, tabEditButton } from './tabBarButtons.js';
 import { countryFlag, indicatorCountries } from '../holidays/holidayIcons.js';
+import { timeOffLabel } from '../worklog/timeOff.js';
 
 // Daily duration that fills a weekday card's indicator bar on a day without a target (visual only).
 // A day with a target fills it at its target.
@@ -113,7 +114,7 @@ export function commentParagraphs(comment) {
  * @param {boolean} [options.canLogWork=false] - Show the log work (plus) button for the worklog's issue
  * @param {boolean} [options.deletable=false] - Show the delete (trash) button
  * @param {boolean} [options.saved=false] - Just saved: a check before the summary (src/ui/savedHighlight.js)
- * @param {'24h' | '12h'} [options.timeFormat='24h'] - How its start time is shown (formatClockTime())
+ * @param {'24h' | '12h'} [options.timeFormat='24h'] - How its start time (and edit time, in the Edited badge's tooltip) is shown (formatClockTime())
  * @returns {DocumentFragment}
  */
 export function renderWorklogItem(wl, baseUrl, { editable = false, canLogWork = false, deletable = false, saved = false, timeFormat } = {}) {
@@ -145,7 +146,16 @@ export function renderWorklogItem(wl, baseUrl, { editable = false, canLogWork = 
       wl.comment && h('div', { class: 'worklog-comment' },
         commentParagraphs(wl.comment).map((paragraph) => h('p', { class: 'worklog-comment-paragraph' }, paragraph)))),
     h('div', { class: 'worklog-side' },
-      h('span', { class: 'worklog-duration-badge' }, wl.formattedDuration),
+      // Changed in Jira after it was created: Edited to the left of the duration, on its row and
+      // quieter than it. Otherwise the duration alone, as always.
+      wl.edited
+        ? h('div', { class: 'worklog-duration-row' },
+          h('span', {
+            class: 'worklog-edited-badge',
+            title: wl.editedAt ? `Edited ${formatShortDate(wl.editedAt)}, ${formatClockTime(wl.editedAt, timeFormat)}` : 'Edited'
+          }, 'Edited'),
+          h('span', { class: 'worklog-duration-badge' }, wl.formattedDuration))
+        : h('span', { class: 'worklog-duration-badge' }, wl.formattedDuration),
       (canLogWork || editable || deletable) && h('div', { class: 'worklog-actions' },
         canLogWork && h('button', { type: 'button', class: 'worklog-log-btn', 'data-worklog-id': worklogId, 'aria-label': `Log work on ${issueKey}`, title: 'Log work' },
           buttonIcon(
@@ -357,8 +367,6 @@ function renderWorkingIssue(issue, baseUrl, canLogWork, timer, index, scope = ''
 /**
  * Fills the Active timer's controls: the elapsed time with Pause (Resume while paused) and Stop,
  * the same buttons and handlers as the timed issue's row; or nothing (hidden) when no timer runs.
- * They're outside the header button and the section's body, so they work while the section is
- * collapsed and a click on one doesn't expand or collapse it.
  * @param {HTMLElement} controls
  * @param {object} [timer]
  */
@@ -388,20 +396,39 @@ function renderHeaderTimer(controls, timer) {
 }
 
 /**
- * Fills My Work's Active timer container (renderWorkingIssues()): its label ("Active timer", or
- * "Timer paused"), the timer's controls (renderHeaderTimer()), and the timed issue
- * (renderHeaderTimerSummary()); or hides it while no timer is active.
+ * Fills the Active timer (renderWeek() puts it below the weekly progress, or at the top of the
+ * Weekly Summary and Worklog History): its label ("Active timer", or "Timer paused") on the first
+ * line; the timed issue (renderHeaderTimerSummary()) and its controls (renderHeaderTimer()) on the
+ * second. Hidden, and empty, while no timer is active. The first call builds its contents; later
+ * calls on the same container update them in place, and a control that had focus (Pause becoming
+ * Resume) gives it to its replacement, or, once the timer stops, to the selected week view's tab.
  * @param {HTMLElement} container
- * @param {object} [timer]
- * @param {string} baseUrl
+ * @param {object} [timer] - renderWorkingIssues()'s `timer` options
+ * @param {string} baseUrl - The connected Jira site's URL, for the issue key's link
  */
-function renderActiveTimer(container, timer, baseUrl) {
+export function renderActiveTimer(container, timer, baseUrl = '') {
+  if (!container.querySelector('.active-timer-label')) {
+    container.replaceChildren(
+      h('span', { class: 'active-timer-label' }),
+      h('div', { class: 'active-timer-row' },
+        h('div', { class: 'active-timer-summary hidden' }),
+        h('span', { class: 'active-timer-controls hidden' })));
+  }
+  const active = container.ownerDocument?.activeElement;
+  const focusKey = container.contains(active) ? active?.closest?.('[data-focus-key]')?.dataset.focusKey : null;
+
   const running = timer?.running;
   container.classList.toggle('hidden', !running);
   container.classList.toggle('is-paused', Boolean(running) && isPaused(running));
-  container.querySelector('.working-issues-active-timer-label').textContent = !running ? '' : isPaused(running) ? 'Timer paused' : 'Active timer';
-  renderHeaderTimer(container.querySelector('.working-issues-timer'), timer);
-  renderHeaderTimerSummary(container.querySelector('.working-issues-timer-summary'), timer, baseUrl);
+  container.querySelector('.active-timer-label').textContent = !running ? '' : isPaused(running) ? 'Timer paused' : 'Active timer';
+  renderHeaderTimer(container.querySelector('.active-timer-controls'), timer);
+  renderHeaderTimerSummary(container.querySelector('.active-timer-summary'), timer, baseUrl);
+
+  if (focusKey) {
+    const target = [...container.querySelectorAll('[data-focus-key]')].find((el) => el.dataset.focusKey === focusKey) ||
+      container.closest('.week-views')?.querySelector('.view-tab[aria-selected="true"]');
+    target?.focus();
+  }
 }
 
 /**
@@ -419,12 +446,16 @@ function renderHeaderTimerSummary(line, timer, baseUrl) {
     line.removeAttribute('title');
     return;
   }
-  const issueBaseUrl = running.site && running.site !== timer.site ? siteBaseUrl(running.site) : baseUrl;
-  line.setAttribute('title', running.issueSummary ? `${running.issueKey}: ${running.issueSummary}` : running.issueKey);
+  const otherSite = Boolean(running.site) && running.site !== timer.site;
+  const issueBaseUrl = otherSite ? siteBaseUrl(running.site) : baseUrl;
+  const otherHost = otherSite ? siteBaseUrl(running.site).replace(/^https?:\/\//, '') : '';
+  line.setAttribute('title', `${running.issueSummary ? `${running.issueKey}: ${running.issueSummary}` : running.issueKey}${otherSite ? ` (on ${otherHost})` : ''}`);
   line.replaceChildren(fragment(
     h('a', { href: issueBrowseUrl(issueBaseUrl, running.issueKey), target: '_blank', rel: 'noopener noreferrer', class: 'issue-key-badge', title: `Open ${running.issueKey} in Jira` },
       running.issueKey),
-    Boolean(running.issueSummary) && h('span', { class: 'working-issues-timer-summary-text' }, running.issueSummary)));
+    // A timer started on another Jira connection stays with it: its time goes to that one's Worklog Queue.
+    otherSite && h('span', { class: 'pending-flag active-timer-site' }, otherHost),
+    Boolean(running.issueSummary) && h('span', { class: 'active-timer-summary-text' }, running.issueSummary)));
 }
 
 /**
@@ -468,7 +499,7 @@ function uniqueIssues(issues) {
  * @param {() => void} [options.timer.onResume] - Called when the paused issue's Resume button is clicked
  * @param {object} [options.pending] - The pending worklogs; with them, the expanded section has a My
  *   Issues group and a Pending Worklogs group, one below the other (the header, collapsed or not, stays the same)
- * @param {Array<object>} options.pending.entries - `timeTracking.pending`, as stored
+ * @param {Array<object>} options.pending.entries - The connected site's pending worklogs (`timeTracking.pending`, as stored)
  * @param {string} options.pending.site - The connected Jira site's ID
  * @param {(id: string) => void} options.pending.onEdit - Called with a pending worklog's ID from its Edit button
  * @param {(id: string) => void} options.pending.onDiscard - Called with a pending worklog's ID from its Discard button
@@ -548,22 +579,13 @@ export function renderWorkingIssues(section, { state, expanded, baseUrl = '', on
     header.addEventListener('click', (event) => {
       if (!event.target.closest('button, a')) toggle.click();
     });
-    // The active timer, a container of its own between the header and the groups (outside the
-    // section's body, so it shows while the section is collapsed): what it is and its controls on
-    // the first line, the timed issue on the second. Hidden while no timer is active.
-    const activeTimer = h('div', { class: 'working-issues-active-timer hidden', role: 'group', 'aria-label': 'Active timer' },
-      h('span', { class: 'working-issues-active-timer-label' }),
-      h('div', { class: 'working-issues-active-timer-row' },
-        h('div', { class: 'working-issues-timer-summary hidden' }),
-        h('span', { class: 'working-issues-timer hidden' })));
-    section.replaceChildren(header, activeTimer, h('div', { id: 'workingIssuesBody', class: 'working-issues-body' }),
+    section.replaceChildren(header, h('div', { id: 'workingIssuesBody', class: 'working-issues-body' }),
       // Kept across renders, so what it says (a view moved) is announced once.
       h('span', { id: 'workingIssuesAnnouncer', class: 'sr-only', role: 'status' }));
   }
 
-  // Rebuilding the header's timer controls or the body replaces the button that had focus (Pause
-  // becomes Resume, Start becomes Stop, a group re-renders): give focus to the new one with the same
-  // focus key.
+  // Rebuilding the body replaces the button that had focus (Start becomes Stop, a group
+  // re-renders): give focus to the new one with the same focus key.
   const focusKey = section.ownerDocument?.activeElement?.closest?.('[data-focus-key]')?.dataset.focusKey;
 
   // What a view move says, when it changes (a group move says its own, in place, between renders).
@@ -580,8 +602,6 @@ export function renderWorkingIssues(section, { state, expanded, baseUrl = '', on
 
   toggle.querySelector('.working-issues-indicator').replaceChildren(fragment(
     state.status === 'loading' && h('span', { class: 'working-issues-spinner', 'aria-hidden': 'true' })));
-  renderActiveTimer(section.querySelector('.working-issues-active-timer'), timer, baseUrl);
-  section.classList.toggle('has-timer', Boolean(timer?.running));
 
   const retryButton = state.status === 'error' && onRetry
     ? h('button', { type: 'button', class: 'btn btn-secondary btn-sm working-issues-retry' }, 'Retry')
@@ -649,9 +669,7 @@ export function renderWorkingIssues(section, { state, expanded, baseUrl = '', on
           el.getAttribute('aria-selected') === 'true') : null) ||
       // A view's button that's gone (Retry once it worked, Edit view once the field is back, a row of
       // results searched again): the selected view's tab.
-      (focusKey.startsWith('view-') ? all.find((el) => el.getAttribute('role') === 'tab' && el.getAttribute('aria-selected') === 'true') : null) ||
-      // The header's controls go when the timer stops: back to the header button.
-      (focusKey.startsWith('header-timer') ? toggle : null);
+      (focusKey.startsWith('view-') ? all.find((el) => el.getAttribute('role') === 'tab' && el.getAttribute('aria-selected') === 'true') : null);
     target?.focus();
   }
 }
@@ -1404,17 +1422,74 @@ export function updateHolidays(container, week, holidays, { countryName } = {}) 
 }
 
 /**
+ * Marks a weekday card as time off: a subtle striped background (`is-time-off`), and the reason in
+ * its tooltip ("Time off: Annual Leave · Trip"). The icon after the weekday name (and its holidays'
+ * flags) is the card's own (timeOffMarker()). Display only: the target it takes off is
+ * evaluateWeek()'s (src/worklog/workingHours.js), shown by showDayTarget().
+ *
+ * @param {HTMLElement} dayCard
+ * @param {{ dayName: string, formattedDate: string }} day
+ * @param {Array<{ reason: string, description: string }> | undefined} periods - The day's time off
+ */
+function showTimeOff(dayCard, day, periods) {
+  const label = periods?.length ? `Time off: ${timeOffLabel(periods)}` : '';
+  dayCard.classList.toggle('is-time-off', Boolean(label));
+  if (label) dayCard.dataset.timeOffNote = label;
+  else delete dayCard.dataset.timeOffNote;
+  setDayCardTitle(dayCard, day);
+}
+
+/**
+ * A time off day's icon, after the weekday name and its holidays' flags, labeled with the reason.
+ * @param {Array<{ reason: string, description: string }>} periods
+ */
+function timeOffMarker(periods) {
+  return h('span', { class: 'day-time-off', role: 'img', 'aria-label': `Time off: ${timeOffLabel(periods)}` },
+    timeOffIcon('day-time-off-icon'));
+}
+
+/**
+ * The time off icon: a calendar with a cross.
+ * @param {string} className
+ */
+function timeOffIcon(className) {
+  return svg('svg', { class: className, ...ICON_STROKE, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+    svg('rect', { x: '3', y: '4', width: '18', height: '18', rx: '2' }),
+    svg('line', { x1: '16', y1: '2', x2: '16', y2: '6' }),
+    svg('line', { x1: '8', y1: '2', x2: '8', y2: '6' }),
+    svg('line', { x1: '3', y1: '10', x2: '21', y2: '10' }),
+    svg('line', { x1: '10', y1: '14', x2: '14', y2: '18' }),
+    svg('line', { x1: '14', y1: '14', x2: '10', y2: '18' }));
+}
+
+/**
  * A weekday card's tooltip: its date, then its target, when it has one.
  * @param {HTMLElement} dayCard
  * @param {{ dayName: string, formattedDate: string }} day
  */
 function setDayCardTitle(dayCard, day) {
-  dayCard.title = [`${day.dayName}, ${day.formattedDate}`, dayCard.dataset.targetNote].filter(Boolean).join('\n');
+  dayCard.title = [`${day.dayName}, ${day.formattedDate}`, dayCard.dataset.timeOffNote, dayCard.dataset.targetNote].filter(Boolean).join('\n');
 }
 
 const formatTotal = (seconds) => formatDuration(seconds, { padZeroMinutes: true, alwaysShowHours: true });
 // The weekly progress footer's target and remaining time: "32h", "10h 15m", "45m", "0h".
 const formatCompact = (seconds) => formatDuration(seconds, { zeroLabel: '0h' });
+
+/**
+ * Today's target, for the weekly progress footer, from the same evaluation as its weekday card:
+ * "6h today", or why there's none ("Public holiday", "Non-working day"); null when the week shown
+ * doesn't have today.
+ * @param {{ days: Map<string, { timing: string, targetSeconds: number, holidayOff: boolean }> }} targets - From evaluateWeek()
+ * @returns {{ label: string, title: string } | null}
+ */
+function todayTarget(targets) {
+  const today = [...targets.days.values()].find((day) => day.timing === 'today');
+  if (!today) return null;
+  if (today.targetSeconds > 0) return { label: `${formatCompact(today.targetSeconds)} daily target`, title: `Today's target: ${formatTotal(today.targetSeconds)}` };
+  if (today.holidayOff) return { label: 'Public holiday', title: 'Today is a public holiday: no target' };
+  if (today.timeOff) return { label: 'Time off', title: 'Today is time off: no target' };
+  return { label: 'Non-working day', title: 'Today is a non-working day: no target' };
+}
 
 /**
  * What's left to log of a week's target, in seconds: never less than 0, once it's reached or passed.
@@ -1428,7 +1503,10 @@ const remainingSeconds = (targets) => Math.max(0, -targets.differenceSeconds);
  * @param {{ status: string, loggedSeconds: number, targetSeconds: number, holidayOff: boolean }} target
  */
 function targetNote(target) {
-  if (target.status === 'off') return target.holidayOff ? 'Public holiday · No target' : 'Non-working day · No target';
+  if (target.status === 'off') {
+    if (target.holidayOff) return 'Public holiday · No target';
+    return target.timeOff ? 'Time off · No target' : 'Non-working day · No target';
+  }
   return `${formatTotal(target.loggedSeconds)} of ${formatTotal(target.targetSeconds)} · ${TARGET_STATUS_LABELS[target.status]}`;
 }
 
@@ -1445,7 +1523,8 @@ export function setTargetStatusClass(element, status) {
 
 /**
  * Shows a day's standing against its target on its card: the duration's and progress bar's color
- * (a class, `target-<status>`), the bar filled at the target, and the tooltip and spoken status.
+ * (a class, `target-<status>`), the bar filled at the target, and the tooltip and spoken status. A
+ * working day a counted public holiday takes off is greyed out, as a weekend is (`is-holiday-off`).
  * Without a target (`target` undefined: the week isn't loaded, or there are no targets), the card
  * is as it's always been, its bar full at 8 hours.
  *
@@ -1455,6 +1534,8 @@ export function setTargetStatusClass(element, status) {
  */
 function showDayTarget(dayCard, day, target) {
   setTargetStatusClass(dayCard, target?.status);
+  // A working day a public holiday of the primary holiday country takes off: greyed out like a weekend.
+  dayCard.classList.toggle('is-holiday-off', Boolean(target?.holidayOff));
   const full = target?.targetSeconds > 0 ? target.targetSeconds : DAY_INDICATOR_FULL_SECONDS;
   const fillPercent = Math.min(100, (day.totalDurationSeconds / full) * 100);
   dayCard.querySelector('.day-indicator-fill')?.setAttribute('style', `width: ${fillPercent.toFixed(1)}%`);
@@ -1589,17 +1670,16 @@ function renderWeekProgress(targets) {
       h('span', { class: 'week-progress-status' })),
     h('div', { class: 'week-progress-track', role: 'progressbar', 'aria-labelledby': 'weekProgressTitle', 'aria-valuemin': '0', 'aria-valuemax': '100' },
       h('span', { class: 'week-progress-fill' })),
-    // One line: what's logged and the difference from the schedule on the left, the target and
-    // what remains of it on the right (remaining first). On a narrow window the target and remaining time go under
-    // the rest, whole and still on the right, and the difference under what's logged, its separator
-    // with it (clipped there, options.css), never past the card.
+    // The footer, in two columns: what's logged, the difference from the schedule under it; on the
+    // right, what remains of the target, the weekly target and today's under it. On a window too
+    // narrow for both, the right column goes under the left, still on the right.
     h('div', { class: 'week-progress-details' },
-      h('span', { class: 'week-progress-summary' },
+      h('div', { class: 'week-progress-summary' },
         h('span', { class: 'week-progress-logged' }),
-        h('span', { class: 'week-progress-change' },
-          h('span', { class: 'week-progress-separator', 'aria-hidden': 'true' }, '\u00b7'),
-          h('span', { class: 'week-progress-difference' }))),
-      h('span', { class: 'week-progress-target' })));
+        h('span', { class: 'week-progress-difference' })),
+      h('div', { class: 'week-progress-target' },
+        h('span', { class: 'week-progress-remaining' }),
+        h('span', { class: 'week-progress-targets' }))));
   fillWeekProgress(progress, targets);
   return progress;
 }
@@ -1608,8 +1688,9 @@ function renderWeekProgress(targets) {
  * Shows a week's progress (renderWeekProgress()), or hides it without targets.
  * - The bar: what's logged as a share of the week's target, never past full; its tooltip and
  *   spoken value give the real percentage, over 100% too.
- * - What remains of the target, then the target ("10h 15m remaining · 32h target"; "0h remaining" once it's
- *   reached or passed), in the compact style ("32h", not "32h 00m").
+ * - What remains of the target, then the target and today's ("10h 15m remaining", "32h weekly
+ *   target · 6h 24m daily target"; "0h remaining" once it's reached or passed), in the compact style
+ *   ("32h", not "32h 00m").
  * - The status and difference: what's logged against what's expected so far (the days over, and
  *   today as far as it's logged; the whole week once it's over): "+2h 52m extra time", "−2h 52m behind schedule", or just "On
  *   target" (within the tolerance, the difference is negligible). A week still to come says so
@@ -1633,14 +1714,18 @@ function fillWeekProgress(progress, targets) {
   fillTargetBar(progress.querySelector('.week-progress-track'), targets, hasTarget);
 
   progress.querySelector('.week-progress-logged').textContent = `${formatTotal(loggedSeconds)} logged`;
-  // What's left to log of the week's target, then the target.
-  progress.querySelector('.week-progress-target').textContent = hasTarget
-    ? `${formatCompact(remainingSeconds(targets))} remaining \u00b7 ${formatCompact(expectedSeconds)} target`
-    : '';
+  // What's left to log of the week's target, then, secondary, the target and today's (while the
+  // week shown has today); no right column at all without a target.
+  const today = hasTarget ? todayTarget(targets) : null;
+  progress.querySelector('.week-progress-target').classList.toggle('hidden', !hasTarget);
+  progress.querySelector('.week-progress-targets').replaceChildren(fragment(hasTarget && [
+    `${formatCompact(expectedSeconds)} weekly target`,
+    today && h('span', { class: 'week-progress-today', title: today.title }, ` \u00b7 ${today.label}`)
+  ]));
+  progress.querySelector('.week-progress-remaining').textContent = hasTarget ? `${formatCompact(remainingSeconds(targets))} remaining` : '';
 
   const difference = progress.querySelector('.week-progress-difference');
   difference.classList.toggle('hidden', !schedule);
-  progress.querySelector('.week-progress-change').classList.toggle('hidden', !schedule);
   if (!schedule) {
     difference.textContent = '';
     difference.removeAttribute('title');
@@ -2040,8 +2125,8 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
 }
 
 /**
- * Renders the week's views, Daily (the 7 weekday cards, the week's progress, and the selected day's
- * worklog panel) and Weekly Summary, below the tabs that choose between them, then the My Work
+ * Renders the week's views, Daily (the 7 weekday cards, the week's progress, the Active timer, and
+ * the selected day's worklog panel) and Weekly Summary, below the tabs that choose between them, then the My Work
  * section into `container`. Daily totals and weekly totals are never modified by changing the selection.
  *
  * @param {HTMLElement} container
@@ -2063,10 +2148,17 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  * @param {Map<string, { icon: string, label: string, holidays?: Array<{ name: string, countryCodes: string[] }> }>} [options.holidays] -
  *   Public holidays shown as flags after a weekday's name, by date key (src/holidays/publicHolidays.js); display only
  * @param {(countryCode: string) => string} [options.holidayCountryName] - A country's name, for the holidays' tooltip
+ * @param {Map<string, Array<{ reason: string, description: string }>>} [options.timeOff] - The connection's
+ *   time off, by date key (src/worklog/timeOff.js timeOffByDate()): marked on the weekday cards and
+ *   named in the selected day's panel; display only (the targets come with `targets`)
  * @param {boolean} [options.dayExpanded] - Whether the selected day's panel shows its worklogs;
  *   collapsed otherwise. One state for every day.
  * @param {(expanded: boolean) => void} [options.onToggleDay] - Called after the selected day's
  *   panel header expands or collapses it
+ * @param {boolean} [options.weekExpanded=true] - Whether the Daily view shows the weekday cards
+ *   under the tabs; collapsed, only the tabs (and everything below stays as it is)
+ * @param {(expanded: boolean) => void} [options.onToggleWeek] - Called after the chevron right of the
+ *   view tabs expands or collapses the weekday cards
  * @param {'worklogs' | 'summary'} [options.dayTab] - The selected day's tab: its worklogs one by
  *   one (the default), or its time by issue. One tab for every day.
  * @param {(tab: 'worklogs' | 'summary') => void} [options.onSelectDayTab] - Called after another
@@ -2080,8 +2172,9 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  * @param {(issue: { issueId: string, issueKey: string, issueSummary: string }) => void} [options.onLogWorkOnIssue] -
  *   Called with an issue when its log work (plus) button in the Weekly Summary is clicked; no such
  *   buttons without it
- * @param {object} [options.timer] - The timer, as renderWorkingIssues()'s `timer`: each Weekly
- *   Summary issue gets My Work's timer controls; none without it (updateWeekSummaryTimer() updates them)
+ * @param {object} [options.timer] - The timer, as renderWorkingIssues()'s `timer`: the Active timer
+ *   (renderActiveTimer(), which updates it), and each Weekly Summary issue's timer controls, as in
+ *   My Work; none without it (updateWeekSummaryTimer() updates them)
  * @param {object | null} [options.targets] - The week's targets and balance, from evaluateWeek()
  *   (src/worklog/workingHours.js): each card's color against its day's target, the Daily view's
  *   weekly progress, and the Weekly Summary's overview. Without them (the week isn't loaded, or
@@ -2090,7 +2183,7 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  *   updateTargets() updates them in place.
  * @param {'24h' | '12h'} [options.timeFormat='24h'] - How the worklogs' start times are shown
  */
-export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, dayExpanded = false, onToggleDay, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat, history }) {
+export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, timeOff, dayExpanded = false, onToggleDay, weekExpanded = true, onToggleWeek, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat, history }) {
   const shownProgress = container.querySelector('.week-progress');
   const previousProgress = shownProgress && !shownProgress.classList.contains('hidden')
     ? shownProgress.querySelector('.week-progress-fill')?.getAttribute('style') ?? null
@@ -2103,6 +2196,7 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
 
   // 1. Weekday cards strip
   const strip = document.createElement('div');
+  strip.id = 'weekStrip';
   strip.className = 'week-strip';
   strip.setAttribute('role', 'tablist');
   strip.setAttribute('aria-label', 'Days of the week');
@@ -2122,7 +2216,9 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
       h('span', { class: 'day-card-top' },
         h('span', { class: 'day-name' }, day.shortDayName),
         // The public holidays' flags, right after the weekday name (filled by showHoliday()).
-        h('span', { class: 'day-holidays' })),
+        h('span', { class: 'day-holidays' }),
+        // The time off icon, after the flags, on a day off only.
+        timeOff?.get(day.dateKey) && timeOffMarker(timeOff.get(day.dateKey))),
       // The day number, with the Today badge on the right of its row.
       h('span', { class: 'day-date-row' },
         h('span', { class: 'day-date' }, String(day.dayOfMonth)),
@@ -2137,15 +2233,39 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
 
     showDayTarget(dayCard, day, targets?.days.get(day.dateKey));
     showHoliday(dayCard, day, holidays?.get(day.dateKey), holidayCountryName);
+    showTimeOff(dayCard, day, timeOff?.get(day.dateKey));
 
     dayCard.addEventListener('click', () => onSelectDay(day.dateKey));
     strip.appendChild(dayCard);
   });
 
-  // The Daily view: the weekday cards, the week's progress (hidden without targets), then the
-  // selected day's panel.
+  // The chevron right of the view tabs shows or hides the weekday cards (only in Daily, the one view
+  // with them); collapsed, nothing takes their place.
+  const weekToggle = h('button', { type: 'button', class: 'week-strip-toggle', 'aria-controls': 'weekStrip', 'aria-label': 'Days of the week' },
+    svg('svg', { class: 'week-strip-chevron', ...ICON_STROKE, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svg('polyline', { points: '6 9 12 15 18 9' })));
+  let isDailyShown = true;
+  const showStrip = () => strip.classList.toggle('hidden', !isDailyShown || weekToggle.getAttribute('aria-expanded') !== 'true');
+  const setWeekExpanded = (expanded) => {
+    weekToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    weekToggle.title = expanded ? 'Collapse the days of the week' : 'Expand the days of the week';
+    weekToggle.classList.toggle('is-collapsed', !expanded);
+    showStrip();
+  };
+  weekToggle.addEventListener('click', () => {
+    const expanded = weekToggle.getAttribute('aria-expanded') !== 'true';
+    setWeekExpanded(expanded);
+    onToggleWeek?.(expanded);
+  });
+  setWeekExpanded(weekExpanded);
+
+  // The Daily view: the week's progress (hidden without targets), the Active timer (hidden while no
+  // timer is active), then the selected day's panel. Its weekday cards are above, with the tabs.
+  const progress = renderWeekProgress(targets);
+  const activeTimer = h('div', { id: 'activeTimer', class: 'active-timer hidden', role: 'group', 'aria-label': 'Active timer' });
+  renderActiveTimer(activeTimer, timer, baseUrl);
   const dailyView = h('div', { id: 'dailyView', class: 'week-view-panel', role: 'tabpanel', 'aria-labelledby': 'viewTab-daily' },
-    strip, renderWeekProgress(targets));
+    progress, activeTimer);
 
   // 2. Selected-day worklogs panel
   const panel = document.createElement('section');
@@ -2154,6 +2274,7 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
   panel.setAttribute('role', 'tabpanel');
 
   const countLabel = `${selectedDay.worklogCount} ${selectedDay.worklogCount === 1 ? 'worklog' : 'worklogs'}`;
+  const selectedTimeOff = timeOff?.get(selectedDay.dateKey);
   const addButton = onAddWorklog && h('button', {
     // Logs work on today, whichever day is selected (the panel's date can be changed there).
     type: 'button', class: 'day-add-btn', 'data-date-key': selectedDay.dateKey, title: 'Add worklog', 'aria-label': 'Add worklog'
@@ -2170,7 +2291,10 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
       svg('polyline', { points: '6 9 12 15 18 9' })),
     h('span', { class: 'day-panel-titles' },
       h('span', { class: 'day-panel-title' }, `${selectedDay.dayName}, ${LONG_DATE_FORMAT.format(selectedDay.date)}`),
-      h('span', { class: 'day-panel-meta' }, `${countLabel} \u2022 ${selectedDay.formattedTotal} total`)));
+      h('span', { class: 'day-panel-meta' }, `${countLabel} \u2022 ${selectedDay.formattedTotal} total`),
+      // The day's time off and its reason, when it's one: "Time off · Annual Leave · Trip".
+      selectedTimeOff && h('span', { class: 'day-panel-time-off' },
+        timeOffIcon('day-panel-time-off-icon'), `Time off \u00b7 ${timeOffLabel(selectedTimeOff)}`)));
   toggle.addEventListener('click', () => {
     const expanded = toggle.getAttribute('aria-expanded') !== 'true';
     setDayPanelExpanded(panel, expanded);
@@ -2253,10 +2377,31 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
   // Worklog History, the worklogs submitted recently, whatever week is shown.
   const historyView = history && h('div', { id: 'worklogHistoryView', class: 'week-view-panel worklog-history-view', role: 'tabpanel', 'aria-labelledby': 'viewTab-history' },
     history.element);
+  // The one Active timer follows the selected view: below the weekly progress in Daily, at the top
+  // of the Weekly Summary and of Worklog History (which have no weekly progress).
+  const viewPanels = { daily: dailyView, weekly: weeklyView, history: historyView };
+  // The weekday cards' chevron, right of the tabs, only matters in Daily: elsewhere it keeps its place
+  // (the tabs don't move) but is out of sight and reach.
+  const placeActiveTimer = (id) => {
+    if (id === 'daily') progress.after(activeTimer);
+    else viewPanels[id]?.prepend(activeTimer);
+    weekToggle.classList.toggle('is-idle', id !== 'daily');
+    isDailyShown = id === 'daily';
+    showStrip();
+  };
+  placeActiveTimer(viewPanels[view] ? view : VIEWS[0].id);
   // All of them in one card (options.css).
   container.appendChild(h('div', { class: 'week-views' },
-    renderTabs(VIEWS.filter(({ id }) => id !== 'history' || historyView), { daily: dailyView, weekly: weeklyView, history: historyView }, view, onSelectView,
-      { className: 'view-tabs', idPrefix: 'viewTab', label: 'Week views' }),
+    // The tabs and, below them in Daily, the weekday cards, in one box.
+    h('div', { class: 'week-calendar' },
+      h('div', { class: 'view-tabs-row' },
+        renderTabs(VIEWS.filter(({ id }) => id !== 'history' || historyView), viewPanels, view, (id) => {
+          placeActiveTimer(id);
+          onSelectView?.(id);
+        },
+          { className: 'view-tabs', idPrefix: 'viewTab', label: 'Week views' }),
+        weekToggle),
+      strip),
     dailyView,
     weeklyView,
     historyView));

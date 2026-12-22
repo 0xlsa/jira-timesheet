@@ -37,11 +37,17 @@ import {
   workingIssuesGroupOrderForSite, worklogGroupsForSite, normalizeWorkingIssuesGroupOrder, WORKING_ISSUES_GROUP_IDS
 } from './src/settings/settingsStore.js';
 import { createSettingsDraft, switchDraftEdition } from './src/settings/settingsDraft.js';
+import {
+  createConnectionsStore, activeConnection, connectionSite, connectionHost, editionLabel, emptyConnections, pendingCountsBySite,
+  workspacePending, CONNECTIONS_KEY, normalizeConnections
+} from './src/settings/connections.js';
+import { renderConnectionList, connectionName } from './src/ui/connectionList.js';
+import { createConnectionMenu } from './src/ui/connectionMenu.js';
 import { createPlatform, ext, isExtensionContext } from './src/compat/browser-api.js';
 import { SHOW_TIMESHEET, SETTINGS_HASH } from './src/background/launch.js';
 import { h, svg } from './src/ui/dom.js';
 import { renderConnectionStatus, STATUS_CLASSES } from './src/ui/connectionStatus.js';
-import { renderWeek, renderWorkingIssues, updateWorkingIssuesTimer, updateWeekSummaryTimer, updateHolidays, updateTargets, setTargetStatusClass, orderWorkingIssuesGroups, VIEW_TAB_SHORTCUTS, GROUP_SHORTCUTS } from './src/ui/weekView.js';
+import { renderWeek, renderWorkingIssues, renderActiveTimer, updateWorkingIssuesTimer, updateWeekSummaryTimer, updateHolidays, updateTargets, setTargetStatusClass, orderWorkingIssuesGroups, VIEW_TAB_SHORTCUTS, GROUP_SHORTCUTS } from './src/ui/weekView.js';
 import { openWorklogEditor, WORKLOG_FORM_SHORTCUTS } from './src/ui/worklogEditor.js';
 import { ISSUE_PICKER_SHORTCUTS } from './src/ui/issuePicker.js';
 import { createShortcutRegistry } from './src/ui/shortcuts.js';
@@ -55,7 +61,7 @@ import { createWorkingIssuesLoader } from './src/worklog/workingIssuesLoader.js'
 import { createWorklogHistoryLoader } from './src/worklog/worklogHistoryLoader.js';
 import { historySince } from './src/jira/worklogHistory.js';
 import { createWorklogHistoryPanel } from './src/ui/worklogHistory.js';
-import { createTimeTrackingStore, createTimeTrackingLock, siteId, isSameIssue, submissionStatus, RELEASED_CLASSIFICATION } from './src/timer/timeTrackingStore.js';
+import { createTimeTrackingStore, createTimeTrackingLock, siteId, isSameIssue, submissionStatus, RELEASED_CLASSIFICATION, DEFAULT_CLASSIFICATION } from './src/timer/timeTrackingStore.js';
 import {
   createPendingSelection, classifyPendingWorklogs, entriesIn, isClassification, resolveClassification, rowActions, settleBulkSelection
 } from './src/worklog/pendingClassification.js';
@@ -69,9 +75,12 @@ import { loadAboutInfo, renderAboutSection, renderSettingsVersion } from './src/
 import { createNagerDateClient } from './src/holidays/nagerDateClient.js';
 import { createHolidayCache } from './src/holidays/holidayCache.js';
 import { createPublicHolidays } from './src/holidays/publicHolidays.js';
-import { normalizePrimaryCountryIndicator } from './src/holidays/holidayIcons.js';
 import { createPublicHolidaysSettings } from './src/ui/publicHolidaysSettings.js';
 import { createWorkingHoursSettings, applyStatusColors } from './src/ui/workingHoursSettings.js';
+import { createTimeOffSettings } from './src/ui/timeOffSettings.js';
+import {
+  periodsForSite, timeOffByDate, periodDays, countWorkingDays, TIME_OFF_ALL_CONNECTIONS, MAX_PERIOD_DAYS
+} from './src/worklog/timeOff.js';
 import { createCalendarPreferences } from './src/ui/calendarPreferences.js';
 import { evaluateWeek, effectiveHolidayDaysOff, normalizeWorkingHours, HOLIDAYS_ALL, HOLIDAYS_NONE } from './src/worklog/workingHours.js';
 import { createAssignmentFieldsSettings } from './src/ui/assignmentFieldsSettings.js';
@@ -112,6 +121,16 @@ import { openCustomViewEditor } from './src/ui/customViewEditor.js';
 
 const platform = createPlatform();
 const settingsStore = createSettingsStore(platform.storage);
+// The saved Jira connections, each a workspace (src/settings/connections.js), changed under the
+// timer's lock so tabs never interleave their changes. Without Web Locks the timer is off, and the
+// connections are changed without the lock.
+const connectionsStore = createConnectionsStore(platform.storage, { lock: (() => {
+  try {
+    return createTimeTrackingLock();
+  } catch {
+    return undefined;
+  }
+})() });
 
 // ============================================================================
 // DOM Element References
@@ -143,6 +162,7 @@ const deploymentBadge = document.getElementById('deploymentBadge');
 const userAvatar = document.getElementById('userAvatar');
 const userName = document.getElementById('userName');
 const userInstanceHost = document.getElementById('userInstanceHost');
+const userInstanceCard = document.getElementById('userInstanceCard');
 
 // Weekly Alerts & Containers
 const unconfiguredAlert = document.getElementById('unconfiguredAlert');
@@ -195,6 +215,10 @@ const connectionToggle = document.getElementById('connectionToggle');
 const connectionBody = document.getElementById('connectionBody');
 const connectionTitle = document.getElementById('connectionTitle');
 const connectionSetupHint = document.getElementById('connectionSetupHint');
+const connectionList = document.getElementById('connectionList');
+const connectionFormTitle = document.getElementById('connectionFormTitle');
+const connectionForm = document.getElementById('connectionForm');
+const cancelConnectionBtn = document.getElementById('cancelConnectionBtn');
 
 // Public Holidays section of the Connection Settings form
 const publicHolidaysToggle = document.getElementById('publicHolidaysEnabled');
@@ -219,6 +243,16 @@ const weekStartMonday = document.getElementById('weekStartMonday');
 const weekStartSunday = document.getElementById('weekStartSunday');
 const timeFormat24h = document.getElementById('timeFormat24h');
 const timeFormat12h = document.getElementById('timeFormat12h');
+
+// Time Off section of the Settings form
+const timeOffSection = document.getElementById('timeOffSection');
+const timeOffToggle = document.getElementById('timeOffToggle');
+const timeOffBody = document.getElementById('timeOffBody');
+const timeOffSummary = document.getElementById('timeOffSummary');
+const timeOffList = document.getElementById('timeOffList');
+const timeOffForm = document.getElementById('timeOffForm');
+const timeOffAddBtn = document.getElementById('timeOffAddBtn');
+const timeOffStatus = document.getElementById('timeOffStatus');
 
 // Working Hours & Targets section of the Settings form
 const workingHoursSection = document.getElementById('workingHoursSection');
@@ -271,6 +305,10 @@ let timeFormat = normalizeTimeFormat();
 // header. Selecting a day or a week, or switching views, leaves it as it is; kept while the page
 // is open and expanded when it opens again (not stored).
 let isDayPanelExpanded = true;
+// Whether the Daily view shows the weekday cards: changed only by their chevron (right of the view
+// tabs). Switching views, selecting a day, or going to another week leaves it as it is; kept while
+// the page is open and expanded when it opens again (not stored).
+let isWeekStripExpanded = true;
 // The selected day's tab (Worklogs or Summary): one for every day, kept while the page is open
 // and back to Worklogs when it opens again (not stored).
 let selectedDayTab = 'worklogs';
@@ -297,6 +335,48 @@ const pendingActionsMenu = createPendingActionsMenu({
   container: document.body,
   findButton: (id) => daysContainer.querySelector(`.pending-menu-btn[data-pending-id="${CSS.escape(id)}"]`)
 });
+
+// The Jira Account card's connection menu (src/ui/connectionMenu.js): the saved connections, to
+// switch between, and Manage connections, which opens them in Settings.
+const connectionMenu = createConnectionMenu({
+  container: document.body,
+  anchor: userInstanceCard,
+  getRegistry: () => connections,
+  accountName,
+  onSwitch: (id) => switchConnection(id),
+  onManage: openConnectionSettings
+});
+
+// The Jira account name each connection's site showed last (its display name in Jira), for the
+// connection menu and for the Jira Account card as soon as it's switched to. Display only.
+const ACCOUNT_NAMES_KEY = 'jts-account-names';
+
+/** @returns {Record<string, string>} Account names by site */
+function readAccountNames() {
+  try {
+    const names = JSON.parse(localStorage.getItem(ACCOUNT_NAMES_KEY));
+    return names && typeof names === 'object' ? names : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Remembers the account name a site's week showed. */
+function rememberAccountName(site, name) {
+  const names = readAccountNames();
+  if (!site || !name || names[site] === name) return;
+  try {
+    localStorage.setItem(ACCOUNT_NAMES_KEY, JSON.stringify({ ...names, [site]: name }));
+  } catch {
+    // Storage full or unavailable: the menu shows the email instead.
+  }
+}
+
+/** The name shown for a connection's account: its Jira display name once seen, else its email. */
+function accountName(connection) {
+  return readAccountNames()[connectionSite(connection)] ||
+    (connection.deploymentType === 'cloud' && connection.email) || 'Jira account';
+}
 
 let currentAggregatedData = null;
 // The connection status shown in Settings (renderStatus()), to show its time again in another time
@@ -376,6 +456,19 @@ let savedSettings = null;
 // of each Jira edition, so Cloud and Data Center / Server values never overwrite each other when
 // switching editions. Only a successful save writes them to the store.
 let settingsDraft = createSettingsDraft(normalizeSettings({}));
+// The saved Jira connections and which is active (src/settings/connections.js), as last read.
+let connections = emptyConnections();
+// The connection the form edits, or null for a new one (and before any is saved).
+let editingConnectionId = null;
+// Whether Jira Connection shows the form (Edit or Add connection) rather than the list of saved
+// connections. Before any is saved, it shows the form whatever this says.
+let isConnectionFormOpen = false;
+// The connection whose Remove button asks for confirmation (a second click removes it).
+let confirmingRemovalId = null;
+// The active connection's site the page shows (applyActiveConnection()); undefined until loaded.
+let shownConnectionSite;
+// The Worklog Queue tab each connection's site showed last in this tab, so switching back restores it.
+const pendingTabsBySite = new Map();
 
 // Connection test bookkeeping. Bumping the id invalidates any in-flight test, so a
 // late result cannot mark changed settings as connected. `hasUntestedChanges`
@@ -386,6 +479,97 @@ let hasUntestedChanges = false;
 // Public holidays (src/holidays/): Nager.Date data cached in storage, the indicators shown on the
 // weekday cards, and the settings section. Display only: nothing here touches worklogs.
 const holidayCache = createHolidayCache(platform.storage, { api: createNagerDateClient() });
+// Time Off (src/worklog/timeOff.js): periods the user won't be working, for every connection or
+// one, which take their working days' targets off. One list for every connection, saved period by
+// period as it changes; the week shown follows at once. Collapsible like the other sections:
+// collapsed when the page opens.
+createCollapsibleSection({ section: timeOffSection, toggle: timeOffToggle, body: timeOffBody }, { expanded: false });
+const timeOffSettings = createTimeOffSettings({
+  list: timeOffList,
+  addButton: timeOffAddBtn,
+  form: timeOffForm,
+  status: timeOffStatus,
+  summary: timeOffSummary
+}, {
+  async onSave(period) {
+    await settingsStore.saveTimeOffPeriod(period);
+    await showSavedTimeOff();
+  },
+  async onRemove(id) {
+    await settingsStore.removeTimeOffPeriod(id);
+    await showSavedTimeOff();
+  },
+  newId: () => crypto.randomUUID(),
+  workingDays: timeOffWorkingDays
+});
+
+// Other connections' schedules, for their Time Off's working days: each one's settings and public
+// holidays (its own createPublicHolidays(), from the shared cache), by site, read when a period
+// needs them and dropped when any connection's Working Hours or Public Holidays change. The
+// connection in use's are the page's own.
+const otherSiteSchedules = new Map();
+
+/**
+ * How many of a time off period's days are working days (countWorkingDays()): by its connection's
+ * Working Hours & Targets, less the public holidays of its primary holiday country, as its targets
+ * count them. Every connection's periods use the connection in use. Null until the connection's
+ * settings are read, and for a period longer than a form allows (no holidays are loaded for it).
+ * @param {{ startDate: string, endDate: string, scope: string }} period
+ * @returns {number | null}
+ */
+function timeOffWorkingDays(period) {
+  const shown = connectionSiteShown();
+  const site = period.scope === TIME_OFF_ALL_CONNECTIONS ? shown : period.scope;
+  const schedule = site === shown ? { settings: savedSettings, holidays: publicHolidays } : scheduleForSite(site);
+  const days = periodDays(period);
+  if (!schedule?.settings || days.length > MAX_PERIOD_DAYS) return null;
+  const hours = schedule.settings.workingHours;
+  return countWorkingDays(days, hours, {
+    holidays: schedule.holidays.indicatorsFor(days.map((day) => day.dateKey)),
+    holidayDaysOff: effectiveHolidayDaysOff(hours.holidayDaysOff, schedule.settings.publicHolidays.countryCodes)
+  });
+}
+
+/**
+ * Another connection's settings and public holidays, once read; null until then (the list counts
+ * its periods' working days again when they're in).
+ * @param {string} site
+ */
+function scheduleForSite(site) {
+  if (!otherSiteSchedules.has(site)) {
+    otherSiteSchedules.set(site, null);
+    settingsStore.loadForSite(site).then((settings) => {
+      if (!otherSiteSchedules.has(site)) return;
+      const holidays = createPublicHolidays({ cache: holidayCache, onChange: () => timeOffSettings.refresh() });
+      otherSiteSchedules.set(site, { settings, holidays });
+      holidays.configure(settings.publicHolidays);
+    }, (err) => console.warn("Could not read a connection's settings for its time off:", err));
+  }
+  return otherSiteSchedules.get(site);
+}
+
+// Any connection's Working Hours or Public Holidays changed, here or in another tab: the periods'
+// working days follow (the connection in use's also through showTargets()).
+platform.watchStorage((changes) => {
+  if (!['workingHours', 'workingHoursBySite', 'publicHolidaysBySite', 'publicHolidaysEnabled', 'publicHolidaysCountries']
+    .some((key) => key in changes)) return;
+  otherSiteSchedules.clear();
+  timeOffSettings.refresh();
+});
+
+/** Reads the saved time off again, and shows it in Settings and on the week shown. */
+async function showSavedTimeOff() {
+  savedSettings = await settingsStore.load();
+  timeOffSettings.fill(savedSettings.timeOff);
+  if (currentAggregatedData) renderDays(currentAggregatedData, currentBaseUrl);
+}
+
+// Time Off changed in another tab or window: follow it here.
+platform.watchStorage((changes) => {
+  if (!('timeOff' in changes)) return;
+  showSavedTimeOff().catch((err) => console.warn('Could not read the time off:', err));
+});
+
 const publicHolidays = createPublicHolidays({
   cache: holidayCache,
   // Data that arrives after the week was rendered is added to its weekday cards in place, and the
@@ -419,7 +603,7 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
   // holidays and the banner follow (configure() loads what's needed and calls their onChange).
   async onChange(values) {
     try {
-      await settingsStore.savePublicHolidays(values);
+      await settingsStore.savePublicHolidays(values, connectionSiteShown());
       savedSettings = await settingsStore.load();
     } catch (err) {
       console.warn('Could not save the Public Holidays settings:', err);
@@ -436,7 +620,7 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
   async onPrimaryChange(countryCode) {
     const hours = { ...workingHoursSettings.value, holidayDaysOff: countryCode ?? HOLIDAYS_ALL };
     try {
-      await settingsStore.saveWorkingHours(hours);
+      await settingsStore.saveWorkingHours(hours, connectionSiteShown());
       savedSettings = await settingsStore.load();
     } catch (err) {
       console.warn('Could not save the primary holiday country:', err);
@@ -451,7 +635,7 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
   // (already) and the banner; the holidays, and which country is primary, are as they were.
   async onIndicatorChange(indicator) {
     try {
-      await settingsStore.savePrimaryCountryIndicator(indicator);
+      await settingsStore.savePrimaryCountryIndicator(indicator, connectionSiteShown());
       savedSettings = await settingsStore.load();
     } catch (err) {
       console.warn('Could not save the primary country indicator:', err);
@@ -462,7 +646,7 @@ const publicHolidaysSettings = createPublicHolidaysSettings({
   },
   async onShowNextChange(showNext) {
     try {
-      await settingsStore.saveShowNextHoliday(showNext);
+      await settingsStore.saveShowNextHoliday(showNext, connectionSiteShown());
       savedSettings = await settingsStore.load();
     } catch (err) {
       console.warn('Could not save the Show Upcoming Public Holidays setting:', err);
@@ -641,15 +825,17 @@ platform.watchStorage((changes) => {
 // The primary country indicator changed in another tab or window: mark the primary holiday
 // country with it here too.
 platform.watchStorage((changes) => {
-  if (!('primaryCountryIndicator' in changes)) return;
-  const indicator = normalizePrimaryCountryIndicator(changes.primaryCountryIndicator.newValue);
-  if (savedSettings) savedSettings = { ...savedSettings, primaryCountryIndicator: indicator };
-  // The banner, and the Countries list and its Primary country indicator in Settings.
-  showUpcomingHolidays();
+  if (!('primaryCountryIndicator' in changes) && !('publicHolidaysBySite' in changes)) return;
+  settingsStore.load().then((settings) => {
+    if (!savedSettings || settings.primaryCountryIndicator === savedSettings.primaryCountryIndicator) return;
+    savedSettings = { ...savedSettings, primaryCountryIndicator: settings.primaryCountryIndicator };
+    // The banner, and the Countries list and its Primary country indicator in Settings.
+    showUpcomingHolidays();
+  }, (err) => console.warn('Could not read the primary country indicator:', err));
 });
 
 // Working Hours & Targets (src/worklog/workingHours.js): the expected hours for each weekday, which
-// color the weekday cards and give the Weekly Summary's balance. One schedule for every Jira site.
+// color the weekday cards and give the Weekly Summary's balance. Each Jira connection has its own.
 // Saved as it changes; the week shown follows at once, in place. Collapsible like Jira Connection,
 // independently of it: collapsed when the page opens, then as the user leaves it (opening Settings
 // again doesn't reset it).
@@ -673,7 +859,7 @@ const workingHoursSettings = createWorkingHoursSettings({
     // Chosen colors show at once, everywhere, before they're saved.
     applyStatusColors(document.documentElement, hours.colors);
     try {
-      await settingsStore.saveWorkingHours(hours);
+      await settingsStore.saveWorkingHours(hours, connectionSiteShown());
       savedSettings = await settingsStore.load();
     } catch (err) {
       console.warn('Could not save the Working Hours & Targets settings:', err);
@@ -708,8 +894,20 @@ function targetsForWeek(week, holidays = holidaysForWeek(week)) {
   return evaluateWeek(week.weekDays || [], hours, {
     todayKey: getLocalDateKey(new Date()),
     holidays,
-    holidayDaysOff: effectiveHolidayDaysOff(hours.holidayDaysOff, savedSettings?.publicHolidays.countryCodes)
+    holidayDaysOff: effectiveHolidayDaysOff(hours.holidayDaysOff, savedSettings?.publicHolidays.countryCodes),
+    timeOff: timeOffForWeek(week)
   });
+}
+
+/**
+ * The connection's time off on a week's days (src/worklog/timeOff.js): every connection's periods
+ * and its own, by date key. Shown on the cards whether or not Working Hours & Targets is on; the
+ * targets it takes off are evaluateWeek()'s.
+ * @param {{ weekDays?: Array<{ dateKey: string }> }} week
+ */
+function timeOffForWeek(week) {
+  const periods = periodsForSite(savedSettings?.timeOff, connectionSiteShown());
+  return timeOffByDate(periods, (week?.weekDays || []).map((day) => day.dateKey));
 }
 
 /**
@@ -718,6 +916,8 @@ function targetsForWeek(week, holidays = holidaysForWeek(week)) {
  * @param {Map<string, object>} [holidays] - The week's public holidays, when already known
  */
 function showTargets(holidays) {
+  // The Time Off periods' working days follow the same schedule and holidays.
+  timeOffSettings.refresh();
   if (!currentAggregatedData) return;
   const targets = targetsForWeek(currentAggregatedData, holidays);
   updateTargets(daysContainer, currentAggregatedData, targets);
@@ -736,7 +936,7 @@ function showSelectedDayStatus(targets = currentAggregatedData ? targetsForWeek(
 // come back too; they're what the section shows already, so it's left as it is (keeping anything
 // being typed in it).
 platform.watchStorage((changes) => {
-  if (!('workingHours' in changes)) return;
+  if (!('workingHours' in changes) && !('workingHoursBySite' in changes)) return;
   settingsStore.load().then((settings) => {
     savedSettings = settings;
     applyStatusColors(document.documentElement, settings.workingHours.colors);
@@ -925,7 +1125,19 @@ function openSettings() {
   settingsDrawerState = { returnFocus: document.activeElement, coversEditor: coverWorklogEditor() };
   showPanel(settingsDrawerRoot);
   settingsBtn.setAttribute('aria-expanded', 'true');
-  (isConnectionCollapsed ? connectionToggle : jiraBaseUrlInput).focus();
+  // The URL field when the form shows (nothing saved yet); else the header, above the list.
+  (isConnectionCollapsed || connectionForm.classList.contains('hidden') ? connectionToggle : jiraBaseUrlInput).focus();
+}
+
+/**
+ * Manage connections, in the Jira Account card's menu: the Connection Settings drawer, its Jira
+ * Connection section expanded with the saved connections.
+ */
+function openConnectionSettings() {
+  const wasOpen = Boolean(settingsDrawerState);
+  openSettings();
+  connectionSection.setExpanded(true);
+  if (wasOpen) connectionToggle.focus();
 }
 
 /** Closes the Connection Settings drawer. Unsaved changes are discarded when it next opens. */
@@ -1010,9 +1222,12 @@ function renderDays(aggregatedData, baseUrl = '') {
     workingIssues: workingIssuesOptions(),
     holidays,
     holidayCountryName,
+    timeOff: timeOffForWeek(aggregatedData),
     targets: targetsForWeek(aggregatedData, holidays),
     dayExpanded: isDayPanelExpanded,
     onToggleDay: (expanded) => { isDayPanelExpanded = expanded; },
+    weekExpanded: isWeekStripExpanded,
+    onToggleWeek: (expanded) => { isWeekStripExpanded = expanded; },
     dayTab: selectedDayTab,
     onSelectDayTab: (tab) => { selectedDayTab = tab; },
     view: selectedView,
@@ -1147,19 +1362,26 @@ const timer = createTimerController({
   // another tab's change arrives here too.
   onChange: () => {
     setWorkingIssuesState(workingIssuesState);
+    const activeTimer = daysContainer.querySelector('#activeTimer');
+    if (activeTimer) renderActiveTimer(activeTimer, timerOptions(), currentBaseUrl);
     updateWeekSummaryTimer(daysContainer, timerOptions());
     worklogEditor?.refreshTimer();
+    // Settings' connection list counts each connection's queued worklogs.
+    if (settingsDrawerState) showConnectionList();
   },
-  // Only the elapsed times change each second, in place.
-  onTick: () => {
-    for (const section of daysContainer.querySelectorAll('#workingIssues, #weeklySummaryView')) {
-      updateWorkingIssuesTimer(section, Date.now());
-    }
-  },
+  // Only the elapsed times change each second, in place: My Work's, the Weekly Summary's, and the
+  // Active timer's (in whichever view shows it), all in the days container.
+  onTick: () => updateWorkingIssuesTimer(daysContainer, Date.now()),
   onError: (message) => showToast(message, { durationMs: 8000 }),
   // A stopped timer's worklog, now in the Worklog Queue, gets the same highlight as one saved there
-  // (src/ui/savedHighlight.js); only once it's stored, so never for a stop that failed.
-  onStopped: (entry) => savedHighlight.show('pending', entry.id)
+  // (src/ui/savedHighlight.js); only once it's stored, so never for a stop that failed. One from
+  // another connection went to that connection's Worklog Queue, which a toast names.
+  onStopped: (entry) => {
+    savedHighlight.show('pending', entry.id);
+    if (currentClient && entry.site !== siteId(currentClient.deploymentType, currentClient.baseUrl)) {
+      showToast(`Timer on ${entry.issueKey} stopped`, { success: true, subtitle: `Its time is in ${siteBaseUrl(entry.site).replace(/^https?:\/\//, '')}'s Worklog Queue`, durationMs: 6000 });
+    }
+  }
 });
 
 /**
@@ -1189,10 +1411,11 @@ function timerOptions() {
  * The timer's issue for a Jira issue on the connected site: the same site ID and identifiers
  * wherever a timer starts (an Issues row or the Log work panel).
  * @param {{ issueId?: string, issueKey: string, issueSummary?: string }} issue
+ * @param {object} [client=currentClient] - The connection the issue comes from (a Log work panel's own)
  */
-function timedIssue(issue) {
+function timedIssue(issue, client = currentClient) {
   return {
-    site: siteId(currentClient.deploymentType, currentClient.baseUrl),
+    site: siteId(client.deploymentType, client.baseUrl),
     issueId: issue.issueId,
     issueKey: issue.issueKey,
     issueSummary: issue.issueSummary
@@ -1207,7 +1430,7 @@ function timedIssue(issue) {
 function pendingOptions() {
   const state = timer.getState();
   if (!state.tracking || !currentClient) return undefined;
-  const entries = state.tracking.pending;
+  const entries = pendingEntries();
   const { groups, unsupported } = worklogGroupsFor(currentClient);
   // Worklogs that left the selected tab (moved, submitted, or discarded, here or in another tab)
   // leave the selection too, and a custom group deleted meanwhile gives way to On Hold.
@@ -1269,9 +1492,13 @@ function pendingOptions() {
   };
 }
 
-/** Every pending worklog, as last read from storage. */
+/**
+ * The connected site's pending worklogs, as last read from storage: each workspace's Worklog Queue
+ * holds only its own. Another connection's are shown on that connection (src/settings/connections.js
+ * gives every site with worklogs one), and Settings counts them.
+ */
 function pendingEntries() {
-  return timer.getState().tracking?.pending ?? [];
+  return workspacePending(timer.getState().tracking, currentClient && siteId(currentClient.deploymentType, currentClient.baseUrl));
 }
 
 /**
@@ -1493,16 +1720,16 @@ function toPendingChanges(changes) {
  * comment, which the pending worklog keeps when the timer stops.
  * @returns {object}
  */
-function logWorkTimerOptions() {
+function logWorkTimerOptions(client = currentClient) {
   return {
     stateOf(issue) {
       const state = timer.getState();
-      if (!state.tracking || state.status === 'unavailable' || !currentClient) return null;
-      return { running: Boolean(state.tracking.running) && isSameIssue(state.tracking.running, timedIssue(issue)) };
+      if (!state.tracking || state.status === 'unavailable' || !client) return null;
+      return { running: Boolean(state.tracking.running) && isSameIssue(state.tracking.running, timedIssue(issue, client)) };
     },
     async onStart(issue, from) {
-      if (!currentClient) return false;
-      const started = await timer.start(timedIssue(issue), from);
+      if (!client) return false;
+      const started = await timer.start(timedIssue(issue, client), from);
       if (started) showToast(`Timer started on ${issue.issueKey}`, { success: true, subtitle: 'Stop it in My Work' });
       return started;
     },
@@ -2235,7 +2462,7 @@ function openLogWork({ issue, returnFocusTo }) {
     initialForm: toNewWorklogForm({ dateKey: today, now }),
     // Shown beside the issue's key once there's an issue and the timer's state is known; choosing an
     // issue never starts a timer.
-    timer: logWorkTimerOptions(),
+    timer: logWorkTimerOptions(client),
     searchIssues: (query, options) => client.suggestIssuesByKey(query, options),
     onDateChange: (enteredDateKey) => {
       // Select the entered day in the calendar when it's in the displayed week.
@@ -2247,7 +2474,7 @@ function openLogWork({ issue, returnFocusTo }) {
     // Save: the work goes to the Worklog Queue in this browser, as a stopped timer's would; nothing
     // goes to Jira until it's submitted from there.
     onQueue: async (newWorklog, queuedIssue) => {
-      const added = await timer.addPending(timedIssue(queuedIssue), {
+      const added = await timer.addPending(timedIssue(queuedIssue, client), {
         startedAt: newWorklog.started.getTime(),
         timeSpentSeconds: newWorklog.timeSpentSeconds,
         comment: newWorklog.comment ?? ''
@@ -2481,8 +2708,8 @@ function siteAccessDeniedMessage(baseUrl) {
 }
 
 /**
- * Revokes access to Jira sites that are no longer in the saved settings, keeping the
- * Cloud and Data Center / Server sites, so switching edition doesn't ask again.
+ * Revokes access to Jira sites that are no longer in the saved settings, keeping every saved
+ * connection's site, so switching connections doesn't ask again.
  * @param {string[]} baseUrls
  */
 async function removeUnusedSiteAccess(baseUrls) {
@@ -2583,12 +2810,13 @@ async function loadAndRenderWorklogs(options = {}) {
     updateSelectedDayMetric(selectedDateKey);
     renderDays(emptyAggregated);
 
-    // Update instance card
+    // Update instance card: a saved connection without its credentials yet is still named.
+    const active = activeConnection(connections);
     userName.textContent = 'Not configured';
-    userInstanceHost.textContent = 'Please configure Jira in Settings';
+    userInstanceHost.textContent = active ? `${connectionHost(active)}: add its credentials in Settings` : 'Please configure Jira in Settings';
     userAvatar.textContent = '?';
-    deploymentBadge.textContent = 'Unset';
-    deploymentBadge.className = 'stat-badge';
+    deploymentBadge.textContent = active ? editionLabel(active.deploymentType) : 'Unset';
+    deploymentBadge.className = active ? `stat-badge ${active.deploymentType === 'cloud' ? 'badge-cloud' : 'badge-server'}` : 'stat-badge';
     return;
   }
 
@@ -2646,7 +2874,10 @@ async function loadAndRenderWorklogs(options = {}) {
     const aggregated = await loadWeek(client, { monday, sunday });
 
     // Populate user metadata from response
-    if (aggregated.user) {
+    // Not the card's any more when another connection was switched to while this week loaded.
+    const loadedSite = connectionSite({ deploymentType: settings.deploymentType, baseUrl: settings.jiraBaseUrl });
+    if (aggregated.user) rememberAccountName(loadedSite, aggregated.user.displayName);
+    if (aggregated.user && (!shownConnectionSite || loadedSite === shownConnectionSite)) {
       userName.textContent = aggregated.user.displayName || 'Authenticated User';
       const initial = (aggregated.user.displayName || 'U').charAt(0).toUpperCase();
       userAvatar.textContent = initial;
@@ -2926,7 +3157,7 @@ async function onTestConnection() {
       hasUntestedChanges = false;
       renderStatus('success', result);
 
-      settingsStore.saveTestResult(result);
+      if (!connections.connections.length || editingConnectionId === connections.activeId) settingsStore.saveTestResult(result);
     } else {
       renderStatus('error', result);
     }
@@ -2946,8 +3177,9 @@ async function onTestConnection() {
  */
 async function onSaveSettings(event) {
   event.preventDefault();
-  // Not while a save or connection test is running (Enter in a field submits too).
-  if (saveSettingsBtn.disabled) return;
+  // Not while a save or connection test is running (Enter in a field submits too), nor while the
+  // list shows: Enter in another section's field saves no connection (those sections save themselves).
+  if (saveSettingsBtn.disabled || connectionForm.classList.contains('hidden')) return;
 
   const formValidation = validateForm();
   // Public Holidays can't be turned on without a country; then nothing is saved.
@@ -2958,6 +3190,9 @@ async function onSaveSettings(event) {
 
   const { baseUrl, deploymentType, email, token } = formValidation.values;
   const publicHolidaysValues = holidaysValidation.value;
+  // Public Holidays show the connection in use's: saved for it, even when this save makes another
+  // connection the one in use.
+  const publicHolidaysSite = connectionSiteShown();
 
   // Before any await, so the browser still treats it as part of the submit. Settings are
   // saved even if access is refused; the weekly view then offers to allow it.
@@ -2972,15 +3207,18 @@ async function onSaveSettings(event) {
   try {
     const hasSiteAccess = await siteAccess;
 
-    const { baseUrlsByType, tokensByType } = settingsDraft;
-    baseUrlsByType[deploymentType] = baseUrl;
-    tokensByType[deploymentType] = token;
-
-    await settingsStore.save({ deploymentType, email, baseUrlsByType, tokensByType, publicHolidays: publicHolidaysValues });
+    // The connection the form edits, or a new one, which becomes the one in use (a fresh install's
+    // first save creates its first connection, in place). Public Holidays are global.
+    const saved = await connectionsStore.save({ deploymentType, baseUrl, email, token }, { id: editingConnectionId });
+    connections = saved.registry;
+    editingConnectionId = saved.connection.id;
+    // A connection now in use loads its workspace (and this tab's own storage change then finds it shown).
+    const switched = applyActiveConnection();
+    await settingsStore.savePublicHolidays(publicHolidaysValues, publicHolidaysSite);
 
     // Don't show the previous "Connection Successful" on next load for settings
     // that were changed and saved without being tested.
-    if (hasUntestedChanges) {
+    if (hasUntestedChanges && saved.activated) {
       await settingsStore.clearTestResult();
     }
 
@@ -2991,24 +3229,25 @@ async function onSaveSettings(event) {
     showPrimaryCountry();
     publicHolidays.configure(savedSettings.publicHolidays);
 
-    await removeUnusedSiteAccess([baseUrlsByType.cloud, baseUrlsByType.server]);
+    // Access stays for every saved connection's site, so switching never asks again.
+    await removeUnusedSiteAccess(connections.connections.map((connection) => connection.baseUrl));
 
-    // Saved: the drawer stays open with Jira Connection collapsed (the form keeps its values), and
-    // a toast confirms it. Focus moves to the header, since Save Settings is now hidden. Without
-    // site access, the timesheet offers Allow Access.
+    // Saved: the drawer stays open, Jira Connection back on the list of saved connections, focus on
+    // the saved one's Edit button, and a toast confirms it. Without site access, the timesheet
+    // offers Allow Access.
     connectionSection.setConfigured(shouldCollapseConnection(savedSettings));
-    connectionSection.setExpanded(false);
-    connectionToggle.focus();
+    closeConnectionForm();
     showToast('Settings saved', {
       success: true,
       subtitle: hasSiteAccess ? '' : `Allow access to ${getSiteHost(baseUrl)} to load your worklogs`,
       durationMs: 5000
     });
 
-    // Refresh worklog view with updated settings
-    loadAndRenderWorklogs({ force: true });
+    // Refresh worklog view with updated settings (applyActiveConnection() did, for a connection
+    // that's now the one in use)
+    if (!switched) loadAndRenderWorklogs({ force: true });
   } catch (err) {
-    // The drawer stays open with everything as entered, and Jira Connection expanded to show the
+    // The drawer stays open with the form as entered, and Jira Connection expanded to show the
     // error, so saving can be retried.
     connectionSection.setExpanded(true);
     renderStatus('error', {
@@ -3027,6 +3266,7 @@ async function onSaveSettings(event) {
 function setBusy(isBusy) {
   testConnectionBtn.disabled = isBusy;
   saveSettingsBtn.disabled = isBusy;
+  cancelConnectionBtn.disabled = isBusy;
   if (isBusy) {
     testSpinner.classList.remove('hidden');
   } else {
@@ -3036,13 +3276,41 @@ function setBusy(isBusy) {
 
 /**
  * Fills the Connection Settings form from saved settings, discarding any unsaved changes: the
- * edition, each edition's instance URL and token, and the email. The connection status starts
- * hidden (the saved test result isn't shown), and a connection test still running is ignored when
- * it finishes.
+ * active connection (fillConnectionForm()), and the global preferences.
  * @param {ReturnType<typeof normalizeSettings>} settings
  */
 function fillSettingsForm(settings) {
-  settingsDraft = createSettingsDraft(settings);
+  fillConnectionForm(connections.activeId, settings);
+  publicHolidaysSettings.fill(settings.publicHolidays);
+  calendarPreferences.fill({ firstDayOfWeek: settings.firstDayOfWeek, timeFormat: settings.timeFormat });
+  workingHoursSettings.fill(settings.workingHours);
+  applyStatusColors(document.documentElement, settings.workingHours.colors);
+  showPrimaryCountry(settings);
+  timeOffSettings.fill(settings.timeOff);
+}
+
+/**
+ * Fills the Jira Connection fields with a saved connection, or empty ones for a new connection
+ * (`id` null), discarding any unsaved changes: the edition, its instance URL and token, and the
+ * email. Before any connection is saved, they show the saved settings, as they always have. The
+ * connection status starts hidden (the saved test result isn't shown), and a connection test still
+ * running is ignored when it finishes. Jira Connection then shows the list of saved connections,
+ * or, with `open`, the form.
+ * @param {string | null} id
+ * @param {ReturnType<typeof normalizeSettings> | null} [settings=savedSettings]
+ * @param {{ open?: boolean }} [options]
+ */
+function fillConnectionForm(id, settings = savedSettings, { open = false } = {}) {
+  const connection = connections.connections.find((item) => item.id === id) ?? null;
+  editingConnectionId = connection?.id ?? null;
+  confirmingRemovalId = null;
+  const only = (type, value) => ({ cloud: type === 'cloud' ? value : '', server: type === 'server' ? value : '' });
+  settingsDraft = createSettingsDraft(connection
+    ? { deploymentType: connection.deploymentType, email: connection.email || settings?.email || '',
+      baseUrlsByType: only(connection.deploymentType, connection.baseUrl), tokensByType: only(connection.deploymentType, connection.token) }
+    : connections.connections.length
+      ? { deploymentType: 'cloud', email: settings?.email || '', baseUrlsByType: only('cloud', ''), tokensByType: only('cloud', '') }
+      : (settings ?? normalizeSettings({})));
   const { deploymentType } = settingsDraft;
 
   setDeploymentType(deploymentType);
@@ -3050,15 +3318,183 @@ function fillSettingsForm(settings) {
   updateOpenInstanceBtn();
   jiraEmailInput.value = settingsDraft.email;
   jiraTokenInput.value = settingsDraft.tokensByType[deploymentType];
-  publicHolidaysSettings.fill(settings.publicHolidays);
-  calendarPreferences.fill({ firstDayOfWeek: settings.firstDayOfWeek, timeFormat: settings.timeFormat });
-  workingHoursSettings.fill(settings.workingHours);
-  applyStatusColors(document.documentElement, settings.workingHours.colors);
-  showPrimaryCountry(settings);
+  isConnectionFormOpen = open;
+  showConnectionList();
 
   // The connection status starts hidden: a test result shows only during the visit that ran it.
   invalidateConnectionStatus();
   hasUntestedChanges = false;
+}
+
+/**
+ * Shows Jira Connection's list of saved connections (src/ui/connectionList.js), with how many
+ * worklogs each one's Worklog Queue holds, or, while one is being edited or added, the form in its
+ * place, its title naming the connection. Before any connection is saved, the form shows alone,
+ * with nothing to cancel back to.
+ */
+function showConnectionList() {
+  timeOffSettings.setConnections(connections.connections.map((connection) => ({ site: connectionSite(connection), name: connectionName(connection) })));
+  const hasConnections = connections.connections.length > 0;
+  const showsForm = !hasConnections || isConnectionFormOpen;
+  connectionList.classList.toggle('hidden', showsForm);
+  connectionForm.classList.toggle('hidden', !showsForm);
+  connectionFormTitle.classList.toggle('hidden', !hasConnections);
+  cancelConnectionBtn.classList.toggle('hidden', !hasConnections);
+  const editing = connections.connections.find((item) => item.id === editingConnectionId);
+  connectionFormTitle.textContent = editing ? `Editing ${connectionName(editing)}` : 'New connection';
+  if (showsForm) {
+    connectionList.replaceChildren();
+    return;
+  }
+  const focusedAction = document.activeElement?.closest?.('#connectionList [data-action]');
+  const focus = focusedAction && { action: focusedAction.dataset.action, id: focusedAction.dataset.connectionId };
+  connectionList.replaceChildren(...renderConnectionList({
+    registry: connections,
+    editingId: null,
+    confirmingRemovalId,
+    pendingCounts: pendingCountsBySite(timer.getState().tracking)
+  }));
+  if (focus) {
+    const selector = `[data-action="${focus.action}"]${focus.id ? `[data-connection-id="${CSS.escape(focus.id)}"]` : ''}`;
+    (connectionList.querySelector(selector) ?? connectionList.querySelector('.connection-add-btn'))?.focus();
+  }
+}
+
+/**
+ * Closes the form, discarding what wasn't saved, back to the list of saved connections, focus on
+ * the Edit button of the connection it edited (Add connection, for a new one).
+ */
+function closeConnectionForm() {
+  const editedId = editingConnectionId;
+  fillConnectionForm(connections.activeId);
+  const edit = editedId && connectionList.querySelector(`[data-action="edit"][data-connection-id="${CSS.escape(editedId)}"]`);
+  (edit ?? connectionList.querySelector('.connection-add-btn'))?.focus();
+}
+
+/**
+ * Makes another saved connection the active one, from the Jira Account card's menu or the
+ * Settings list. An open worklog panel belongs to the connection in use, so it closes first (asking
+ * about unsaved changes; kept, nothing switches). The running timer and every queued worklog keep
+ * their own connection.
+ * @param {string} id
+ */
+async function switchConnection(id) {
+  if (!id || id === connections.activeId) return;
+  if (worklogEditor && !worklogEditor.requestClose()) return;
+  try {
+    connections = await connectionsStore.activate(id);
+  } catch (err) {
+    showToast(err.message || "Couldn't switch the Jira connection.", { durationMs: 8000 });
+    return;
+  }
+  // This tab's own storage change may have shown it already: the toast says so either way.
+  applyActiveConnection();
+  const active = activeConnection(connections);
+  if (active) showToast(`Switched to ${connectionHost(active)}`, { success: true, subtitle: `Jira ${editionLabel(active.deploymentType)}` });
+}
+
+/**
+ * Removes a saved connection, after a second click on its Remove button. Refused (with a toast)
+ * for the connection in use, and while its Worklog Queue has worklogs or its timer runs.
+ * @param {string} id
+ */
+async function removeConnection(id) {
+  if (confirmingRemovalId !== id) {
+    confirmingRemovalId = id;
+    showConnectionList();
+    return;
+  }
+  confirmingRemovalId = null;
+  const connection = connections.connections.find((item) => item.id === id);
+  try {
+    connections = await connectionsStore.remove(id);
+  } catch (err) {
+    showConnectionList();
+    showToast(err.message || "Couldn't remove the connection.", { durationMs: 8000 });
+    return;
+  }
+  if (editingConnectionId === id) fillConnectionForm(connections.activeId);
+  else showConnectionList();
+  connectionMenu.sync();
+  if (connection) showToast(`Removed the connection to ${connectionHost(connection)}`, { success: true });
+}
+
+/**
+ * The Jira site of the connection the page shows, whose settings Settings shows and saves; null
+ * before a connection is saved (the settings then are for every connection).
+ * @returns {string | null}
+ */
+function connectionSiteShown() {
+  return shownConnectionSite || null;
+}
+
+/**
+ * Shows a connection's own settings, as loaded, once it's the one in use: Settings' Public
+ * Holidays, Working Hours & Targets, and Additional Assignment Fields (and their summaries), and
+ * what they decide on the page (the holidays, targets, overtime, and status colors). Calendar
+ * Preferences are every connection's, so they stay as they are.
+ * @param {ReturnType<typeof normalizeSettings>} settings
+ */
+function showConnectionSettings(settings) {
+  publicHolidaysSettings.fill(settings.publicHolidays);
+  workingHoursSettings.fill(settings.workingHours);
+  applyStatusColors(document.documentElement, settings.workingHours.colors);
+  showPrimaryCountry(settings);
+  showAssignmentFieldsSettings();
+  publicHolidays.configure(settings.publicHolidays);
+  showTargets();
+  showUpcomingHolidays();
+}
+
+/**
+ * Shows a newly active connection on the Jira Account card at once: its host and edition, and its
+ * account as last seen (the card's usual account details follow when its week loads).
+ * @param {object | null} connection
+ */
+function showConnectionOnCard(connection) {
+  if (!connection) return;
+  const name = readAccountNames()[connectionSite(connection)];
+  userName.textContent = accountName(connection);
+  userAvatar.textContent = name ? name.charAt(0).toUpperCase() : '?';
+  userInstanceHost.textContent = connectionHost(connection);
+  deploymentBadge.textContent = editionLabel(connection.deploymentType);
+  deploymentBadge.className = `stat-badge ${connection.deploymentType === 'cloud' ? 'badge-cloud' : 'badge-server'}`;
+}
+
+/**
+ * Shows the active connection's workspace: its Jira site, settings, and Worklog Queue, once it's
+ * another than the one shown (switched here, in another tab, or by saving). What belonged to the
+ * previous one closes: its queue's selection and menu, the custom view editor, and a worklog panel
+ * (asking about unsaved changes).
+ * @returns {boolean} True when it loads the newly active connection's week
+ */
+function applyActiveConnection() {
+  connectionMenu.sync();
+  if (settingsDrawerState) showConnectionList();
+  const active = activeConnection(connections);
+  const site = active ? connectionSite(active) : null;
+  if (site === shownConnectionSite) return false;
+  const isFirst = shownConnectionSite === undefined;
+  if (shownConnectionSite) pendingTabsBySite.set(shownConnectionSite, pendingSelection.tab);
+  shownConnectionSite = site;
+  if (isFirst) return false;
+
+  showConnectionOnCard(active);
+  // Its own settings, in Settings and on the page, as soon as they're read (not if another
+  // connection is in use by then).
+  settingsStore.load().then((settings) => {
+    if (shownConnectionSite !== site) return;
+    savedSettings = settings;
+    showConnectionSettings(settings);
+  }, (err) => console.warn("Could not read the connection's settings:", err));
+  pendingActionsMenu.close();
+  pendingNotMoved = null;
+  pendingSelection.setSelecting(false);
+  pendingSelection.selectTab(pendingTabsBySite.get(site) ?? DEFAULT_CLASSIFICATION, site ? worklogGroupsForSite(savedSettings, site).groups : []);
+  customViewEditor?.close();
+  worklogEditor?.requestClose();
+  loadAndRenderWorklogs({ force: true, afterBusy: true });
+  return true;
 }
 
 /**
@@ -3067,6 +3503,15 @@ function fillSettingsForm(settings) {
  */
 async function loadSavedSettings() {
   try {
+    // The saved connections, settled first (src/settings/connections.js): the first load after an
+    // update from 1.2.x makes its Cloud and Data Center connections into workspaces, in one write; a
+    // fresh install writes nothing until its first save. Should that fail, the page works as before
+    // with the saved connection, and the next load tries again.
+    connections = await connectionsStore.reconcile().catch((err) => {
+      console.warn('Could not save the Jira connections:', err);
+      return connectionsStore.load();
+    }).catch(() => emptyConnections());
+    applyActiveConnection();
     const settings = await settingsStore.load();
     savedSettings = settings;
     fillSettingsForm(settings);
@@ -3169,6 +3614,30 @@ grantSiteAccessBtn.addEventListener('click', async () => {
 });
 
 // Settings Form Actions
+// The saved connections in Settings' list (the Jira Account card's menu handles its own)
+connectionList.addEventListener('click', (event) => {
+  const button = event.target?.closest?.('button[data-action]');
+  if (!button) return;
+  const id = button.dataset.connectionId;
+  if (button.dataset.action === 'activate') switchConnection(id);
+  else if (button.dataset.action === 'remove') removeConnection(id);
+  else if (button.dataset.action === 'edit' || button.dataset.action === 'add') {
+    // The form, in place of the list, edits that connection, or a new one, from what's saved.
+    fillConnectionForm(button.dataset.action === 'edit' ? id : null, savedSettings, { open: true });
+    jiraBaseUrlInput.focus();
+  }
+});
+
+// The connections changed, here or in another tab: the list and the card's menu follow, and so does the
+// page when another connection is now in use, so every tab shows the same workspace.
+platform.watchStorage((changes) => {
+  if (!(CONNECTIONS_KEY in changes)) return;
+  const next = normalizeConnections(changes[CONNECTIONS_KEY].newValue);
+  if (!next) return;
+  connections = next;
+  applyActiveConnection();
+});
+
 radioCloud.addEventListener('change', () => switchDeploymentType('cloud'));
 radioServer.addEventListener('change', () => switchDeploymentType('server'));
 
@@ -3227,6 +3696,8 @@ jiraTokenInput.addEventListener('input', () => {
 });
 
 testConnectionBtn.addEventListener('click', onTestConnection);
+// Cancel: back to the list, discarding what wasn't saved.
+cancelConnectionBtn.addEventListener('click', closeConnectionForm);
 form.addEventListener('submit', onSaveSettings);
 
 // The toast's close button (rebuilt with each toast, so the listener is on the toast itself)

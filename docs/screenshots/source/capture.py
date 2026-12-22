@@ -75,23 +75,32 @@ CONFIGURED = {
     }
 }
 
-# The selected day's worklogs are shown (the day panel is collapsed by default).
-LIGHT = {'jts-theme': 'light', 'jts-day-panel-expanded': 'true'}
-DARK = {'jts-day-panel-expanded': 'true'}
+# Time Off for time-off-settings only (src/worklog/timeOff.js): after the demonstration week.
+TIME_OFF = [
+    {'id': 'time-off-moving', 'startDate': '2026-12-07', 'endDate': '2026-12-09', 'reason': 'personal',
+     'description': 'Moving house', 'scope': SITE_ID},
+    {'id': 'time-off-christmas', 'startDate': '2026-12-21', 'endDate': '2026-12-28', 'reason': 'annual',
+     'description': 'Christmas break', 'scope': 'all'}
+]
+
+# The selected day's panel starts expanded on every load (not stored), so its worklogs show. Dark is
+# the theme when none is stored.
+LIGHT = {'jts-theme': 'light'}
+DARK = {}
 EXPANDED = {'jts-working-issues-expanded': 'true'}
-# My Work, below the selected day's worklogs, stays collapsed (its default) in the overviews; its
-# Active timer, under its header, still shows the running timer. timer-and-pending-worklogs shows it expanded, with its
-# Issues and Pending Worklogs groups, and the day panel collapsed (its default).
+# My Work, below the selected day's worklogs, stays collapsed (its default) in the overviews; the
+# Active timer, below the weekly progress, shows the running timer. timer-and-pending-worklogs shows
+# My Work expanded, with its Issues and Worklog Queue groups, and the day panel collapsed.
 TUESDAY = [
     {'do': 'wait', 'selector': '.worklog-duration-badge'},
-    {'do': 'wait', 'selector': '.working-issues-timer:not(.hidden)'},
+    {'do': 'wait', 'selector': '.active-timer-controls:not(.hidden)'},
     {'do': 'click', 'selector': '.day-card[data-date-key="2026-10-20"]'},
     {'do': 'blur'}
 ]
 
 WEEKLY = [
     {'do': 'wait', 'selector': '.worklog-duration-badge'},
-    {'do': 'wait', 'selector': '.working-issues-timer:not(.hidden)'},
+    {'do': 'wait', 'selector': '.active-timer-controls:not(.hidden)'},
     {'do': 'click', 'selector': '#viewTab-weekly'},
     {'do': 'wait', 'selector': '#weeklySummaryView:not(.hidden) .week-daily-row'},
     {'do': 'blur'}
@@ -115,13 +124,16 @@ SCENARIOS = [
         {'do': 'click', 'selector': '.day-add-btn'},
         {'do': 'type', 'selector': '#worklogIssueSearch', 'text': 'KAN-1'},
         {'do': 'wait', 'selector': '.issue-picker-option-key'}]),
-    # A taller window, cropped to 1280x800 from just above the weekday cards: My Work is below the
-    # day panel, and headless Chrome's --screenshot doesn't capture a scrolled page.
-    screenshot('timer-and-pending-worklogs', storage=CONFIGURED, size=(1280, 1250), crop=(0, 309, 1280, 800),
+    # A taller window, cropped to 1280x800 from just above the Active timer: My Work, with its Worklog
+    # Queue, is below the day panel, and headless Chrome's --screenshot doesn't capture a scrolled page.
+    screenshot('timer-and-pending-worklogs', storage=CONFIGURED, size=(1280, 1500), crop=(0, 655, 1280, 800),
                localStorage={'jts-theme': 'light', **EXPANDED}, steps=[
         {'do': 'wait', 'selector': '.worklog-duration-badge'},
-        {'do': 'wait', 'selector': '.working-issues-timer:not(.hidden)'},
-        {'do': 'wait', 'selector': '.pending-worklog'}]),
+        {'do': 'wait', 'selector': '.active-timer-controls:not(.hidden)'},
+        {'do': 'wait', 'selector': '.pending-worklog'},
+        # The day panel starts expanded on every load: collapsed, so My Work moves up into view.
+        {'do': 'click', 'selector': '.day-panel-toggle'},
+        {'do': 'blur'}]),
     screenshot('public-holidays-settings', storage=CONFIGURED, localStorage=LIGHT, steps=[
         {'do': 'wait', 'selector': '.worklog-duration-badge'},
         {'do': 'wait', 'selector': '#upcomingHolidaysBanner:not(.hidden)'},
@@ -131,6 +143,16 @@ SCENARIOS = [
         # The selected country is listed, and the country list (which leaves it out) has loaded.
         {'do': 'wait', 'selector': '.holidays-country[data-country-code="%s"]' % HOLIDAY_COUNTRY},
         {'do': 'wait', 'selector': '#publicHolidaysCountry option:not([value=""])'},
+        {'do': 'blur'}]),
+    # Time Off, with two periods after the demonstration week (so its targets are as in the others):
+    # one for this connection, over Italy's Dec 8 holiday, and one for every connection.
+    screenshot('time-off-settings', storage={**CONFIGURED, 'timeOff': TIME_OFF}, localStorage=LIGHT, steps=[
+        {'do': 'wait', 'selector': '.worklog-duration-badge'},
+        {'do': 'wait', 'selector': '#upcomingHolidaysBanner:not(.hidden)'},
+        {'do': 'click', 'selector': '#settingsBtn'},
+        # Time Off is collapsed when Settings opens: expanded, to show its periods.
+        {'do': 'click', 'selector': '#timeOffToggle'},
+        {'do': 'wait', 'selector': '.time-off-item'},
         {'do': 'blur'}]),
     screenshot('keyboard-shortcuts', storage=CONFIGURED, localStorage=LIGHT, steps=TUESDAY + [
         {'do': 'click', 'selector': '#shortcutsHelpBtn'},
