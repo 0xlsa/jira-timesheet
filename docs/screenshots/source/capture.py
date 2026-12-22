@@ -165,8 +165,10 @@ SCENARIOS = [
         {'do': 'wait', 'selector': '#settingsDrawer:not(.hidden)'},
         {'do': 'click', 'selector': '#typeServer'},
         {'do': 'blur'}]),
-    # The store tiles' screenshot: 2x, the app column of a 1280 px wide window (see the tiles' README).
-    {'name': 'app-overview', 'output': TILE_SCREENSHOT, 'size': (1280, 960), 'scale': 2, 'crop': (214, 0, 852, 960),
+    # The store tiles' screenshot: 2x, the app column and its margins. The tiles place it by its size,
+    # so it's an 852 px wide window, whose app column is 820 px as the tiles were laid out for (the
+    # page itself is up to 940 px wide).
+    {'name': 'app-overview', 'output': TILE_SCREENSHOT, 'size': (852, 960), 'scale': 2,
      'storage': CONFIGURED, 'localStorage': LIGHT, 'steps': TUESDAY},
 ]
 
