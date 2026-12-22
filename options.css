@@ -10,6 +10,10 @@
   /* A time off day's card (.day-card.is-time-off): its tint and stripes, stronger on the dark canvas */
   --time-off-tint: color-mix(in srgb, var(--text-subtle) 12%, var(--bg-card));
   --time-off-stripe: color-mix(in srgb, var(--text-subtle) 30%, transparent);
+  /* Time off's own color, a soft gold (paler than the below target amber, never the selected day's
+     green): its icons and text, and its badges' and icon tiles' background */
+  --time-off: #e6c98a;
+  --time-off-bg: rgba(230, 201, 138, 0.13);
   --bg-card-elevated: #21262d;
   --bg-card-highlight: #1c2128;
   --bg-hover: #30363d;
@@ -103,6 +107,8 @@
   --bg-card: #ffffff;
   --time-off-tint: color-mix(in srgb, var(--text-muted) 7%, var(--bg-card));
   --time-off-stripe: color-mix(in srgb, var(--text-muted) 20%, transparent);
+  --time-off: #a66a00;
+  --time-off-bg: #fff1cc;
   --bg-card-elevated: #eef1f5;
   --bg-card-highlight: #f0f3f7;
   --bg-hover: #e2e6ec;
@@ -222,9 +228,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Wide enough for each weekday card to show Time off beside its day number */
 .app-container {
   width: 100%;
-  max-width: 820px;
+  max-width: 940px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1224,7 +1231,7 @@ body {
   align-items: flex-start;
   gap: 2px;
   min-width: 0;
-  padding: 12px 14px;
+  padding: 12px;
   background-color: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
@@ -1250,7 +1257,7 @@ body {
 }
 
 /* Time off (src/worklog/timeOff.js): a light grey tint and diagonal stripes, and a small
-  calendar-with-a-cross icon on the right of the weekday name's line. Declared before the today
+  calendar-with-a-cross icon, in time off's gold, on the right of the weekday name's line. Declared before the today
   and selected rules, so a selected day off keeps the selected background (the stripes stay over
   it). The reason is in the card's tooltip and the day's panel. */
 .day-card.is-time-off {
@@ -1261,7 +1268,7 @@ body {
 .day-time-off {
   display: inline-flex;
   flex: none;
-  color: var(--text-muted);
+  color: var(--time-off);
 }
 
 .day-time-off-icon {
@@ -1389,6 +1396,8 @@ body {
 /* The day number on the left, the Today and Time off badges on the right of its row. Badges that
    don't fit beside the number (Time off, on a narrow card) wrap to a line of their own under it,
    still at the right; Today alone always fits. */
+/* Tall enough for two badges one above the other (Today and Time off on a day off today), so every
+   card has the same height, with badges or without. */
 .day-date-row {
   display: flex;
   flex-wrap: wrap;
@@ -1396,6 +1405,7 @@ body {
   justify-content: space-between;
   gap: 2px 4px;
   width: 100%;
+  min-height: 32px;
 }
 
 .day-date {
@@ -1406,13 +1416,15 @@ body {
   color: var(--text-main);
 }
 
-/* The badges, at the right end: side by side, or one above the other when they don't fit. */
+/* The badges, at the right end, beside the day number: side by side, or one above the other when
+   they don't fit (Today and Time off on a day off today). */
 .day-badges {
   display: flex;
+  flex: 1 1 0;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 2px 4px;
-  min-width: 0;
+  min-width: min-content;
   margin-left: auto;
 }
 
@@ -1430,10 +1442,10 @@ body {
   white-space: nowrap;
 }
 
-/* Time off: Today's badge in the time off icon's grey, so the two never read as one. */
+/* Time off: Today's badge in time off's gold, so the two never read as one. */
 .badge-time-off {
-  color: var(--text-subtle);
-  background-color: var(--bg-hover);
+  color: var(--time-off);
+  background-color: var(--time-off-bg);
 }
 
 .day-duration {
@@ -2218,7 +2230,7 @@ body {
   flex: none;
   width: 13px;
   height: 13px;
-  color: var(--text-muted);
+  color: var(--time-off);
 }
 
 .day-panel-total {
@@ -4214,26 +4226,27 @@ body {
   color: var(--text-muted);
 }
 
-/* A time off row: "Time off" where a worklog has its issue key, in the calendar's Time off badge
-   grey (never a link), then its reason where a worklog has its summary; its edit and delete
-   buttons where a worklog has its duration. */
+/* A time off row: "Time off" where a worklog has its issue key, in the issue key badge's shape and
+   size but time off's gold (never a link), then its reason where a worklog has its summary; its
+   edit and delete buttons where a worklog has its duration. */
 .worklog-history-time-off-badge {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: var(--radius-xs);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-subtle);
-  background-color: var(--bg-hover);
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--time-off) 25%, transparent);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--time-off);
+  background-color: var(--time-off-bg);
   white-space: nowrap;
 }
 
 .worklog-history-time-off-icon {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
 }
 
 .worklog-history-time-off-reason {
@@ -7311,7 +7324,7 @@ select:disabled {
 
 .time-off-entry {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   column-gap: 12px;
   position: relative;
@@ -7335,15 +7348,25 @@ select:disabled {
   pointer-events: none;
 }
 
+/* The icon and the text: the icon centered on the whole text block, however many lines it has */
+.time-off-entry-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 4px;
+}
+
 .time-off-entry-icon {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 30px;
   height: 28px;
-  color: var(--text-muted);
-  background-color: var(--bg-hover);
-  border: 1px solid var(--border-color);
+  color: var(--time-off);
+  background-color: var(--time-off-bg);
+  border: 1px solid color-mix(in srgb, var(--time-off) 25%, transparent);
   border-radius: var(--radius-sm);
 }
 
@@ -7354,10 +7377,10 @@ select:disabled {
 
 .time-off-entry-body {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding-top: 4px;
 }
 
 .time-off-entry-reason {
@@ -7381,13 +7404,13 @@ select:disabled {
   gap: 4px;
 }
 
-/* Where a worklog has its duration: never worked time, so grey, not the duration's blue */
+/* Where a worklog has its duration: never worked time, so time off's gold, not the duration's blue */
 .time-off-entry-badge {
   font-size: 13px;
   font-weight: 700;
-  color: var(--text-subtle);
-  background-color: var(--bg-hover);
-  border: 1px solid var(--border-color);
+  color: var(--time-off);
+  background-color: var(--time-off-bg);
+  border: 1px solid color-mix(in srgb, var(--time-off) 25%, transparent);
   padding: 3px 12px;
   border-radius: var(--radius-sm);
   white-space: nowrap;

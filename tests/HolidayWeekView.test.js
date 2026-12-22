@@ -121,6 +121,17 @@ describe('WeekView - public holidays', () => {
     assert.match(rule('.day-date-row'), /width: 100%;/);
     assert.match(rule('.day-badges'), /flex-wrap: wrap;/, 'one above the other on a narrow card');
     assert.match(rule('.day-badges'), /justify-content: flex-end;/, 'at the right end');
+    // Beside the day number, never under it: the badges take what's left of its line, one above the
+    // other when two don't fit side by side, at their full size; the line always has room for two,
+    // so every card has the same height, with badges or without.
+    assert.match(rule('.day-badges'), /flex: 1 1 0;/);
+    assert.match(rule('.day-badges'), /min-width: min-content;/);
+    assert.match(rule('.day-badges'), /gap: 2px 4px;/);
+    assert.match(rule('.day-date-row'), /min-height: 32px;/);
+    assert.doesNotMatch(css, /\.day-badges > /, 'never squeezed');
+    // The cards wide enough for Time off beside a two-digit day number.
+    assert.match(rule('.app-container'), /max-width: 940px;/);
+    assert.match(rule('.day-card'), /padding: 12px;/);
     const badges = css.match(/^\.badge-today,\n\.badge-time-off \{([^}]*)\}/m)?.[1] ?? '';
     assert.match(badges, /flex-shrink: 0;/);
     assert.match(badges, /font-size: 10px;/);

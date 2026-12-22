@@ -1123,8 +1123,16 @@ describe('Timesheet History - time off on the page', () => {
     assert.match(js, /return currentClient && selectedView === 'history' \? worklogHistoryPanel\.element : daysContainer;/);
   });
 
-  it('styles a time off row like a worklog\'s, with the calendar\'s Time off grey', () => {
-    assert.match(css, /\.worklog-history-time-off-badge \{[^}]*color: var\(--text-subtle\);[^}]*background-color: var\(--bg-hover\);/);
+  it('styles a time off row like a worklog\'s, with the calendar\'s Time off gold', () => {
+    assert.match(css, /\.worklog-history-time-off-badge \{[^}]*color: var\(--time-off\);[^}]*background-color: var\(--time-off-bg\);/);
     assert.match(css, /\.worklog-history-time-off-reason \{[^}]*text-overflow: ellipsis;/);
+    // The issue key badge's shape and size, in gold: the two line up row after row.
+    const badge = css.match(/\n\.worklog-history-time-off-badge \{([^}]*)\}/)?.[1] ?? '';
+    const issueKey = css.match(/\n\.issue-key-badge \{([^}]*)\}/)?.[1] ?? '';
+    for (const property of ['font-size', 'font-weight', 'padding', 'border-radius']) {
+      const value = (rule) => rule.match(new RegExp(`\\b${property}: ([^;]+);`))?.[1];
+      assert.equal(value(badge), value(issueKey), property);
+    }
+    assert.match(badge, /border: 1px solid /);
   });
 });

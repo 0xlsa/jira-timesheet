@@ -492,6 +492,9 @@ describe('Time Off - calendar entries', () => {
     assert.equal(list.querySelector('.issue-summary').textContent, 'Development');
     assert.equal(list.querySelector('.worklog-duration-badge').textContent, '4h 00m', 'the worklog unchanged');
     const entry = entries.querySelector('.time-off-entry');
+    // The icon and the whole text block side by side (the icon centered on it), then the badge and buttons.
+    assert.deepEqual(entry.children.map((el) => el.className), ['time-off-entry-main', 'time-off-entry-side']);
+    assert.deepEqual(entry.children[0].children.map((el) => el.className), ['time-off-entry-icon', 'time-off-entry-body']);
     assert.equal(entry.querySelector('.time-off-entry-reason').textContent, 'Annual Leave');
     assert.equal(entry.querySelector('.time-off-entry-badge').textContent, 'Time off');
     assert.equal(entry.querySelector('.time-off-entry-meta').textContent, 'Full day \u00b7 All connections');
@@ -577,8 +580,22 @@ describe('Time Off - calendar entries', () => {
     assert.match(css, /\.btn\.btn-time-off,\n\.btn\.btn-refresh \{\n  padding: 6px 12px;\n  font-size: 12px;\n\}/);
     assert.match(css, /\.btn-time-off \.icon,\n\.btn-refresh \.icon \{/);
     assert.doesNotMatch(css, /day-time-off-btn/, 'no button in the day\'s panel');
+    // Time off's gold, one pair of colors for each theme, everywhere it's marked.
+    assert.match(css, /:root \{[^}]*--time-off: #e6c98a;\s*--time-off-bg: rgba\(230, 201, 138, 0\.13\);/);
+    assert.match(css, /\[data-theme="light"\] \{[^}]*--time-off: #a66a00;\s*--time-off-bg: #fff1cc;/);
+    for (const selector of ['.badge-time-off', '.time-off-entry-icon', '.time-off-entry-badge', '.worklog-history-time-off-badge']) {
+      // Its last rule: the badge's follows the one it shares with Today's.
+      const rule = [...css.matchAll(new RegExp(`\\n${selector.replace(/\./g, '\\.')} \\{([^}]*)\\}`, 'g'))].at(-1)?.[1] ?? '';
+      assert.match(rule, /color: var\(--time-off\);/, selector);
+      assert.match(rule, /background-color: var\(--time-off-bg\);/, selector);
+    }
+    for (const selector of ['.day-time-off', '.day-panel-time-off-icon']) {
+      assert.match(css.match(new RegExp(`\\n${selector.replace(/\./g, '\\.')} \\{([^}]*)\\}`))?.[1] ?? '', /color: var\(--time-off\);/, selector);
+    }
     assert.match(css, /\.time-off-entries \{[^}]*border: 1px solid var\(--border-color\);[^}]*border-radius: var\(--radius-md\);/);
-    assert.match(css, /\.time-off-entry \{[^}]*grid-template-columns: auto minmax\(0, 1fr\) auto;/);
+    assert.match(css, /\.time-off-entry \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto;/);
+    // The icon centered on the whole text block (reason, days, description), not its first line.
+    assert.match(css, /\.time-off-entry-main \{[^}]*display: flex;[^}]*align-items: center;/);
   });
 });
 

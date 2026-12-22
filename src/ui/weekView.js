@@ -1478,11 +1478,13 @@ export function renderTimeOffEntry(entry, { editable = false, deletable = false,
   const when = days === 1 ? 'Full day' : `${dates} \u00b7 ${days} days`;
   const scope = entry.scope === TIME_OFF_ALL_CONNECTIONS ? 'All connections' : 'This connection';
   return h('div', { class: `time-off-entry${editing ? ' is-editing' : ''}`, 'data-time-off-id': entry.id },
-    h('span', { class: 'time-off-entry-icon', 'aria-hidden': 'true' }, timeOffIcon('time-off-entry-icon-svg')),
-    h('div', { class: 'time-off-entry-body' },
-      h('span', { class: 'time-off-entry-reason' }, reason),
-      h('span', { class: 'time-off-entry-meta' }, `${when} \u00b7 ${scope}`),
-      entry.description && h('span', { class: 'time-off-entry-description' }, entry.description)),
+    // The icon beside the text, centered on all of its lines (however many they wrap to).
+    h('div', { class: 'time-off-entry-main' },
+      h('span', { class: 'time-off-entry-icon', 'aria-hidden': 'true' }, timeOffIcon('time-off-entry-icon-svg')),
+      h('div', { class: 'time-off-entry-body' },
+        h('span', { class: 'time-off-entry-reason' }, reason),
+        h('span', { class: 'time-off-entry-meta' }, `${when} \u00b7 ${scope}`),
+        entry.description && h('span', { class: 'time-off-entry-description' }, entry.description))),
     h('div', { class: 'time-off-entry-side' },
       h('span', { class: 'time-off-entry-badge' }, 'Time off'),
       renderTimeOffActions(entry, { editable, deletable })));
