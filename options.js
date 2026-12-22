@@ -1284,6 +1284,7 @@ function renderDays(aggregatedData, baseUrl = '') {
     onEditTimeOff: editTimeOffEntry,
     onDeleteTimeOff: confirmDeleteTimeOff,
     editingTimeOffId: worklogEditor?.timeOffId,
+    timeOffWorkingDays,
     targets: targetsForWeek(aggregatedData, holidays),
     dayExpanded: isDayPanelExpanded,
     onToggleDay: (expanded) => { isDayPanelExpanded = expanded; },

@@ -1464,26 +1464,33 @@ export function timeOffIcon(className) {
 
 /**
  * A time off entry in the selected day's list, after its worklogs: its reason where a worklog has
- * its issue ("Annual Leave"), its days and which connections it's for, its description, and "Time
- * off" where a worklog has its duration (it's never worked time), then its edit and delete buttons.
+ * its issue ("Annual Leave"), its days (one, a full day; or its dates, with how many calendar days
+ * and working days they are, as the time off panel and Timesheet History count them), "All
+ * connections" for an entry for every connection (one for the connection in use says nothing more),
+ * its description, and "Time off" where a worklog has its duration (it's
+ * never worked time), then its edit and delete buttons.
  *
  * @param {{ id: string, startDate: string, endDate: string, reason: string, description: string, scope: string }} entry
- * @param {{ editable?: boolean, deletable?: boolean, editing?: boolean }} [options]
+ * @param {{ editable?: boolean, deletable?: boolean, editing?: boolean, workingDays?: (entry: object) => number | null }} [options] -
+ *   `workingDays`: how many of its days are working days, or null when they can't be counted (then only its calendar days)
  * @returns {HTMLElement}
  */
-export function renderTimeOffEntry(entry, { editable = false, deletable = false, editing = false } = {}) {
+export function renderTimeOffEntry(entry, { editable = false, deletable = false, editing = false, workingDays } = {}) {
   const reason = reasonLabel(entry.reason);
   const days = periodDays(entry).length;
   const dates = formatPeriodDates(entry);
-  const when = days === 1 ? 'Full day' : `${dates} \u00b7 ${days} days`;
-  const scope = entry.scope === TIME_OFF_ALL_CONNECTIONS ? 'All connections' : 'This connection';
+  const working = days === 1 ? null : workingDays?.(entry) ?? null;
+  const when = days === 1 ? 'Full day'
+    : [dates, `${days} calendar days`, working !== null && `${working} ${working === 1 ? 'working day' : 'working days'}`].filter(Boolean).join(' \u00b7 ');
+  // Every entry listed applies to the connection in use: only one for every connection says so.
+  const scope = entry.scope === TIME_OFF_ALL_CONNECTIONS ? 'All connections' : '';
   return h('div', { class: `time-off-entry${editing ? ' is-editing' : ''}`, 'data-time-off-id': entry.id },
     // The icon beside the text, centered on all of its lines (however many they wrap to).
     h('div', { class: 'time-off-entry-main' },
       h('span', { class: 'time-off-entry-icon', 'aria-hidden': 'true' }, timeOffIcon('time-off-entry-icon-svg')),
       h('div', { class: 'time-off-entry-body' },
         h('span', { class: 'time-off-entry-reason' }, reason),
-        h('span', { class: 'time-off-entry-meta' }, `${when} \u00b7 ${scope}`),
+        h('span', { class: 'time-off-entry-meta' }, [when, scope].filter(Boolean).join(' \u00b7 ')),
         entry.description && h('span', { class: 'time-off-entry-description' }, entry.description))),
     h('div', { class: 'time-off-entry-side' },
       h('span', { class: 'time-off-entry-badge' }, 'Time off'),
@@ -2209,6 +2216,8 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  * @param {(id: string) => void} [options.onDeleteTimeOff] - Called when a time off entry's delete
  *   button is clicked; no delete buttons without it
  * @param {string} [options.editingTimeOffId] - The time off entry open in its panel, highlighted in the list
+ * @param {(entry: object) => number | null} [options.timeOffWorkingDays] - How many of a time off entry's days
+ *   are working days (null when they can't be counted), shown with its calendar days in the day's list
  * @param {boolean} [options.dayExpanded] - Whether the selected day's panel shows its worklogs;
  *   collapsed otherwise. One state for every day.
  * @param {(expanded: boolean) => void} [options.onToggleDay] - Called after the selected day's
@@ -2241,7 +2250,7 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  *   updateTargets() updates them in place.
  * @param {'24h' | '12h'} [options.timeFormat='24h'] - How the worklogs' start times are shown
  */
-export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, timeOff, onEditTimeOff, onDeleteTimeOff, editingTimeOffId, dayExpanded = false, onToggleDay, weekExpanded = true, onToggleWeek, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat, history }) {
+export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, timeOff, onEditTimeOff, onDeleteTimeOff, editingTimeOffId, timeOffWorkingDays, dayExpanded = false, onToggleDay, weekExpanded = true, onToggleWeek, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat, history }) {
   const shownProgress = container.querySelector('.week-progress');
   const previousProgress = shownProgress && !shownProgress.classList.contains('hidden')
     ? shownProgress.querySelector('.week-progress-fill')?.getAttribute('style') ?? null
@@ -2419,7 +2428,8 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
   // The day's time off entries, after its worklogs (before the empty state of a day without any).
   if (selectedTimeOff) {
     const entries = h('div', { class: 'time-off-entries' }, selectedTimeOff.map((entry) => renderTimeOffEntry(entry, {
-      editable: Boolean(onEditTimeOff), deletable: Boolean(onDeleteTimeOff), editing: entry.id === editingTimeOffId
+      editable: Boolean(onEditTimeOff), deletable: Boolean(onDeleteTimeOff), editing: entry.id === editingTimeOffId,
+      workingDays: timeOffWorkingDays
     })));
     entries.addEventListener('click', (event) => {
       const editBtn = event.target.closest('.time-off-edit-btn');

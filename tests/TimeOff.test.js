@@ -511,12 +511,19 @@ describe('Time Off - calendar entries', () => {
     for (const key of ['2026-12-21', '2026-12-22', '2026-12-23']) {
       const { container } = show({ periods, selectedDateKey: key });
       const panel = container.querySelector('.day-panel');
-      assert.equal(panel.querySelector('.time-off-entry-meta').textContent, 'Mon, Dec 21 \u2013 Wed, Dec 23, 2026 \u00b7 3 days \u00b7 This connection');
+      assert.equal(panel.querySelector('.time-off-entry-meta').textContent, 'Mon, Dec 21 \u2013 Wed, Dec 23, 2026 \u00b7 3 calendar days',
+        'its calendar days alone when its working days can\'t be counted; nothing said of the connection in use');
       assert.equal(panel.querySelector('.day-panel-meta').textContent, '0 worklogs \u2022 0h 00m worked');
       // No worklogs: the entry, then the empty state, and no tabs.
       const body = panel.querySelector('.day-panel-body');
       assert.deepEqual(body.children.map((el) => el.className), ['time-off-entries', 'empty-day-placeholder']);
     }
+    // With its working days, as the time off panel and Timesheet History count them.
+    const counted = show({ periods, selectedDateKey: '2026-12-22', timeOffWorkingDays: (entry) => (entry.id === 'trip' ? 2 : null) });
+    assert.equal(counted.container.querySelector('.time-off-entry-meta').textContent,
+      'Mon, Dec 21 \u2013 Wed, Dec 23, 2026 \u00b7 3 calendar days \u00b7 2 working days');
+    const one = show({ periods, selectedDateKey: '2026-12-22', timeOffWorkingDays: () => 1 });
+    assert.match(one.container.querySelector('.time-off-entry-meta').textContent, /\u00b7 1 working day$/);
     const { container } = show({ periods, selectedDateKey: '2026-12-24' });
     assert.equal(container.querySelector('.time-off-entry'), null);
     assert.equal(container.querySelector('.day-panel-meta').textContent, '1 worklog \u2022 4h 00m total', 'a day without time off as always');
@@ -780,6 +787,7 @@ describe('Time Off - page', () => {
     assert.doesNotMatch(js, /onRecordTimeOff/, 'nothing in the day\'s panel');
     assert.match(js, /onEditTimeOff: editTimeOffEntry,/);
     assert.match(js, /onDeleteTimeOff: confirmDeleteTimeOff,/);
+    assert.match(js, /editingTimeOffId: worklogEditor\?\.timeOffId,\n\s*timeOffWorkingDays,/, 'the day\'s list counts working days as the panel does');
     assert.match(js, /worklogEditor = openTimeOffEditor\(worklogEditorRoot, \{/, 'in the worklog panel\'s place');
     assert.match(js, /timeOff: timeOffForWeek\(week\)/);
     assert.match(js, /timeOff: timeOffForWeek\(aggregatedData\),/);
