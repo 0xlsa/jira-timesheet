@@ -75,12 +75,11 @@ CONFIGURED = {
     }
 }
 
-# Time Off for time-off-settings only (src/worklog/timeOff.js): after the demonstration week.
+# Time Off for time-off only (src/worklog/timeOff.js): the demonstration week's Thursday and Friday
+# (today), for every connection. Only in that screenshot, so the others' targets are as they were.
 TIME_OFF = [
-    {'id': 'time-off-moving', 'startDate': '2026-12-07', 'endDate': '2026-12-09', 'reason': 'personal',
-     'description': 'Moving house', 'scope': SITE_ID},
-    {'id': 'time-off-christmas', 'startDate': '2026-12-21', 'endDate': '2026-12-28', 'reason': 'annual',
-     'description': 'Christmas break', 'scope': 'all'}
+    {'id': 'time-off-long-weekend', 'startDate': '2026-10-22', 'endDate': '2026-10-23', 'reason': 'annual',
+     'description': 'Long weekend', 'scope': 'all'}
 ]
 
 # The selected day's panel starts expanded on every load (not stored), so its worklogs show. Dark is
@@ -144,15 +143,15 @@ SCENARIOS = [
         {'do': 'wait', 'selector': '.holidays-country[data-country-code="%s"]' % HOLIDAY_COUNTRY},
         {'do': 'wait', 'selector': '#publicHolidaysCountry option:not([value=""])'},
         {'do': 'blur'}]),
-    # Time Off, with two periods after the demonstration week (so its targets are as in the others):
-    # one for this connection, over Italy's Dec 8 holiday, and one for every connection.
-    screenshot('time-off-settings', storage={**CONFIGURED, 'timeOff': TIME_OFF}, localStorage=LIGHT, steps=[
+    # Time Off in the calendar: Thursday and Friday off, Friday (today) with both the Today and Time off
+    # badges, its entry after its worklogs, and Edit time off open in the worklog panel's place.
+    screenshot('time-off', storage={**CONFIGURED, 'timeOff': TIME_OFF}, localStorage=LIGHT, steps=[
         {'do': 'wait', 'selector': '.worklog-duration-badge'},
-        {'do': 'wait', 'selector': '#upcomingHolidaysBanner:not(.hidden)'},
-        {'do': 'click', 'selector': '#settingsBtn'},
-        # Time Off is collapsed when Settings opens: expanded, to show its periods.
-        {'do': 'click', 'selector': '#timeOffToggle'},
-        {'do': 'wait', 'selector': '.time-off-item'},
+        {'do': 'wait', 'selector': '.active-timer-controls:not(.hidden)'},
+        {'do': 'click', 'selector': '.day-card[data-date-key="2026-10-23"]'},
+        {'do': 'wait', 'selector': '.time-off-edit-btn'},
+        {'do': 'click', 'selector': '.time-off-edit-btn'},
+        {'do': 'wait', 'selector': '#timeOffEditorTitle'},
         {'do': 'blur'}]),
     screenshot('keyboard-shortcuts', storage=CONFIGURED, localStorage=LIGHT, steps=TUESDAY + [
         {'do': 'click', 'selector': '#shortcutsHelpBtn'},
@@ -166,8 +165,10 @@ SCENARIOS = [
         {'do': 'wait', 'selector': '#settingsDrawer:not(.hidden)'},
         {'do': 'click', 'selector': '#typeServer'},
         {'do': 'blur'}]),
-    # The store tiles' screenshot: 2x, the app column of a 1280 px wide window (see the tiles' README).
-    {'name': 'app-overview', 'output': TILE_SCREENSHOT, 'size': (1280, 960), 'scale': 2, 'crop': (214, 0, 852, 960),
+    # The store tiles' screenshot: 2x, the app column and its margins. The tiles place it by its size,
+    # so it's an 852 px wide window, whose app column is 820 px as the tiles were laid out for (the
+    # page itself is up to 940 px wide).
+    {'name': 'app-overview', 'output': TILE_SCREENSHOT, 'size': (852, 960), 'scale': 2,
      'storage': CONFIGURED, 'localStorage': LIGHT, 'steps': TUESDAY},
 ]
 

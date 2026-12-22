@@ -1,35 +1,70 @@
 /**
- * Worklog History's lists: the submitted worklogs from JiraClient.getSubmittedWorklogs(), narrowed
- * to the period shown and the search, in the order chosen, grouped by the day they were submitted,
- * with their totals. No DOM, and nothing is asked of Jira: a new search works on what's loaded.
+ * Timesheet History's lists: the submitted worklogs from JiraClient.getSubmittedWorklogs() and the
+ * time off entries recorded here (src/worklog/timeOff.js), narrowed to the period shown, the type,
+ * and the search, in the order chosen, grouped by the day they were submitted, with their totals.
+ * No DOM, and nothing is asked of Jira: a new search works on what's loaded.
  *
- * A worklog has two dates, never confused: when it was submitted (`created`), which the period,
- * the order, and the day groups follow, and the day its work was logged against (`started`, the
- * worklog date), which each row shows.
+ * Each entry has two dates, never confused: when it was submitted (`created`: a worklog's in Jira,
+ * a time off entry's when it was recorded), which the period, the order, and the day groups follow,
+ * and the days it's for (a worklog's `started`, the worklog date; time off's first and last day),
+ * which each row shows. Time off is never worked time: no total of time includes it.
  */
 
 import { getLocalDateKey } from './worklogUtils.js';
+import { periodDays, reasonLabel } from './timeOff.js';
 
 // A worklog updated more than this long after it was submitted was edited since.
 const EDITED_AFTER_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// The types Timesheet History can list: both (the default), worklogs only, or time off only.
+export const HISTORY_TYPES = Object.freeze(['all', 'worklogs', 'time-off']);
+export const DEFAULT_HISTORY_TYPE = 'all';
+
 /**
- * The filters, checked: what's searched for, trimmed (the period and the order aren't filters).
- * @param {{ query?: string }} [filters]
- * @returns {{ query: string }}
+ * A type, checked: 'worklogs', 'time-off', or the default, 'all'.
+ * @param {unknown} value
+ * @returns {'all' | 'worklogs' | 'time-off'}
  */
-export function normalizeHistoryFilters({ query = '' } = {}) {
-  return { query: String(query ?? '').trim() };
+export function normalizeHistoryType(value) {
+  return HISTORY_TYPES.includes(value) ? value : DEFAULT_HISTORY_TYPE;
 }
 
 /**
- * Whether any filter is set: something is searched for.
+ * The filters, checked: what's searched for, trimmed, and the type (the period and the order
+ * aren't filters).
+ * @param {{ query?: string, type?: string }} [filters]
+ * @returns {{ query: string, type: 'all' | 'worklogs' | 'time-off' }}
+ */
+export function normalizeHistoryFilters({ query = '', type } = {}) {
+  return { query: String(query ?? '').trim(), type: normalizeHistoryType(type) };
+}
+
+/**
+ * Whether something is searched for (the type chooses what's listed, and the summary names it).
  * @param {{ query?: string }} filters
  * @returns {boolean}
  */
 export function hasHistoryFilters(filters) {
   return Boolean(normalizeHistoryFilters(filters).query);
+}
+
+/** Whether a history entry is time off (timeOffHistoryItems()), not a worklog. */
+export const isTimeOffItem = (item) => item?.kind === 'time-off';
+
+/**
+ * Time off entries as history entries: each with `kind` 'time-off', and how many calendar days and
+ * working days it covers. An entry with no record of when it was recorded (1.3.0's, until the page
+ * dates it on opening) has no place by submission time, and is left out.
+ * @param {Array<{ id: string, startDate: string, endDate: string, created?: string }>} entries
+ * @param {{ workingDays?: (entry: object) => number | null }} [options] - Its working days, or null
+ *   when they can't be counted
+ * @returns {Array<object>}
+ */
+export function timeOffHistoryItems(entries, { workingDays } = {}) {
+  return (entries ?? []).filter((entry) => !isNaN(Date.parse(entry.created))).map((entry) => ({
+    ...entry, kind: 'time-off', calendarDays: periodDays(entry).length, workingDays: workingDays?.(entry) ?? null
+  }));
 }
 
 /**
@@ -44,19 +79,25 @@ export function submittedSince(worklogs, since) {
 }
 
 /**
- * The worklogs that match the search, in the order given: in the issue key or summary, any case.
- * @param {Array<{ issueKey: string, issueSummary?: string }>} worklogs
- * @param {{ query?: string }} filters
+ * The entries of the type chosen that match the search, in the order given, any case: a worklog by
+ * its issue key or summary, time off by its reason or description.
+ * @param {Array<object>} items - Worklogs, and time off from timeOffHistoryItems()
+ * @param {{ query?: string, type?: string }} filters
  * @returns {Array<object>}
  */
-export function filterWorklogHistory(worklogs, filters) {
-  const needle = normalizeHistoryFilters(filters).query.toLowerCase();
-  if (!needle) return [...worklogs];
-  return worklogs.filter((wl) => String(wl.issueKey ?? '').toLowerCase().includes(needle) ||
-    String(wl.issueSummary ?? '').toLowerCase().includes(needle));
+export function filterWorklogHistory(items, filters) {
+  const { query, type } = normalizeHistoryFilters(filters);
+  const needle = query.toLowerCase();
+  const has = (value) => String(value ?? '').toLowerCase().includes(needle);
+  return items.filter((item) => {
+    const timeOff = isTimeOffItem(item);
+    if (type === 'worklogs' ? timeOff : type === 'time-off' ? !timeOff : false) return false;
+    if (!needle) return true;
+    return timeOff ? has(reasonLabel(item.reason)) || has(item.description) : has(item.issueKey) || has(item.issueSummary);
+  });
 }
 
-// The orders Worklog History can list in, by when each worklog was submitted: newest first (the
+// The orders Timesheet History can list in, by when each worklog was submitted: newest first (the
 // default) or oldest first.
 export const HISTORY_SORTS = Object.freeze(['newest', 'oldest']);
 export const DEFAULT_HISTORY_SORT = 'newest';
@@ -71,46 +112,72 @@ export function normalizeHistorySort(value) {
 }
 
 /**
- * The worklogs in the order chosen, by when they were submitted (`created`), never their worklog
- * date: newest first, or oldest first. Worklogs submitted in the same millisecond follow their
- * Jira IDs the same way. A new list; the one given isn't changed.
- * @param {Array<{ id: string, created: string }>} worklogs
+ * The entries in the order chosen, by when they were submitted (`created`), never the days they're
+ * for: newest first, or oldest first, worklogs and time off alike. Entries submitted in the same
+ * millisecond follow their IDs the same way (Jira's by number). A new list; the one given isn't changed.
+ * @param {Array<{ id: string, created: string }>} items
  * @param {'newest' | 'oldest'} order
  * @returns {Array<object>}
  */
-export function sortWorklogHistory(worklogs, order) {
+export function sortWorklogHistory(items, order) {
   const direction = normalizeHistorySort(order) === 'oldest' ? 1 : -1;
-  return [...worklogs].sort((a, b) =>
-    direction * ((Date.parse(a.created) - Date.parse(b.created)) || ((Number(a.id) || 0) - (Number(b.id) || 0))));
+  return [...items].sort((a, b) =>
+    direction * ((Date.parse(a.created) - Date.parse(b.created)) || ((Number(a.id) || 0) - (Number(b.id) || 0)) ||
+      String(a.id).localeCompare(String(b.id))));
 }
 
 /**
- * The total time of some worklogs, in seconds.
- * @param {Array<{ timeSpentSeconds?: number }>} worklogs
+ * The total time of some worklogs, in seconds; time off among them counts for nothing (it's never worked time).
+ * @param {Array<{ timeSpentSeconds?: number }>} items
  * @returns {number}
  */
-export function totalSeconds(worklogs) {
-  return worklogs.reduce((sum, wl) => sum + (Number(wl.timeSpentSeconds) || 0), 0);
+export function totalSeconds(items) {
+  return items.reduce((sum, item) => sum + (isTimeOffItem(item) ? 0 : Number(item.timeSpentSeconds) || 0), 0);
 }
 
 /**
- * The worklogs grouped by the local day they were submitted, in the order given (sortWorklogHistory()):
- * the days, and each day's worklogs, keep that order. Each day once, with its worklogs and their total time.
- * @param {Array<{ created: string, timeSpentSeconds?: number }>} worklogs
- * @returns {Array<{ dateKey: string, date: Date, worklogs: Array<object>, seconds: number }>}
+ * What some entries add up to, worked time and time off apart: how many worklogs, and their time;
+ * how many time off entries, and their calendar days and working days (those that can be counted).
+ * @param {Array<object>} items
+ * @returns {{ worklogs: number, seconds: number, timeOff: number, calendarDays: number, workingDays: number }}
  */
-export function groupBySubmittedDay(worklogs) {
+export function historyTotals(items) {
+  const totals = { worklogs: 0, seconds: 0, timeOff: 0, calendarDays: 0, workingDays: 0 };
+  for (const item of items) {
+    if (isTimeOffItem(item)) {
+      totals.timeOff += 1;
+      totals.calendarDays += item.calendarDays || 0;
+      totals.workingDays += item.workingDays || 0;
+    } else {
+      totals.worklogs += 1;
+      totals.seconds += Number(item.timeSpentSeconds) || 0;
+    }
+  }
+  return totals;
+}
+
+/**
+ * The entries grouped by the local day they were submitted, in the order given (sortWorklogHistory()):
+ * the days, and each day's entries, keep that order. Each day once, with its entries, the total
+ * time of its worklogs, and whether it has any.
+ * @param {Array<{ created: string, timeSpentSeconds?: number }>} items
+ * @returns {Array<{ dateKey: string, date: Date, entries: Array<object>, seconds: number, hasWorklogs: boolean }>}
+ */
+export function groupBySubmittedDay(items) {
   const days = new Map();
-  for (const wl of worklogs) {
-    const date = new Date(wl.created);
+  for (const item of items) {
+    const date = new Date(item.created);
     const dateKey = getLocalDateKey(date);
     if (!dateKey) continue;
     if (!days.has(dateKey)) {
-      days.set(dateKey, { dateKey, date: new Date(date.getFullYear(), date.getMonth(), date.getDate()), worklogs: [], seconds: 0 });
+      days.set(dateKey, { dateKey, date: new Date(date.getFullYear(), date.getMonth(), date.getDate()), entries: [], seconds: 0, hasWorklogs: false });
     }
     const day = days.get(dateKey);
-    day.worklogs.push(wl);
-    day.seconds += Number(wl.timeSpentSeconds) || 0;
+    day.entries.push(item);
+    if (!isTimeOffItem(item)) {
+      day.hasWorklogs = true;
+      day.seconds += Number(item.timeSpentSeconds) || 0;
+    }
   }
   return [...days.values()];
 }
@@ -133,7 +200,7 @@ export function worklogDayOffset({ started, created }) {
 }
 
 /**
- * Whether a worklog was changed after it was submitted (Jira's `updated` well after `created`).
+ * Whether a worklog, or a time off entry, was changed after it was submitted (`updated` well after `created`).
  * @param {{ created: string, updated?: string }} worklog
  * @returns {boolean}
  */

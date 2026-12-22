@@ -379,7 +379,7 @@ describe('WeekView - add button styles', () => {
 
   it('keeps the original weekday card and worklog card layout rules', () => {
     assert.match(block('.week-strip'), /grid-template-columns:\s*repeat\(7, minmax\(0, 1fr\)\)/);
-    assert.match(block('.app-container'), /max-width:\s*820px/);
+    assert.match(block('.app-container'), /max-width:\s*940px/);
     assert.match(block('.worklog-item'), /grid-template-columns:\s*auto minmax\(0, 1fr\) auto/);
   });
 

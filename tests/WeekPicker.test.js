@@ -428,6 +428,11 @@ describe('Week picker - page wiring', () => {
   it('keeps Today and Sync as they were', () => {
     assert.match(nav, /<button type="button" id="thisWeekBtn" class="btn btn-secondary btn-today" title="Jump to Today">\s*Today\s*<\/button>/);
     assert.match(nav, /<button type="button" id="refreshWorklogsBtn" class="btn btn-secondary btn-refresh"/);
+    // Sync is its icon alone, named by its label and tooltip.
+    const sync = nav.slice(nav.indexOf('id="refreshWorklogsBtn"'), nav.indexOf('</button>', nav.indexOf('id="refreshWorklogsBtn"')));
+    assert.match(sync, /title="Sync"\s+aria-label="Sync">/);
+    assert.match(sync, /<svg id="refreshIcon" class="icon"[^>]*aria-hidden="true">/);
+    assert.doesNotMatch(sync.replace(/<svg[\s\S]*<\/svg>/, ''), /<span|Sync</, 'no visible text');
     const listener = (id) => options.slice(options.indexOf(`${id}.addEventListener('click'`), options.indexOf('\n});', options.indexOf(`${id}.addEventListener('click'`)));
     assert.match(listener('thisWeekBtn'), /currentWeekStart = weekStartOf\(new Date\(\)\);\s*selectedDateKey = getLocalDateKey\(new Date\(\)\);\s*loadAndRenderWorklogs\(\);/);
     assert.match(listener('refreshWorklogsBtn'), /loadAndRenderWorklogs\(\{ force: true \}\);/);

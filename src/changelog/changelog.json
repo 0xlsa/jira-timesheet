@@ -2,6 +2,48 @@
   "channel": "development",
   "releases": [
     {
+      "version": "1.4.0",
+      "date": "2026-12-22",
+      "sections": [
+        {
+          "type": "Changed",
+          "items": [
+            {
+              "text": "Time Off is now part of your timesheet, recorded like work rather than set up in Settings. Time Off, the new button beside Sync in the calendar navigation, records a full-day absence for a day or a range of days, with its reason (Annual Leave, Personal Leave, Sick Leave, or Other), the connections it's for (all of them or one), and an optional description.",
+              "highlight": true,
+              "subitems": [
+                "Every day of it shows a Time off badge beside the day number, in Today's place and style (both show on a day off today), along with its calendar icon and faint stripes. Time off has a soft gold of its own, on its badges and icons wherever it shows.",
+                "The selected day lists its time off after its worklogs (Annual Leave, Time off), with buttons to edit or delete it, and its panel tells the time worked apart from the time off, which never counts as worked time.",
+                "Time off stays in your timesheet once its days are over: go back to its week, or find it in Timesheet History, to see, edit, or delete it. Working Hours & Targets leave it out as before, and the worklogs on those days stay as they are."
+              ]
+            },
+            {
+              "text": "Worklog History is now Timesheet History, and lists the time off you recorded beside the worklogs you submitted, both by when they were submitted.",
+              "highlight": true,
+              "subitems": [
+                "A new Type filter shows All types (the default), Worklogs, or Time Off. The search looks in a worklog's issue key or summary, and in time off's reason or description.",
+                "A time off row shows its reason, its days with how many calendar days and working days they are, and its description, with buttons to edit or delete it.",
+                "The totals keep the time worked and the time off apart: time off never counts as worked time."
+              ]
+            },
+            {
+              "text": "Sync, in the calendar navigation, is now its icon alone, beside Time Off; hover over it to see its name.",
+              "highlight": false
+            }
+          ]
+        },
+        {
+          "type": "Removed",
+          "items": [
+            {
+              "text": "The Time Off section of Settings. The time off added there carries over as it was, with its dates, reasons, descriptions, and connections, and now shows in the calendar.",
+              "highlight": false
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.3.0",
       "date": "2026-12-22",
       "sections": [

@@ -316,7 +316,7 @@ describe('Timer - Active timer', () => {
     assert.equal(loading.textContent, '');
   });
 
-  it('follows the selected view: at the top of the Weekly Summary and Worklog History, back below the progress in Daily', () => {
+  it('follows the selected view: at the top of the Weekly Summary and Timesheet History, back below the progress in Daily', () => {
     for (const view of ['weekly', 'history']) {
       const { container, activeTimer } = renderPage(RUNNING_KAN_12, { view });
       const panel = container.querySelector(view === 'weekly' ? '#weeklySummaryView' : '#worklogHistoryView');

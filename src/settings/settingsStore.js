@@ -16,7 +16,7 @@
  * Settings of one Jira connection are kept per Jira site (`${deploymentType}|${baseUrl}`, siteId() in
  * src/timer/timeTrackingStore.js; each connection has its own site, src/settings/connections.js),
  * in the `…BySite` maps: Additional Assignment Fields, Public Holidays, Working Hours & Targets, and
- * My Work's views and groups. Only Calendar Preferences, Time Off (whose periods each say which
+ * My Work's views and groups. Only Calendar Preferences, Time Off (whose entries each say which
  * connection they're for), and how the page was left (the banner expanded, Show Recently Logged
  * Issues), are for every connection. load() reads the settings of the
  * connection in use (jiraBaseUrl and deploymentType).
@@ -55,9 +55,9 @@
  *   saveCustomViewOrder(), apart from the views, so reordering never rewrites a view. Views it
  *   doesn't name follow, as saved; IDs of views that are gone are skipped. Missing: as saved.
  * - workingIssuesGroupOrderBySite: the order of each Jira site's My Work groups (Issues, Pending
- *   Worklogs, and Worklog History): { [site]: [groupId, …] } (WORKING_ISSUES_GROUP_IDS). Saved on
+ *   Worklogs, and Timesheet History): { [site]: [groupId, …] } (WORKING_ISSUES_GROUP_IDS). Saved on
  *   its own, by saveWorkingIssuesGroupOrder(). Groups it doesn't name follow in their default order.
- *   Missing: the default order (Issues, Pending Worklogs, then Worklog History).
+ *   Missing: the default order (Issues, Pending Worklogs, then Timesheet History).
  * - worklogGroupsBySite: the Worklog Queue's custom groups, per Jira site (`site` as above):
  *   { [site]: { version, groups: [{ id, name }] } } (src/worklog/worklogGroups.js). Saved on its own,
  *   by saveWorklogGroups(), which never touches another site's entry, nor one saved by another
@@ -84,10 +84,15 @@
  *   or unknown one reads as its default: amber, blue, green).
  *   Saved on its own, by saveWorkingHours(). Missing (saved before it existed): on, Monday to
  *   Friday, 8 hours a day, overtime past 30%; `enabled` missing reads as on.
- * - timeOff: Time Off, every connection's periods in one list (src/worklog/timeOff.js):
- *   [{ id, startDate, endDate, reason, description, scope }], `scope` being 'all' (every
- *   connection) or one connection's site. Each period is saved or removed on its own, by
- *   saveTimeOffPeriod() and removeTimeOffPeriod(), so the others are kept as stored. Missing: none.
+ * - timeOff: Time Off, the timesheet's time off entries, every connection's in one list
+ *   (src/worklog/timeOff.js): [{ id, startDate, endDate, reason, description, scope, created, updated }],
+ *   `scope` being 'all' (every connection) or one connection's site, `created` and `updated` when it
+ *   was recorded and last saved (ISO timestamps, set on saving; Timesheet History lists by `created`).
+ *   Entries from before 1.4.0, which have neither, are given the moment the page first opens in
+ *   1.4.0 (stampTimeOffRecordedTimes()). Records, not settings: they're kept
+ *   once their days are over. Each entry is saved or removed on its own, by saveTimeOffEntry() and
+ *   removeTimeOffEntry(), so the others are kept exactly as stored, even one this version can't
+ *   read. 1.3.0's Time Off periods (Settings) are the same records, under the same key. Missing: none.
  */
 
 import { normalizeCountryCode } from '../holidays/nagerDateClient.js';
@@ -100,7 +105,7 @@ import {
   normalizeWorklogGroupsBySite, normalizeSiteGroups, normalizeGroup, WORKLOG_GROUPS_VERSION, MAX_WORKLOG_GROUPS
 } from '../worklog/worklogGroups.js';
 import { normalizeWorkingHours } from '../worklog/workingHours.js';
-import { normalizeTimeOff, withPeriod } from '../worklog/timeOff.js';
+import { normalizeTimeOff, normalizePeriod } from '../worklog/timeOff.js';
 import { normalizeFirstDayOfWeek, normalizeTimeFormat } from '../worklog/worklogUtils.js';
 import { siteId } from '../timer/timeTrackingStore.js';
 
@@ -140,8 +145,8 @@ function siteEntry(map, site) {
   return site && isPlainObject(map) && isPlainObject(map[site]) ? map[site] : null;
 }
 
-// My Work's groups, in their default order: Issues ('active'), Pending Worklogs, then Worklog History.
-// An order saved before Worklog History existed has it last.
+// My Work's groups, in their default order: Issues ('active'), Pending Worklogs, then Timesheet History.
+// An order saved before Timesheet History existed has it last.
 export const WORKING_ISSUES_GROUP_IDS = Object.freeze(['active', 'pending', 'history']);
 
 /**
@@ -362,15 +367,6 @@ export function createSettingsStore(storageArea) {
     },
 
     /**
-     * The settings as load() reads them, with another connection's Public Holidays and Working
-     * Hours & Targets in place of the connection in use's (for its Time Off's working days).
-     * @param {string} site
-     */
-    async loadForSite(site) {
-      return normalizeSettings(await storageArea.get(STORAGE_KEYS), { site });
-    },
-
-    /**
      * @param {{
      *   deploymentType: 'cloud' | 'server',
      *   email: string,
@@ -470,25 +466,54 @@ export function createSettingsStore(storageArea) {
     },
 
     /**
-     * Saves one Time Off period: added, or replacing the one with its ID. The other periods are
-     * kept as stored. Rejects a period whose dates aren't valid.
-     * @param {{ id: string, startDate: string, endDate: string, reason: string, description?: string, scope: string }} period
+     * Saves one time off entry: added, or replacing the one with its ID. The other entries are kept
+     * exactly as stored (one this version can't read included, so it's never lost). Rejects an
+     * entry whose dates aren't valid, storing nothing.
+     * @param {{ id: string, startDate: string, endDate: string, reason: string, description?: string, scope: string }} entry
+     * @param {Date} [now] - When it's saved: `updated`, and `created` for a new entry
      */
-    async saveTimeOffPeriod(period) {
+    async saveTimeOffEntry(entry, now = new Date()) {
+      const valid = normalizePeriod(entry);
+      if (!valid) throw new Error('Invalid time off entry');
       const { timeOff } = await storageArea.get(['timeOff']);
-      const current = normalizeTimeOff(timeOff);
-      const next = withPeriod(current, period);
-      if (!next.some((item) => item.id === period?.id)) throw new Error('Invalid time off period');
-      await storageArea.set({ timeOff: next });
+      const stored = Array.isArray(timeOff) ? normalizePeriod(timeOff.find((item) => item?.id === valid.id)) : null;
+      const others = Array.isArray(timeOff) ? timeOff.filter((item) => item?.id !== valid.id) : [];
+      // When it was recorded stays as it was; a 1.3.0 entry, which has none, takes this save's.
+      const saved = { ...valid, created: stored?.created ?? now.toISOString(), updated: now.toISOString() };
+      await storageArea.set({ timeOff: [...others, saved] });
     },
 
     /**
-     * Removes one Time Off period; the others are kept as stored.
+     * Gives each time off entry with no record of when it was recorded (1.3.0's, and those recorded
+     * before 1.4.0 kept one) this moment as its `created` and `updated`, once, so Timesheet History,
+     * which lists time off by when it was recorded, can list it. Nothing else changes: every other
+     * field, every entry already dated, and every entry this version can't read stay as stored.
+     * Writes nothing when no entry needs it.
+     * @param {Date} [now]
+     * @returns {Promise<number>} How many entries were dated
+     */
+    async stampTimeOffRecordedTimes(now = new Date()) {
+      const { timeOff } = await storageArea.get(['timeOff']);
+      if (!Array.isArray(timeOff)) return 0;
+      let dated = 0;
+      const next = timeOff.map((item) => {
+        const valid = normalizePeriod(item);
+        if (!valid || valid.created) return item;
+        dated += 1;
+        return { ...item, created: now.toISOString(), updated: now.toISOString() };
+      });
+      if (dated) await storageArea.set({ timeOff: next });
+      return dated;
+    },
+
+    /**
+     * Removes one time off entry; the others are kept exactly as stored.
      * @param {string} id
      */
-    async removeTimeOffPeriod(id) {
+    async removeTimeOffEntry(id) {
       const { timeOff } = await storageArea.get(['timeOff']);
-      await storageArea.set({ timeOff: normalizeTimeOff(timeOff).filter((period) => period.id !== id) });
+      if (!Array.isArray(timeOff)) return;
+      await storageArea.set({ timeOff: timeOff.filter((item) => item?.id !== id) });
     },
 
     /**

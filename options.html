@@ -175,14 +175,28 @@
           </div>
 
           <div class="week-nav-side week-actions">
-            <button type="button" id="refreshWorklogsBtn" class="btn btn-secondary btn-refresh" title="Refresh worklogs"
-              aria-label="Refresh worklogs">
-              <svg id="refreshIcon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <!-- Records time off, from the selected day to start with (src/ui/timeOffEditor.js) -->
+            <button type="button" id="recordTimeOffBtn" class="btn btn-secondary btn-time-off" title="Record time off">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+                <line x1="10" y1="14" x2="14" y2="18" />
+                <line x1="14" y1="14" x2="10" y2="18" />
+              </svg>
+              <span>Time Off</span>
+            </button>
+            <!-- Sync: its icon alone, named by its label and tooltip -->
+            <button type="button" id="refreshWorklogsBtn" class="btn btn-secondary btn-refresh" title="Sync"
+              aria-label="Sync">
+              <svg id="refreshIcon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                aria-hidden="true">
                 <polyline points="23 4 23 10 17 10" />
                 <polyline points="1 20 1 14 7 14" />
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
               </svg>
-              <span>Sync</span>
             </button>
           </div>
         </div>
@@ -736,49 +750,6 @@
                   <ul id="workingHoursLegend" class="working-hours-legend" aria-labelledby="workingHoursColorsTitle"></ul>
                   <div id="workingHoursError" class="field-error" role="alert"></div>
                 </fieldset>
-              </div>
-            </section>
-
-            <hr class="settings-divider">
-
-            <!-- Time Off (src/ui/timeOffSettings.js): periods the user won't be working, each for every connection or
-                 one of them, which take their working days' targets off. Saved as they change. Collapsible like the
-                 other sections, with the same styles (createCollapsibleSection() in src/ui/connectionSection.js),
-                 collapsed when the page opens. Collapsed, the header shows how many periods ("2 periods"), or None. -->
-            <section id="timeOffSection" class="connection-section time-off-section is-collapsed" aria-labelledby="timeOffToggle">
-              <h3 class="connection-heading">
-                <button type="button" id="timeOffToggle" class="connection-toggle" aria-expanded="false"
-                  aria-controls="timeOffBody">
-                  <svg class="connection-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="4" width="18" height="18" rx="2" />
-                    <line x1="16" y1="2" x2="16" y2="6" />
-                    <line x1="8" y1="2" x2="8" y2="6" />
-                    <line x1="3" y1="10" x2="21" y2="10" />
-                    <line x1="10" y1="14" x2="14" y2="18" />
-                    <line x1="14" y1="14" x2="10" y2="18" />
-                  </svg>
-                  <span class="connection-toggle-text">
-                    <span id="timeOffTitle" class="connection-title">Time Off</span>
-                  </span>
-                  <span id="timeOffSummary" class="settings-section-summary"></span>
-                  <svg class="connection-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="6 9 12 15 18 9" />
-                  </svg>
-                </button>
-              </h3>
-              <div id="timeOffBody" class="connection-body hidden">
-                <p id="timeOffHint" class="field-hint time-off-hint">
-                  Record periods when you will be away from work, such as annual leave or sick leave. Working days within
-                  these periods are excluded from your daily and weekly targets. Any existing worklogs remain unchanged.
-                </p>
-                <ul id="timeOffList" class="time-off-list hidden" aria-labelledby="timeOffTitle"></ul>
-                <div id="timeOffForm" class="time-off-form hidden" role="group" aria-label="Time off"></div>
-                <button type="button" id="timeOffAddBtn" class="btn btn-secondary btn-sm time-off-add-btn" aria-describedby="timeOffHint">
-                  + Add time off
-                </button>
-                <div id="timeOffStatus" class="field-hint time-off-status hidden" role="status"></div>
               </div>
             </section>
           </form>

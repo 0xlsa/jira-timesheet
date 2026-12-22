@@ -15,17 +15,18 @@ const at = (marker) => {
 const rule = (selector) => css.match(new RegExp(`^${selector.replace('.', '\\.')} \\{([^}]*)\\}`, 'm'))?.[1] ?? '';
 
 describe('Connection Settings layout - section dividers', () => {
-  it('separates Jira Connection (with the edition selector), Additional Assignment Fields, Calendar Preferences, Public Holidays, Working Hours & Targets, and Time Off with a divider each', () => {
+  it('separates Jira Connection (with the edition selector), Additional Assignment Fields, Calendar Preferences, Public Holidays, and Working Hours & Targets with a divider each', () => {
     const dividers = [...form.matchAll(/<hr class="settings-divider">/g)].map((match) => match.index);
-    assert.equal(dividers.length, 5);
-    const [first, second, third, fourth, fifth] = dividers;
+    assert.equal(dividers.length, 4);
+    const [first, second, third, fourth] = dividers;
     assert.ok(at('id="connectionSection"') < at('id="typeCloud"'));
     assert.ok(at('id="typeCloud"') < first);
     assert.ok(first < at('id="assignmentFieldsTitle"') && at('id="assignmentFieldsStatus"') < second);
     assert.ok(second < at('id="calendarPreferencesSection"') && at('id="weekStartHint"') < third);
     assert.ok(third < at('id="publicHolidaysEnabled"') && at('id="publicHolidaysHint"') < fourth);
-    assert.ok(fourth < at('id="workingHoursDays"') && at('id="workingHoursError"') < fifth);
-    assert.ok(fifth < at('id="timeOffSection"'), 'Time Off last');
+    assert.ok(fourth < at('id="workingHoursDays"'), 'Working Hours & Targets last');
+    // Time Off is recorded in the calendar (src/ui/timeOffEditor.js), no longer a section of Settings.
+    assert.doesNotMatch(form, /timeOff/);
   });
 
   it('adds no divider inside the collapsible connection details', () => {
