@@ -176,6 +176,9 @@ function normalizeWorkingIssuesGroupOrderBySite(raw) {
  * `token`, which belong to the saved deployment type.
  *
  * @param {object} [raw]
+ * @param {object} [options]
+ * @param {string} [options.site] - Another connection's site, for its own Public Holidays and Working
+ *   Hours & Targets; the connection in use's by default
  * @returns {{
  *   jiraBaseUrl: string,
  *   deploymentType: 'cloud' | 'server',
@@ -199,12 +202,12 @@ function normalizeWorkingIssuesGroupOrderBySite(raw) {
  *   timeOff: ReturnType<typeof normalizeTimeOff>
  * }}
  */
-export function normalizeSettings(raw = {}) {
+export function normalizeSettings(raw = {}, { site: forSite } = {}) {
   const deploymentType = raw.deploymentType === 'server' ? 'server' : 'cloud';
   const activeBaseUrl = raw.jiraBaseUrl || '';
-  // The connection in use's own Public Holidays and Working Hours & Targets, key by key over the
-  // ones saved for every connection before.
-  const site = activeBaseUrl ? siteId(deploymentType, activeBaseUrl) : null;
+  // The connection in use's own Public Holidays and Working Hours & Targets (or another
+  // connection's, when asked for), key by key over the ones saved for every connection before.
+  const site = forSite ?? (activeBaseUrl ? siteId(deploymentType, activeBaseUrl) : null);
   const holidays = { ...raw, ...siteEntry(raw.publicHolidaysBySite, site) };
   const workingHours = siteEntry(raw.workingHoursBySite, site) ?? raw.workingHours;
   const activeToken = raw.token || '';
@@ -356,6 +359,15 @@ export function createSettingsStore(storageArea) {
   return {
     async load() {
       return normalizeSettings(await storageArea.get(STORAGE_KEYS));
+    },
+
+    /**
+     * The settings as load() reads them, with another connection's Public Holidays and Working
+     * Hours & Targets in place of the connection in use's (for its Time Off's working days).
+     * @param {string} site
+     */
+    async loadForSite(site) {
+      return normalizeSettings(await storageArea.get(STORAGE_KEYS), { site });
     },
 
     /**

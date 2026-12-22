@@ -7,13 +7,17 @@
  * Changes are saved as they're made, through `onSave` and `onRemove`, not with Save Settings. The
  * form is inside the Settings form, so Enter in it saves the period, never the Jira connection.
  *
+ * Each period says how long it is in calendar days and in working days ("8 calendar days · 5 working
+ * days"): its connection's working days (every connection's: the connection in use's) less the
+ * public holidays that count, as `workingDays` gives them; calendar days alone until it can.
+ *
  * The section's header summary (shown while it's collapsed) says how many periods there are: "1
  * period", "3 periods", or "None".
  */
 
 import { h, svg } from './dom.js';
 import {
-  TIME_OFF_ALL_CONNECTIONS, TIME_OFF_REASONS, MAX_DESCRIPTION_LENGTH, reasonLabel, validateTimeOff
+  TIME_OFF_ALL_CONNECTIONS, TIME_OFF_REASONS, MAX_DESCRIPTION_LENGTH, periodDays, reasonLabel, validateTimeOff
 } from '../worklog/timeOff.js';
 
 export const SAVE_FAILED_MESSAGE = "Couldn't save the time off. Try again.";
@@ -43,15 +47,6 @@ export function formatPeriodDates({ startDate, endDate }) {
   return `${(sameYear ? DAY_FORMAT : DAY_WITH_YEAR_FORMAT).format(utcDate(startDate))} – ${end}`;
 }
 
-/**
- * How many calendar days a period covers, both ends included (from the dates' numbers, so no
- * daylight saving change makes a day longer or shorter).
- * @param {{ startDate: string, endDate: string }} period
- */
-export function periodDayCount({ startDate, endDate }) {
-  return Math.round((utcDate(endDate) - utcDate(startDate)) / 86400000) + 1;
-}
-
 const plural = (count, one, many) => (count === 1 ? `1 ${one}` : `${count} ${many}`);
 
 /**
@@ -65,8 +60,10 @@ const plural = (count, one, many) => (count === 1 ? `1 ${one}` : `${count} ${man
  * @param {(period: object) => Promise<void>} handlers.onSave - Saves a new or changed period; rejects when it couldn't
  * @param {(id: string) => Promise<void>} handlers.onRemove - Deletes a period; rejects when it couldn't
  * @param {() => string} handlers.newId - An ID for a new period
+ * @param {(period: object) => number | null} [handlers.workingDays] - How many of a period's days are
+ *   working days for its connection; null while that isn't known yet
  */
-export function createTimeOffSettings({ list, addButton, form, status, summary }, { onSave, onRemove, newId }) {
+export function createTimeOffSettings({ list, addButton, form, status, summary }, { onSave, onRemove, newId, workingDays = () => null }) {
   let periods = [];
   // The saved connections the form offers, as { site, name }.
   let connections = [];
@@ -90,7 +87,11 @@ export function createTimeOffSettings({ list, addButton, form, status, summary }
   function renderList() {
     list.replaceChildren(...periods.map((period) => {
       const dates = formatPeriodDates(period);
-      const days = plural(periodDayCount(period), 'day', 'days');
+      const working = workingDays(period);
+      const days = [
+        plural(periodDays(period).length, 'calendar day', 'calendar days'),
+        working !== null && plural(working, 'working day', 'working days')
+      ].filter(Boolean).join(' · ');
       return h('li', { class: `time-off-item ${period.id === editing ? 'is-editing' : ''}`, 'data-period-id': period.id },
         h('div', { class: 'time-off-item-text' },
           h('span', { class: 'time-off-item-dates' }, dates),
@@ -259,6 +260,10 @@ export function createTimeOffSettings({ list, addButton, form, status, summary }
       periods = next ?? [];
       if (editing && editing !== 'new' && !periods.some((period) => period.id === editing)) closeForm();
       else renderList();
+    },
+    /** Counts the periods' working days again: their connection's schedule or holidays changed. */
+    refresh() {
+      renderList();
     },
     /**
      * The saved connections, for Applies to and the list's scope names.

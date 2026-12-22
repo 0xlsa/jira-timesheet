@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   TIME_OFF_ALL_CONNECTIONS, isDateKey, validateTimeOff, normalizeTimeOff, periodsForSite, timeOffByDate,
-  timeOffLabel, withPeriod, movedTimeOff, reasonLabel
+  timeOffLabel, withPeriod, movedTimeOff, reasonLabel, periodDays, countWorkingDays
 } from '../src/worklog/timeOff.js';
-import { evaluateWeek, defaultWorkingHours, spreadWeeklyMinutes } from '../src/worklog/workingHours.js';
+import { evaluateWeek, defaultWorkingHours, spreadWeeklyMinutes, effectiveHolidayDaysOff, HOLIDAYS_ALL } from '../src/worklog/workingHours.js';
 import { buildEmptyWeek, getLocalDateKey } from '../src/worklog/worklogUtils.js';
 import { buildHolidayIndicators } from '../src/holidays/holidayIcons.js';
 import { createSettingsStore, normalizeSettings } from '../src/settings/settingsStore.js';
@@ -19,7 +19,7 @@ import { createMutex, createTestArea } from './support/testStorage.js';
 import { installFakeDocument } from './support/fakeDom.js';
 import { h } from '../src/ui/dom.js';
 import { renderWeek } from '../src/ui/weekView.js';
-import { createTimeOffSettings, formatPeriodDates, periodDayCount, SAVE_FAILED_MESSAGE } from '../src/ui/timeOffSettings.js';
+import { createTimeOffSettings, formatPeriodDates, SAVE_FAILED_MESSAGE } from '../src/ui/timeOffSettings.js';
 
 // Monday Dec 21, 2026 to Sunday Dec 27, and the week after.
 const MONDAY = new Date(2026, 11, 21);
@@ -50,6 +50,10 @@ describe('Time Off - periods', () => {
     assert.equal(isDateKey('2026-02-30'), false);
     assert.equal(isDateKey('2026-2-3'), false);
     assert.equal(isDateKey('2028-02-29'), true);
+    assert.deepEqual(validateTimeOff({ startDate: '2027-01-01', endDate: '2027-12-31' }), {}, 'a year');
+    assert.deepEqual(validateTimeOff({ startDate: '2028-01-01', endDate: '2028-12-31' }), {}, 'a leap year');
+    assert.deepEqual(validateTimeOff({ startDate: '2027-01-01', endDate: '2028-01-01' }), {}, '366 days');
+    assert.deepEqual(validateTimeOff({ startDate: '2027-01-01', endDate: '2028-01-02' }), { endDate: 'Time off can be at most a year.' });
   });
 
   it('reads stored periods in date order, leaving out invalid ones; an unknown reason is Other, a missing scope every connection', () => {
@@ -87,9 +91,10 @@ describe('Time Off - periods', () => {
     assert.equal(formatPeriodDates({ startDate: '2026-12-21', endDate: '2026-12-21' }), 'Mon, Dec 21, 2026');
     assert.equal(formatPeriodDates({ startDate: '2026-12-21', endDate: '2026-12-23' }), 'Mon, Dec 21 – Wed, Dec 23, 2026');
     assert.equal(formatPeriodDates({ startDate: '2026-12-28', endDate: '2027-01-02' }), 'Mon, Dec 28, 2026 – Sat, Jan 2, 2027');
-    // Apr 5, 2026 has 25 hours here; the period is still three days.
-    assert.equal(periodDayCount({ startDate: '2026-04-04', endDate: '2026-04-06' }), 3);
-    assert.equal(periodDayCount({ startDate: '2026-12-21', endDate: '2026-12-21' }), 1);
+    // Apr 5, 2026 has 25 hours here; the period is still three days, each once.
+    assert.deepEqual(periodDays({ startDate: '2026-04-04', endDate: '2026-04-06' }).map((day) => day.dateKey), ['2026-04-04', '2026-04-05', '2026-04-06']);
+    assert.equal(periodDays({ startDate: '2026-12-21', endDate: '2026-12-21' }).length, 1);
+    assert.equal(periodDays({ startDate: '2026-12-28', endDate: '2027-01-03' }).length, 7, 'across a new year');
   });
 
   it('applies every connection\'s periods and the connection\'s own, never another\'s', () => {
@@ -190,6 +195,26 @@ describe('Time Off - Working Hours & Targets', () => {
     assert.equal(targets.schedule.status, 'on');
   });
 
+  it('counts a period\'s working days by the schedule, less the primary holiday country\'s holidays', () => {
+    // Christmas and Boxing Day 2026, in the UK, and Santo Stefano (Dec 26) in Italy.
+    const holidays = buildHolidayIndicators([
+      { date: '2026-12-25', name: 'Christmas Day', countryCode: 'GB' },
+      { date: '2027-01-01', name: "New Year's Day", countryCode: 'IT' }
+    ]);
+    const days = periodDays({ startDate: '2026-12-21', endDate: '2027-01-03' });
+    const count = (hours, holidayDaysOff) => countWorkingDays(days, hours, { holidays, holidayDaysOff });
+    assert.equal(days.length, 14, 'calendar days');
+    assert.equal(count(thirtyHours(), HOLIDAYS_ALL), 8, 'ten weekdays, less Christmas and New Year');
+    assert.equal(count(thirtyHours(), 'GB'), 9, 'the primary country\'s holidays only: Christmas');
+    assert.equal(count(thirtyHours(), effectiveHolidayDaysOff('IT', ['GB', 'IT'])), 9, 'New Year in Italy');
+    assert.equal(count(thirtyHours(), 'none'), 10);
+    // Monday to Thursday: four working days a week.
+    const fourDays = { ...thirtyHours(), days: thirtyHours().days.map((day, index) => (index === 4 ? { ...day, enabled: false } : day)) };
+    assert.equal(count(fourDays, HOLIDAYS_ALL), 8, 'Mon–Thu twice: Christmas and New Year fall on Fridays, not working days anyway');
+    // A weekend only: no working days.
+    assert.equal(countWorkingDays(periodDays({ startDate: '2026-12-26', endDate: '2026-12-27' }), thirtyHours(), { holidays, holidayDaysOff: HOLIDAYS_ALL }), 0);
+  });
+
   it('changes nothing without time off', () => {
     const week = weekWith(MONDAY, { '2026-12-21': 5, '2026-12-22': 7 });
     const options = { todayKey: '2026-12-23' };
@@ -236,6 +261,16 @@ describe('Time Off - storage', () => {
     assert.deepEqual((await settings.load()).timeOff, [b]);
     await assert.rejects(settings.saveTimeOffPeriod({ ...a, endDate: '2026-12-01' }));
     assert.deepEqual((await settings.load()).timeOff, [b], 'an invalid period is never stored');
+  });
+
+  it('reads another connection\'s Working Hours and Public Holidays, for its periods\' working days, without switching to it', async () => {
+    const { settings } = setup();
+    await settings.saveWorkingHours(thirtyHours(), SITE_DC);
+    await settings.savePublicHolidays({ enabled: true, countryCodes: ['IT'], showNext: true }, SITE_DC);
+    const dc = await settings.loadForSite(SITE_DC);
+    assert.equal(dc.workingHours.days[0].minutes, 360);
+    assert.deepEqual(dc.publicHolidays.countryCodes, ['IT']);
+    assert.equal((await settings.load()).workingHours.days[0].minutes, 480, 'the connection in use\'s unchanged');
   });
 
   it('keeps the connection-specific periods with their connection as it switches, and moves them with its URL', async () => {
@@ -346,15 +381,34 @@ describe('Time Off - Settings', () => {
       'Mon, Dec 21 – Wed, Dec 23, 2026', 'Mon, Jan 4, 2027', 'Mon, Feb 1, 2027'
     ]);
     assert.deepEqual(items.map((item) => item.querySelector('.time-off-item-meta').textContent), [
-      'Annual Leave · 3 days · All connections',
-      'Sick Leave · 1 day · jira.acme.example · Data Center',
-      'Other · 1 day · old.atlassian.net (removed connection)'
+      'Annual Leave · 3 calendar days · All connections',
+      'Sick Leave · 1 calendar day · jira.acme.example · Data Center',
+      'Other · 1 calendar day · old.atlassian.net (removed connection)'
     ]);
     assert.equal(items[0].querySelector('.time-off-item-description').textContent, 'Trip');
     assert.equal(view.summary.textContent, '3 periods');
     view.section.fill([]);
     assert.equal(view.summary.textContent, 'None');
     assert.ok(view.list.classList.contains('hidden'));
+  });
+
+  it('says how many calendar days and working days each period has, and counts again when asked', () => {
+    let fridayOff = false;
+    const elements = { list: h('ul'), addButton: h('button'), form: h('div'), status: h('div'), summary: h('span') };
+    const section = createTimeOffSettings(elements, {
+      onSave: async () => {}, onRemove: async () => {}, newId: () => 'x',
+      workingDays: (p) => (p.scope === SITE_DC ? null : fridayOff ? 4 : 5)
+    });
+    section.fill(normalizeTimeOff([
+      period({ id: 'a', startDate: '2026-12-21', endDate: '2026-12-28' }),
+      period({ id: 'b', startDate: '2026-12-26', endDate: '2026-12-26', scope: SITE_DC })
+    ]));
+    const meta = () => elements.list.querySelectorAll('.time-off-item-meta').map((item) => item.textContent);
+    assert.equal(meta()[0], 'Annual Leave · 8 calendar days · 5 working days · All connections');
+    assert.equal(meta()[1], 'Annual Leave · 1 calendar day · jira.acme.example (removed connection)', 'calendar days alone until its working days are known');
+    fridayOff = true;
+    section.refresh();
+    assert.equal(meta()[0], 'Annual Leave · 8 calendar days · 4 working days · All connections');
   });
 
   it('adds a period for every connection, or for one, and checks its dates first', async () => {

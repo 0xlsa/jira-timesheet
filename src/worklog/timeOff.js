@@ -14,8 +14,13 @@
  *   use. A period for a connection applies only while that connection is in use.
  */
 
+import { getLocalDateKey } from './worklogUtils.js';
+import { evaluateWeek } from './workingHours.js';
+
 export const TIME_OFF_ALL_CONNECTIONS = 'all';
 export const MAX_DESCRIPTION_LENGTH = 200;
+// The longest period the form takes, in calendar days: a year, leap day included.
+export const MAX_PERIOD_DAYS = 366;
 
 export const TIME_OFF_REASONS = Object.freeze([
   { id: 'annual', label: 'Annual Leave' },
@@ -54,6 +59,7 @@ export function validateTimeOff({ startDate, endDate }) {
   if (!isDateKey(startDate)) errors.startDate = 'Enter the first day off.';
   if (!isDateKey(endDate)) errors.endDate = 'Enter the last day off.';
   else if (!errors.startDate && endDate < startDate) errors.endDate = "The last day can't be before the first.";
+  else if (!errors.startDate && periodDays({ startDate, endDate }).length > MAX_PERIOD_DAYS) errors.endDate = 'Time off can be at most a year.';
   return errors;
 }
 
@@ -93,6 +99,38 @@ export function normalizeTimeOff(raw) {
  */
 export function periodsForSite(periods, site) {
   return (periods ?? []).filter((period) => period.scope === TIME_OFF_ALL_CONNECTIONS || (site && period.scope === site));
+}
+
+/**
+ * A period's days, first to last, each with its date key and local date (counted on the calendar,
+ * so a daylight saving change never skips or repeats a day).
+ * @param {{ startDate: string, endDate: string }} period
+ * @returns {Array<{ dateKey: string, date: Date }>}
+ */
+export function periodDays({ startDate, endDate }) {
+  const [year, month, day] = startDate.split('-').map(Number);
+  const days = [];
+  for (let offset = 0; ; offset++) {
+    const date = new Date(year, month - 1, day + offset);
+    const dateKey = getLocalDateKey(date);
+    if (dateKey > endDate) return days;
+    days.push({ dateKey, date });
+  }
+}
+
+/**
+ * How many of some days are working days: a working weekday in the schedule that a public holiday
+ * that counts doesn't take off. The same rule as the targets (evaluateWeek()), whatever time off
+ * there is.
+ * @param {Array<{ dateKey: string, date: Date }>} days - From periodDays()
+ * @param {ReturnType<typeof import('./workingHours.js').normalizeWorkingHours>} hours - The connection's schedule
+ * @param {object} options
+ * @param {Map<string, object>} options.holidays - The public holidays on those days, by date key
+ * @param {string} options.holidayDaysOff - From effectiveHolidayDaysOff(): the primary holiday country's
+ */
+export function countWorkingDays(days, hours, { holidays, holidayDaysOff }) {
+  const evaluated = evaluateWeek(days.map((day) => ({ ...day, totalDurationSeconds: 0 })), hours, { todayKey: '', holidays, holidayDaysOff });
+  return [...evaluated.days.values()].filter((day) => day.scheduledSeconds > 0 && !day.holidayOff).length;
 }
 
 /**

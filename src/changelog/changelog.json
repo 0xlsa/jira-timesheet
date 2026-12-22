@@ -28,7 +28,7 @@
               "highlight": false
             },
             {
-              "text": "Time Off, a new section at the end of Settings: add the days you won't be working, such as annual leave, personal leave, or sick leave, each for every connection or one of them, with an optional description. Edit or delete them from the list.",
+              "text": "Time Off, a new section at the end of Settings: add the days you won't be working, such as annual leave, personal leave, or sick leave, each for every connection or one of them, with an optional description. The list shows each one's length in calendar days and in working days, and lets you edit or delete it.",
               "highlight": false,
               "subitems": [
                 "Time off on a working day takes its target away, as a public holiday does: the weekly target, the time remaining, and the weekly progress leave it out, and it's never shown as below target or overtime. A day that's already a public holiday or a non-working day isn't taken off twice.",

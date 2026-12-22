@@ -78,7 +78,9 @@ import { createPublicHolidays } from './src/holidays/publicHolidays.js';
 import { createPublicHolidaysSettings } from './src/ui/publicHolidaysSettings.js';
 import { createWorkingHoursSettings, applyStatusColors } from './src/ui/workingHoursSettings.js';
 import { createTimeOffSettings } from './src/ui/timeOffSettings.js';
-import { periodsForSite, timeOffByDate } from './src/worklog/timeOff.js';
+import {
+  periodsForSite, timeOffByDate, periodDays, countWorkingDays, TIME_OFF_ALL_CONNECTIONS, MAX_PERIOD_DAYS
+} from './src/worklog/timeOff.js';
 import { createCalendarPreferences } from './src/ui/calendarPreferences.js';
 import { evaluateWeek, effectiveHolidayDaysOff, normalizeWorkingHours, HOLIDAYS_ALL, HOLIDAYS_NONE } from './src/worklog/workingHours.js';
 import { createAssignmentFieldsSettings } from './src/ui/assignmentFieldsSettings.js';
@@ -477,6 +479,97 @@ let hasUntestedChanges = false;
 // Public holidays (src/holidays/): Nager.Date data cached in storage, the indicators shown on the
 // weekday cards, and the settings section. Display only: nothing here touches worklogs.
 const holidayCache = createHolidayCache(platform.storage, { api: createNagerDateClient() });
+// Time Off (src/worklog/timeOff.js): periods the user won't be working, for every connection or
+// one, which take their working days' targets off. One list for every connection, saved period by
+// period as it changes; the week shown follows at once. Collapsible like the other sections:
+// collapsed when the page opens.
+createCollapsibleSection({ section: timeOffSection, toggle: timeOffToggle, body: timeOffBody }, { expanded: false });
+const timeOffSettings = createTimeOffSettings({
+  list: timeOffList,
+  addButton: timeOffAddBtn,
+  form: timeOffForm,
+  status: timeOffStatus,
+  summary: timeOffSummary
+}, {
+  async onSave(period) {
+    await settingsStore.saveTimeOffPeriod(period);
+    await showSavedTimeOff();
+  },
+  async onRemove(id) {
+    await settingsStore.removeTimeOffPeriod(id);
+    await showSavedTimeOff();
+  },
+  newId: () => crypto.randomUUID(),
+  workingDays: timeOffWorkingDays
+});
+
+// Other connections' schedules, for their Time Off's working days: each one's settings and public
+// holidays (its own createPublicHolidays(), from the shared cache), by site, read when a period
+// needs them and dropped when any connection's Working Hours or Public Holidays change. The
+// connection in use's are the page's own.
+const otherSiteSchedules = new Map();
+
+/**
+ * How many of a time off period's days are working days (countWorkingDays()): by its connection's
+ * Working Hours & Targets, less the public holidays of its primary holiday country, as its targets
+ * count them. Every connection's periods use the connection in use. Null until the connection's
+ * settings are read, and for a period longer than a form allows (no holidays are loaded for it).
+ * @param {{ startDate: string, endDate: string, scope: string }} period
+ * @returns {number | null}
+ */
+function timeOffWorkingDays(period) {
+  const shown = connectionSiteShown();
+  const site = period.scope === TIME_OFF_ALL_CONNECTIONS ? shown : period.scope;
+  const schedule = site === shown ? { settings: savedSettings, holidays: publicHolidays } : scheduleForSite(site);
+  const days = periodDays(period);
+  if (!schedule?.settings || days.length > MAX_PERIOD_DAYS) return null;
+  const hours = schedule.settings.workingHours;
+  return countWorkingDays(days, hours, {
+    holidays: schedule.holidays.indicatorsFor(days.map((day) => day.dateKey)),
+    holidayDaysOff: effectiveHolidayDaysOff(hours.holidayDaysOff, schedule.settings.publicHolidays.countryCodes)
+  });
+}
+
+/**
+ * Another connection's settings and public holidays, once read; null until then (the list counts
+ * its periods' working days again when they're in).
+ * @param {string} site
+ */
+function scheduleForSite(site) {
+  if (!otherSiteSchedules.has(site)) {
+    otherSiteSchedules.set(site, null);
+    settingsStore.loadForSite(site).then((settings) => {
+      if (!otherSiteSchedules.has(site)) return;
+      const holidays = createPublicHolidays({ cache: holidayCache, onChange: () => timeOffSettings.refresh() });
+      otherSiteSchedules.set(site, { settings, holidays });
+      holidays.configure(settings.publicHolidays);
+    }, (err) => console.warn("Could not read a connection's settings for its time off:", err));
+  }
+  return otherSiteSchedules.get(site);
+}
+
+// Any connection's Working Hours or Public Holidays changed, here or in another tab: the periods'
+// working days follow (the connection in use's also through showTargets()).
+platform.watchStorage((changes) => {
+  if (!['workingHours', 'workingHoursBySite', 'publicHolidaysBySite', 'publicHolidaysEnabled', 'publicHolidaysCountries']
+    .some((key) => key in changes)) return;
+  otherSiteSchedules.clear();
+  timeOffSettings.refresh();
+});
+
+/** Reads the saved time off again, and shows it in Settings and on the week shown. */
+async function showSavedTimeOff() {
+  savedSettings = await settingsStore.load();
+  timeOffSettings.fill(savedSettings.timeOff);
+  if (currentAggregatedData) renderDays(currentAggregatedData, currentBaseUrl);
+}
+
+// Time Off changed in another tab or window: follow it here.
+platform.watchStorage((changes) => {
+  if (!('timeOff' in changes)) return;
+  showSavedTimeOff().catch((err) => console.warn('Could not read the time off:', err));
+});
+
 const publicHolidays = createPublicHolidays({
   cache: holidayCache,
   // Data that arrives after the week was rendered is added to its weekday cards in place, and the
@@ -823,6 +916,8 @@ function timeOffForWeek(week) {
  * @param {Map<string, object>} [holidays] - The week's public holidays, when already known
  */
 function showTargets(holidays) {
+  // The Time Off periods' working days follow the same schedule and holidays.
+  timeOffSettings.refresh();
   if (!currentAggregatedData) return;
   const targets = targetsForWeek(currentAggregatedData, holidays);
   updateTargets(daysContainer, currentAggregatedData, targets);
@@ -851,42 +946,6 @@ platform.watchStorage((changes) => {
     showTargets();
     showUpcomingHolidays();
   }, (err) => console.warn('Could not read the Working Hours & Targets settings:', err));
-});
-
-// Time Off (src/worklog/timeOff.js): periods the user won't be working, for every connection or
-// one, which take their working days' targets off. One list for every connection, saved period by
-// period as it changes; the week shown follows at once. Collapsible like the other sections:
-// collapsed when the page opens.
-createCollapsibleSection({ section: timeOffSection, toggle: timeOffToggle, body: timeOffBody }, { expanded: false });
-const timeOffSettings = createTimeOffSettings({
-  list: timeOffList,
-  addButton: timeOffAddBtn,
-  form: timeOffForm,
-  status: timeOffStatus,
-  summary: timeOffSummary
-}, {
-  async onSave(period) {
-    await settingsStore.saveTimeOffPeriod(period);
-    await showSavedTimeOff();
-  },
-  async onRemove(id) {
-    await settingsStore.removeTimeOffPeriod(id);
-    await showSavedTimeOff();
-  },
-  newId: () => crypto.randomUUID()
-});
-
-/** Reads the saved time off again, and shows it in Settings and on the week shown. */
-async function showSavedTimeOff() {
-  savedSettings = await settingsStore.load();
-  timeOffSettings.fill(savedSettings.timeOff);
-  if (currentAggregatedData) renderDays(currentAggregatedData, currentBaseUrl);
-}
-
-// Time Off changed in another tab or window: follow it here.
-platform.watchStorage((changes) => {
-  if (!('timeOff' in changes)) return;
-  showSavedTimeOff().catch((err) => console.warn('Could not read the time off:', err));
 });
 
 // Additional Assignment Fields (src/jira/assignmentFields.js): Jira user fields that also count as
