@@ -7,6 +7,9 @@
   /* Color Palette - Dark Canvas */
   --bg-page: #0d1117;
   --bg-card: #161b22;
+  /* A time off day's card (.day-card.is-time-off): its tint and stripes, stronger on the dark canvas */
+  --time-off-tint: color-mix(in srgb, var(--text-subtle) 12%, var(--bg-card));
+  --time-off-stripe: color-mix(in srgb, var(--text-subtle) 30%, transparent);
   --bg-card-elevated: #21262d;
   --bg-card-highlight: #1c2128;
   --bg-hover: #30363d;
@@ -98,6 +101,8 @@
 [data-theme="light"] {
   --bg-page: #f4f6f9;
   --bg-card: #ffffff;
+  --time-off-tint: color-mix(in srgb, var(--text-muted) 7%, var(--bg-card));
+  --time-off-stripe: color-mix(in srgb, var(--text-muted) 20%, transparent);
   --bg-card-elevated: #eef1f5;
   --bg-card-highlight: #f0f3f7;
   --bg-hover: #e2e6ec;
@@ -1234,6 +1239,26 @@ body {
   background-color: var(--bg-hover);
 }
 
+/* Time off (src/worklog/timeOff.js): a light grey tint and diagonal stripes, and a small
+   calendar-with-a-cross icon on the right of the weekday name's line. Declared before the today
+   and selected rules, so a selected day off keeps the selected background (the stripes stay over
+   it). The reason is in the card's tooltip and the day's panel. */
+.day-card.is-time-off {
+  background-color: var(--time-off-tint);
+  background-image: repeating-linear-gradient(135deg, transparent 0 7px, var(--time-off-stripe) 7px 8px);
+}
+
+.day-time-off {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.day-time-off-icon {
+  width: 14px;
+  height: 14px;
+}
+
 .day-card:hover {
   border-color: #484f58;
   box-shadow: var(--shadow-md);
@@ -2145,6 +2170,23 @@ body {
 .day-panel-meta {
   font-size: 13px;
   color: var(--text-subtle);
+}
+
+/* The selected day's time off, under its worklog count: "Time off · Annual Leave · Trip". */
+.day-panel-time-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+
+.day-panel-time-off-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--text-muted);
 }
 
 .day-panel-total {
@@ -7163,4 +7205,132 @@ select:disabled {
 [data-theme="light"] .theme-toggle__knob {
   transform: translateX(26px);
   background: #f59e0b;
+}
+
+/* ==========================================================================
+   Time Off (Settings; src/ui/timeOffSettings.js): the periods, like Additional Assignment Fields'
+   list, each with Edit and Delete; the form below them, while adding or editing one.
+   ========================================================================== */
+
+.time-off-hint {
+  margin: 0 0 10px;
+}
+
+.time-off-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.time-off-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 6px 8px 12px;
+  background-color: var(--bg-card-highlight);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.time-off-item.is-editing {
+  border-color: var(--primary-border);
+}
+
+.time-off-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.time-off-item-dates {
+  font-weight: 600;
+}
+
+.time-off-item-meta,
+.time-off-item-description {
+  font-size: 12px;
+  color: var(--text-subtle);
+  overflow-wrap: anywhere;
+}
+
+.time-off-item-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.time-off-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-subtle);
+  cursor: pointer;
+}
+
+.time-off-action-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.time-off-action-btn:hover {
+  color: var(--text-main);
+  background-color: var(--bg-hover);
+}
+
+.time-off-delete-btn:hover {
+  color: var(--danger);
+}
+
+.time-off-action-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.time-off-form {
+  margin: 0 0 10px;
+  padding: 12px;
+  background-color: var(--bg-card-highlight);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.time-off-form-title {
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.time-off-form .time-off-field {
+  margin-bottom: 10px;
+}
+
+.time-off-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.time-off-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.time-off-status {
+  margin-top: 8px;
+  color: var(--danger);
 }

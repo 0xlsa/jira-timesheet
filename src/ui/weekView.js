@@ -14,6 +14,7 @@ import { renderTimerIcon } from './timerIcon.js';
 import { ALL_VIEW_ID, ALL_VIEW_NAME, dropPosition } from '../jira/customViews.js';
 import { tabAddButton, tabEditButton } from './tabBarButtons.js';
 import { countryFlag, indicatorCountries } from '../holidays/holidayIcons.js';
+import { timeOffLabel } from '../worklog/timeOff.js';
 
 // Daily duration that fills a weekday card's indicator bar on a day without a target (visual only).
 // A day with a target fills it at its target.
@@ -1421,12 +1422,53 @@ export function updateHolidays(container, week, holidays, { countryName } = {}) 
 }
 
 /**
+ * Marks a weekday card as time off: a subtle striped background (`is-time-off`), and the reason in
+ * its tooltip ("Time off: Annual Leave · Trip"). The icon after the weekday name (and its holidays'
+ * flags) is the card's own (timeOffMarker()). Display only: the target it takes off is
+ * evaluateWeek()'s (src/worklog/workingHours.js), shown by showDayTarget().
+ *
+ * @param {HTMLElement} dayCard
+ * @param {{ dayName: string, formattedDate: string }} day
+ * @param {Array<{ reason: string, description: string }> | undefined} periods - The day's time off
+ */
+function showTimeOff(dayCard, day, periods) {
+  const label = periods?.length ? `Time off: ${timeOffLabel(periods)}` : '';
+  dayCard.classList.toggle('is-time-off', Boolean(label));
+  if (label) dayCard.dataset.timeOffNote = label;
+  else delete dayCard.dataset.timeOffNote;
+  setDayCardTitle(dayCard, day);
+}
+
+/**
+ * A time off day's icon, after the weekday name and its holidays' flags, labeled with the reason.
+ * @param {Array<{ reason: string, description: string }>} periods
+ */
+function timeOffMarker(periods) {
+  return h('span', { class: 'day-time-off', role: 'img', 'aria-label': `Time off: ${timeOffLabel(periods)}` },
+    timeOffIcon('day-time-off-icon'));
+}
+
+/**
+ * The time off icon: a calendar with a cross.
+ * @param {string} className
+ */
+function timeOffIcon(className) {
+  return svg('svg', { class: className, ...ICON_STROKE, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+    svg('rect', { x: '3', y: '4', width: '18', height: '18', rx: '2' }),
+    svg('line', { x1: '16', y1: '2', x2: '16', y2: '6' }),
+    svg('line', { x1: '8', y1: '2', x2: '8', y2: '6' }),
+    svg('line', { x1: '3', y1: '10', x2: '21', y2: '10' }),
+    svg('line', { x1: '10', y1: '14', x2: '14', y2: '18' }),
+    svg('line', { x1: '14', y1: '14', x2: '10', y2: '18' }));
+}
+
+/**
  * A weekday card's tooltip: its date, then its target, when it has one.
  * @param {HTMLElement} dayCard
  * @param {{ dayName: string, formattedDate: string }} day
  */
 function setDayCardTitle(dayCard, day) {
-  dayCard.title = [`${day.dayName}, ${day.formattedDate}`, dayCard.dataset.targetNote].filter(Boolean).join('\n');
+  dayCard.title = [`${day.dayName}, ${day.formattedDate}`, dayCard.dataset.timeOffNote, dayCard.dataset.targetNote].filter(Boolean).join('\n');
 }
 
 const formatTotal = (seconds) => formatDuration(seconds, { padZeroMinutes: true, alwaysShowHours: true });
@@ -1444,9 +1486,9 @@ function todayTarget(targets) {
   const today = [...targets.days.values()].find((day) => day.timing === 'today');
   if (!today) return null;
   if (today.targetSeconds > 0) return { label: `${formatCompact(today.targetSeconds)} daily target`, title: `Today's target: ${formatTotal(today.targetSeconds)}` };
-  return today.holidayOff
-    ? { label: 'Public holiday', title: 'Today is a public holiday: no target' }
-    : { label: 'Non-working day', title: 'Today is a non-working day: no target' };
+  if (today.holidayOff) return { label: 'Public holiday', title: 'Today is a public holiday: no target' };
+  if (today.timeOff) return { label: 'Time off', title: 'Today is time off: no target' };
+  return { label: 'Non-working day', title: 'Today is a non-working day: no target' };
 }
 
 /**
@@ -1461,7 +1503,10 @@ const remainingSeconds = (targets) => Math.max(0, -targets.differenceSeconds);
  * @param {{ status: string, loggedSeconds: number, targetSeconds: number, holidayOff: boolean }} target
  */
 function targetNote(target) {
-  if (target.status === 'off') return target.holidayOff ? 'Public holiday · No target' : 'Non-working day · No target';
+  if (target.status === 'off') {
+    if (target.holidayOff) return 'Public holiday · No target';
+    return target.timeOff ? 'Time off · No target' : 'Non-working day · No target';
+  }
   return `${formatTotal(target.loggedSeconds)} of ${formatTotal(target.targetSeconds)} · ${TARGET_STATUS_LABELS[target.status]}`;
 }
 
@@ -2100,6 +2145,9 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  * @param {Map<string, { icon: string, label: string, holidays?: Array<{ name: string, countryCodes: string[] }> }>} [options.holidays] -
  *   Public holidays shown as flags after a weekday's name, by date key (src/holidays/publicHolidays.js); display only
  * @param {(countryCode: string) => string} [options.holidayCountryName] - A country's name, for the holidays' tooltip
+ * @param {Map<string, Array<{ reason: string, description: string }>>} [options.timeOff] - The connection's
+ *   time off, by date key (src/worklog/timeOff.js timeOffByDate()): marked on the weekday cards and
+ *   named in the selected day's panel; display only (the targets come with `targets`)
  * @param {boolean} [options.dayExpanded] - Whether the selected day's panel shows its worklogs;
  *   collapsed otherwise. One state for every day.
  * @param {(expanded: boolean) => void} [options.onToggleDay] - Called after the selected day's
@@ -2132,7 +2180,7 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  *   updateTargets() updates them in place.
  * @param {'24h' | '12h'} [options.timeFormat='24h'] - How the worklogs' start times are shown
  */
-export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, dayExpanded = false, onToggleDay, weekExpanded = true, onToggleWeek, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat, history }) {
+export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, timeOff, dayExpanded = false, onToggleDay, weekExpanded = true, onToggleWeek, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat, history }) {
   const shownProgress = container.querySelector('.week-progress');
   const previousProgress = shownProgress && !shownProgress.classList.contains('hidden')
     ? shownProgress.querySelector('.week-progress-fill')?.getAttribute('style') ?? null
@@ -2165,7 +2213,9 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
       h('span', { class: 'day-card-top' },
         h('span', { class: 'day-name' }, day.shortDayName),
         // The public holidays' flags, right after the weekday name (filled by showHoliday()).
-        h('span', { class: 'day-holidays' })),
+        h('span', { class: 'day-holidays' }),
+        // The time off icon, after the flags, on a day off only.
+        timeOff?.get(day.dateKey) && timeOffMarker(timeOff.get(day.dateKey))),
       // The day number, with the Today badge on the right of its row.
       h('span', { class: 'day-date-row' },
         h('span', { class: 'day-date' }, String(day.dayOfMonth)),
@@ -2180,6 +2230,7 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
 
     showDayTarget(dayCard, day, targets?.days.get(day.dateKey));
     showHoliday(dayCard, day, holidays?.get(day.dateKey), holidayCountryName);
+    showTimeOff(dayCard, day, timeOff?.get(day.dateKey));
 
     dayCard.addEventListener('click', () => onSelectDay(day.dateKey));
     strip.appendChild(dayCard);
@@ -2220,6 +2271,7 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
   panel.setAttribute('role', 'tabpanel');
 
   const countLabel = `${selectedDay.worklogCount} ${selectedDay.worklogCount === 1 ? 'worklog' : 'worklogs'}`;
+  const selectedTimeOff = timeOff?.get(selectedDay.dateKey);
   const addButton = onAddWorklog && h('button', {
     // Logs work on today, whichever day is selected (the panel's date can be changed there).
     type: 'button', class: 'day-add-btn', 'data-date-key': selectedDay.dateKey, title: 'Add worklog', 'aria-label': 'Add worklog'
@@ -2236,7 +2288,10 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
       svg('polyline', { points: '6 9 12 15 18 9' })),
     h('span', { class: 'day-panel-titles' },
       h('span', { class: 'day-panel-title' }, `${selectedDay.dayName}, ${LONG_DATE_FORMAT.format(selectedDay.date)}`),
-      h('span', { class: 'day-panel-meta' }, `${countLabel} \u2022 ${selectedDay.formattedTotal} total`)));
+      h('span', { class: 'day-panel-meta' }, `${countLabel} \u2022 ${selectedDay.formattedTotal} total`),
+      // The day's time off and its reason, when it's one: "Time off · Annual Leave · Trip".
+      selectedTimeOff && h('span', { class: 'day-panel-time-off' },
+        timeOffIcon('day-panel-time-off-icon'), `Time off \u00b7 ${timeOffLabel(selectedTimeOff)}`)));
   toggle.addEventListener('click', () => {
     const expanded = toggle.getAttribute('aria-expanded') !== 'true';
     setDayPanelExpanded(panel, expanded);

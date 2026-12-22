@@ -77,6 +77,8 @@ import { createHolidayCache } from './src/holidays/holidayCache.js';
 import { createPublicHolidays } from './src/holidays/publicHolidays.js';
 import { createPublicHolidaysSettings } from './src/ui/publicHolidaysSettings.js';
 import { createWorkingHoursSettings, applyStatusColors } from './src/ui/workingHoursSettings.js';
+import { createTimeOffSettings } from './src/ui/timeOffSettings.js';
+import { periodsForSite, timeOffByDate } from './src/worklog/timeOff.js';
 import { createCalendarPreferences } from './src/ui/calendarPreferences.js';
 import { evaluateWeek, effectiveHolidayDaysOff, normalizeWorkingHours, HOLIDAYS_ALL, HOLIDAYS_NONE } from './src/worklog/workingHours.js';
 import { createAssignmentFieldsSettings } from './src/ui/assignmentFieldsSettings.js';
@@ -239,6 +241,16 @@ const weekStartMonday = document.getElementById('weekStartMonday');
 const weekStartSunday = document.getElementById('weekStartSunday');
 const timeFormat24h = document.getElementById('timeFormat24h');
 const timeFormat12h = document.getElementById('timeFormat12h');
+
+// Time Off section of the Settings form
+const timeOffSection = document.getElementById('timeOffSection');
+const timeOffToggle = document.getElementById('timeOffToggle');
+const timeOffBody = document.getElementById('timeOffBody');
+const timeOffSummary = document.getElementById('timeOffSummary');
+const timeOffList = document.getElementById('timeOffList');
+const timeOffForm = document.getElementById('timeOffForm');
+const timeOffAddBtn = document.getElementById('timeOffAddBtn');
+const timeOffStatus = document.getElementById('timeOffStatus');
 
 // Working Hours & Targets section of the Settings form
 const workingHoursSection = document.getElementById('workingHoursSection');
@@ -789,8 +801,20 @@ function targetsForWeek(week, holidays = holidaysForWeek(week)) {
   return evaluateWeek(week.weekDays || [], hours, {
     todayKey: getLocalDateKey(new Date()),
     holidays,
-    holidayDaysOff: effectiveHolidayDaysOff(hours.holidayDaysOff, savedSettings?.publicHolidays.countryCodes)
+    holidayDaysOff: effectiveHolidayDaysOff(hours.holidayDaysOff, savedSettings?.publicHolidays.countryCodes),
+    timeOff: timeOffForWeek(week)
   });
+}
+
+/**
+ * The connection's time off on a week's days (src/worklog/timeOff.js): every connection's periods
+ * and its own, by date key. Shown on the cards whether or not Working Hours & Targets is on; the
+ * targets it takes off are evaluateWeek()'s.
+ * @param {{ weekDays?: Array<{ dateKey: string }> }} week
+ */
+function timeOffForWeek(week) {
+  const periods = periodsForSite(savedSettings?.timeOff, connectionSiteShown());
+  return timeOffByDate(periods, (week?.weekDays || []).map((day) => day.dateKey));
 }
 
 /**
@@ -827,6 +851,42 @@ platform.watchStorage((changes) => {
     showTargets();
     showUpcomingHolidays();
   }, (err) => console.warn('Could not read the Working Hours & Targets settings:', err));
+});
+
+// Time Off (src/worklog/timeOff.js): periods the user won't be working, for every connection or
+// one, which take their working days' targets off. One list for every connection, saved period by
+// period as it changes; the week shown follows at once. Collapsible like the other sections:
+// collapsed when the page opens.
+createCollapsibleSection({ section: timeOffSection, toggle: timeOffToggle, body: timeOffBody }, { expanded: false });
+const timeOffSettings = createTimeOffSettings({
+  list: timeOffList,
+  addButton: timeOffAddBtn,
+  form: timeOffForm,
+  status: timeOffStatus,
+  summary: timeOffSummary
+}, {
+  async onSave(period) {
+    await settingsStore.saveTimeOffPeriod(period);
+    await showSavedTimeOff();
+  },
+  async onRemove(id) {
+    await settingsStore.removeTimeOffPeriod(id);
+    await showSavedTimeOff();
+  },
+  newId: () => crypto.randomUUID()
+});
+
+/** Reads the saved time off again, and shows it in Settings and on the week shown. */
+async function showSavedTimeOff() {
+  savedSettings = await settingsStore.load();
+  timeOffSettings.fill(savedSettings.timeOff);
+  if (currentAggregatedData) renderDays(currentAggregatedData, currentBaseUrl);
+}
+
+// Time Off changed in another tab or window: follow it here.
+platform.watchStorage((changes) => {
+  if (!('timeOff' in changes)) return;
+  showSavedTimeOff().catch((err) => console.warn('Could not read the time off:', err));
 });
 
 // Additional Assignment Fields (src/jira/assignmentFields.js): Jira user fields that also count as
@@ -1103,6 +1163,7 @@ function renderDays(aggregatedData, baseUrl = '') {
     workingIssues: workingIssuesOptions(),
     holidays,
     holidayCountryName,
+    timeOff: timeOffForWeek(aggregatedData),
     targets: targetsForWeek(aggregatedData, holidays),
     dayExpanded: isDayPanelExpanded,
     onToggleDay: (expanded) => { isDayPanelExpanded = expanded; },
@@ -3166,6 +3227,7 @@ function fillSettingsForm(settings) {
   workingHoursSettings.fill(settings.workingHours);
   applyStatusColors(document.documentElement, settings.workingHours.colors);
   showPrimaryCountry(settings);
+  timeOffSettings.fill(settings.timeOff);
 }
 
 /**
@@ -3212,6 +3274,7 @@ function fillConnectionForm(id, settings = savedSettings, { open = false } = {})
  * with nothing to cancel back to.
  */
 function showConnectionList() {
+  timeOffSettings.setConnections(connections.connections.map((connection) => ({ site: connectionSite(connection), name: connectionName(connection) })));
   const hasConnections = connections.connections.length > 0;
   const showsForm = !hasConnections || isConnectionFormOpen;
   connectionList.classList.toggle('hidden', showsForm);

@@ -31,6 +31,7 @@
 import { JiraUrlValidator } from '../validation/JiraUrlValidator.js';
 import { siteId, TIME_TRACKING_KEY } from '../timer/timeTrackingStore.js';
 import { normalizeSettings } from './settingsStore.js';
+import { movedTimeOff } from '../worklog/timeOff.js';
 
 export const CONNECTIONS_KEY = 'connections';
 export const CONNECTIONS_VERSION = 1;
@@ -42,7 +43,9 @@ export const SITE_MAP_KEYS = Object.freeze([
 ]);
 
 const LEGACY_KEYS = ['jiraBaseUrl', 'deploymentType', 'email', 'token', 'cloudBaseUrl', 'serverBaseUrl', 'cloudToken', 'serverToken'];
-const READ_KEYS = [CONNECTIONS_KEY, TIME_TRACKING_KEY, ...LEGACY_KEYS, ...SITE_MAP_KEYS];
+// Time Off is one list for every connection, each period scoped to every connection or one site.
+const TIME_OFF_KEY = 'timeOff';
+const READ_KEYS = [CONNECTIONS_KEY, TIME_TRACKING_KEY, ...LEGACY_KEYS, ...SITE_MAP_KEYS, TIME_OFF_KEY];
 
 /**
  * A change to the connections that can't be made; `message` is for the user.
@@ -252,7 +255,10 @@ function activeKeys(connection, now) {
   };
 }
 
-/** Each per-site map's entry for `from`, moved to `to` (only the maps that have one). */
+/**
+ * Each per-site map's entry for `from`, moved to `to` (only the maps that have one), and the Time
+ * Off periods scoped to `from`.
+ */
 function movedSiteSettings(raw, from, to) {
   const items = {};
   for (const key of SITE_MAP_KEYS) {
@@ -262,6 +268,8 @@ function movedSiteSettings(raw, from, to) {
     delete moved[from];
     items[key] = moved;
   }
+  const timeOff = movedTimeOff(raw[TIME_OFF_KEY], from, to);
+  if (timeOff) items[TIME_OFF_KEY] = timeOff;
   return items;
 }
 

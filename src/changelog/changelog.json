@@ -26,6 +26,14 @@
             {
               "text": "The weekday cards can be collapsed with the chevron right of the Daily, Weekly Summary, and Worklog History tabs, for more room below; the tabs and the cards now share one box. Collapsed, only the tabs show, and the chevron brings the cards back. Week navigation, the weekly progress, the Active timer, and the selected day work as before, and your choice stays as you switch views, days, or weeks while the page is open.",
               "highlight": false
+            },
+            {
+              "text": "Time Off, a new section at the end of Settings: add the days you won't be working, such as annual leave, personal leave, or sick leave, each for every connection or one of them, with an optional description. Edit or delete them from the list.",
+              "highlight": false,
+              "subitems": [
+                "Time off on a working day takes its target away, as a public holiday does: the weekly target, the time remaining, and the weekly progress leave it out, and it's never shown as below target or overtime. A day that's already a public holiday or a non-working day isn't taken off twice.",
+                "Days off have faint stripes and a small calendar icon on their weekday cards, and the selected day's panel names the reason. Worklogs on those days stay as they are."
+              ]
             }
           ]
         },

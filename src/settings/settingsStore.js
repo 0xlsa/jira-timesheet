@@ -16,8 +16,9 @@
  * Settings of one Jira connection are kept per Jira site (`${deploymentType}|${baseUrl}`, siteId() in
  * src/timer/timeTrackingStore.js; each connection has its own site, src/settings/connections.js),
  * in the `…BySite` maps: Additional Assignment Fields, Public Holidays, Working Hours & Targets, and
- * My Work's views and groups. Only Calendar Preferences, and how the page was left (the banner
- * expanded, Show Recently Logged Issues), are for every connection. load() reads the settings of the
+ * My Work's views and groups. Only Calendar Preferences, Time Off (whose periods each say which
+ * connection they're for), and how the page was left (the banner expanded, Show Recently Logged
+ * Issues), are for every connection. load() reads the settings of the
  * connection in use (jiraBaseUrl and deploymentType).
  *
  * - publicHolidaysBySite: Public Holidays per Jira site: { [site]: { publicHolidaysEnabled,
@@ -83,6 +84,10 @@
  *   or unknown one reads as its default: amber, blue, green).
  *   Saved on its own, by saveWorkingHours(). Missing (saved before it existed): on, Monday to
  *   Friday, 8 hours a day, overtime past 30%; `enabled` missing reads as on.
+ * - timeOff: Time Off, every connection's periods in one list (src/worklog/timeOff.js):
+ *   [{ id, startDate, endDate, reason, description, scope }], `scope` being 'all' (every
+ *   connection) or one connection's site. Each period is saved or removed on its own, by
+ *   saveTimeOffPeriod() and removeTimeOffPeriod(), so the others are kept as stored. Missing: none.
  */
 
 import { normalizeCountryCode } from '../holidays/nagerDateClient.js';
@@ -95,6 +100,7 @@ import {
   normalizeWorklogGroupsBySite, normalizeSiteGroups, normalizeGroup, WORKLOG_GROUPS_VERSION, MAX_WORKLOG_GROUPS
 } from '../worklog/worklogGroups.js';
 import { normalizeWorkingHours } from '../worklog/workingHours.js';
+import { normalizeTimeOff, withPeriod } from '../worklog/timeOff.js';
 import { normalizeFirstDayOfWeek, normalizeTimeFormat } from '../worklog/worklogUtils.js';
 import { siteId } from '../timer/timeTrackingStore.js';
 
@@ -124,7 +130,8 @@ const STORAGE_KEYS = [
   'primaryCountryIndicator',
   'workingHours',
   'publicHolidaysBySite',
-  'workingHoursBySite'
+  'workingHoursBySite',
+  'timeOff'
 ];
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
@@ -188,7 +195,8 @@ function normalizeWorkingIssuesGroupOrderBySite(raw) {
  *   firstDayOfWeek: 'monday' | 'sunday',
  *   timeFormat: '24h' | '12h',
  *   primaryCountryIndicator: 'check' | 'circle' | 'star',
- *   workingHours: ReturnType<typeof normalizeWorkingHours>
+ *   workingHours: ReturnType<typeof normalizeWorkingHours>,
+ *   timeOff: ReturnType<typeof normalizeTimeOff>
  * }}
  */
 export function normalizeSettings(raw = {}) {
@@ -224,7 +232,8 @@ export function normalizeSettings(raw = {}) {
     firstDayOfWeek: normalizeFirstDayOfWeek(raw.firstDayOfWeek),
     timeFormat: normalizeTimeFormat(raw.timeFormat),
     primaryCountryIndicator: normalizePrimaryCountryIndicator(holidays.primaryCountryIndicator),
-    workingHours: normalizeWorkingHours(workingHours)
+    workingHours: normalizeWorkingHours(workingHours),
+    timeOff: normalizeTimeOff(raw.timeOff)
   };
 }
 
@@ -446,6 +455,28 @@ export function createSettingsStore(storageArea) {
       }
       const { workingHoursBySite } = await storageArea.get(['workingHoursBySite']);
       await storageArea.set({ workingHoursBySite: { ...(isPlainObject(workingHoursBySite) ? workingHoursBySite : {}), [site]: stored } });
+    },
+
+    /**
+     * Saves one Time Off period: added, or replacing the one with its ID. The other periods are
+     * kept as stored. Rejects a period whose dates aren't valid.
+     * @param {{ id: string, startDate: string, endDate: string, reason: string, description?: string, scope: string }} period
+     */
+    async saveTimeOffPeriod(period) {
+      const { timeOff } = await storageArea.get(['timeOff']);
+      const current = normalizeTimeOff(timeOff);
+      const next = withPeriod(current, period);
+      if (!next.some((item) => item.id === period?.id)) throw new Error('Invalid time off period');
+      await storageArea.set({ timeOff: next });
+    },
+
+    /**
+     * Removes one Time Off period; the others are kept as stored.
+     * @param {string} id
+     */
+    async removeTimeOffPeriod(id) {
+      const { timeOff } = await storageArea.get(['timeOff']);
+      await storageArea.set({ timeOff: normalizeTimeOff(timeOff).filter((period) => period.id !== id) });
     },
 
     /**
