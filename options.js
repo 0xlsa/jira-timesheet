@@ -61,6 +61,7 @@ import { createWorkingIssuesLoader } from './src/worklog/workingIssuesLoader.js'
 import { createWorklogHistoryLoader } from './src/worklog/worklogHistoryLoader.js';
 import { historySince } from './src/jira/worklogHistory.js';
 import { createWorklogHistoryPanel } from './src/ui/worklogHistory.js';
+import { timeOffHistoryItems } from './src/worklog/worklogHistory.js';
 import { createTimeTrackingStore, createTimeTrackingLock, siteId, isSameIssue, submissionStatus, RELEASED_CLASSIFICATION, DEFAULT_CLASSIFICATION } from './src/timer/timeTrackingStore.js';
 import {
   createPendingSelection, classifyPendingWorklogs, entriesIn, isClassification, resolveClassification, rowActions, settleBulkSelection
@@ -77,9 +78,9 @@ import { createHolidayCache } from './src/holidays/holidayCache.js';
 import { createPublicHolidays } from './src/holidays/publicHolidays.js';
 import { createPublicHolidaysSettings } from './src/ui/publicHolidaysSettings.js';
 import { createWorkingHoursSettings, applyStatusColors } from './src/ui/workingHoursSettings.js';
-import { createTimeOffSettings } from './src/ui/timeOffSettings.js';
+import { openTimeOffEditor } from './src/ui/timeOffEditor.js';
 import {
-  periodsForSite, timeOffByDate, periodDays, countWorkingDays, TIME_OFF_ALL_CONNECTIONS, MAX_PERIOD_DAYS
+  periodsForSite, timeOffByDate, periodDays, countWorkingDays, reasonLabel, formatPeriodDates, TIME_OFF_ALL_CONNECTIONS, MAX_PERIOD_DAYS
 } from './src/worklog/timeOff.js';
 import { createCalendarPreferences } from './src/ui/calendarPreferences.js';
 import { evaluateWeek, effectiveHolidayDaysOff, normalizeWorkingHours, HOLIDAYS_ALL, HOLIDAYS_NONE } from './src/worklog/workingHours.js';
@@ -149,6 +150,7 @@ const weekDateRangeText = document.getElementById('weekDateRangeText');
 const weekNumberText = document.getElementById('weekNumberText');
 const weekPickerBtn = document.getElementById('weekPickerBtn');
 const upcomingHolidaysBanner = document.getElementById('upcomingHolidaysBanner');
+const recordTimeOffBtn = document.getElementById('recordTimeOffBtn');
 const refreshWorklogsBtn = document.getElementById('refreshWorklogsBtn');
 
 // Weekly Stats Elements
@@ -244,16 +246,6 @@ const weekStartSunday = document.getElementById('weekStartSunday');
 const timeFormat24h = document.getElementById('timeFormat24h');
 const timeFormat12h = document.getElementById('timeFormat12h');
 
-// Time Off section of the Settings form
-const timeOffSection = document.getElementById('timeOffSection');
-const timeOffToggle = document.getElementById('timeOffToggle');
-const timeOffBody = document.getElementById('timeOffBody');
-const timeOffSummary = document.getElementById('timeOffSummary');
-const timeOffList = document.getElementById('timeOffList');
-const timeOffForm = document.getElementById('timeOffForm');
-const timeOffAddBtn = document.getElementById('timeOffAddBtn');
-const timeOffStatus = document.getElementById('timeOffStatus');
-
 // Working Hours & Targets section of the Settings form
 const workingHoursSection = document.getElementById('workingHoursSection');
 const workingHoursToggle = document.getElementById('workingHoursToggle');
@@ -312,7 +304,7 @@ let isWeekStripExpanded = true;
 // The selected day's tab (Worklogs or Summary): one for every day, kept while the page is open
 // and back to Worklogs when it opens again (not stored).
 let selectedDayTab = 'worklogs';
-// The week's view (Daily, Weekly Summary, or Worklog History): kept while the page is open, across
+// The week's view (Daily, Weekly Summary, or Timesheet History): kept while the page is open, across
 // weeks, and back to Daily when it opens again (not stored).
 let selectedView = 'daily';
 
@@ -479,88 +471,149 @@ let hasUntestedChanges = false;
 // Public holidays (src/holidays/): Nager.Date data cached in storage, the indicators shown on the
 // weekday cards, and the settings section. Display only: nothing here touches worklogs.
 const holidayCache = createHolidayCache(platform.storage, { api: createNagerDateClient() });
-// Time Off (src/worklog/timeOff.js): periods the user won't be working, for every connection or
-// one, which take their working days' targets off. One list for every connection, saved period by
-// period as it changes; the week shown follows at once. Collapsible like the other sections:
-// collapsed when the page opens.
-createCollapsibleSection({ section: timeOffSection, toggle: timeOffToggle, body: timeOffBody }, { expanded: false });
-const timeOffSettings = createTimeOffSettings({
-  list: timeOffList,
-  addButton: timeOffAddBtn,
-  form: timeOffForm,
-  status: timeOffStatus,
-  summary: timeOffSummary
-}, {
-  async onSave(period) {
-    await settingsStore.saveTimeOffPeriod(period);
-    await showSavedTimeOff();
-  },
-  async onRemove(id) {
-    await settingsStore.removeTimeOffPeriod(id);
-    await showSavedTimeOff();
-  },
-  newId: () => crypto.randomUUID(),
-  workingDays: timeOffWorkingDays
-});
-
-// Other connections' schedules, for their Time Off's working days: each one's settings and public
-// holidays (its own createPublicHolidays(), from the shared cache), by site, read when a period
-// needs them and dropped when any connection's Working Hours or Public Holidays change. The
-// connection in use's are the page's own.
-const otherSiteSchedules = new Map();
+// Time Off (src/worklog/timeOff.js): time off entries, recorded from the calendar (Time Off, beside
+// Sync in the calendar navigation) in the worklog panel's place (src/ui/timeOffEditor.js), and
+// listed in the day's panel after its worklogs. One list for every connection, kept in this browser
+// and saved entry by entry; never sent to Jira. The week shown follows at once.
 
 /**
- * How many of a time off period's days are working days (countWorkingDays()): by its connection's
- * Working Hours & Targets, less the public holidays of its primary holiday country, as its targets
- * count them. Every connection's periods use the connection in use. Null until the connection's
- * settings are read, and for a period longer than a form allows (no holidays are loaded for it).
- * @param {{ startDate: string, endDate: string, scope: string }} period
+ * How many of a time off entry's days are working days (countWorkingDays()): by the connection in
+ * use's Working Hours & Targets, less the public holidays of its primary holiday country, as its
+ * targets count them. Null for an entry for another connection (whose schedule isn't the one shown),
+ * before the settings are read, and for an entry longer than the panel allows.
+ * @param {{ startDate: string, endDate: string, scope: string }} entry
  * @returns {number | null}
  */
-function timeOffWorkingDays(period) {
+function timeOffWorkingDays(entry) {
   const shown = connectionSiteShown();
-  const site = period.scope === TIME_OFF_ALL_CONNECTIONS ? shown : period.scope;
-  const schedule = site === shown ? { settings: savedSettings, holidays: publicHolidays } : scheduleForSite(site);
-  const days = periodDays(period);
-  if (!schedule?.settings || days.length > MAX_PERIOD_DAYS) return null;
-  const hours = schedule.settings.workingHours;
+  if (!savedSettings || (entry.scope !== TIME_OFF_ALL_CONNECTIONS && entry.scope !== shown)) return null;
+  const days = periodDays(entry);
+  if (days.length > MAX_PERIOD_DAYS) return null;
+  const hours = savedSettings.workingHours;
   return countWorkingDays(days, hours, {
-    holidays: schedule.holidays.indicatorsFor(days.map((day) => day.dateKey)),
-    holidayDaysOff: effectiveHolidayDaysOff(hours.holidayDaysOff, schedule.settings.publicHolidays.countryCodes)
+    holidays: publicHolidays.indicatorsFor(days.map((day) => day.dateKey)),
+    holidayDaysOff: effectiveHolidayDaysOff(hours.holidayDaysOff, savedSettings.publicHolidays.countryCodes)
   });
 }
 
-/**
- * Another connection's settings and public holidays, once read; null until then (the list counts
- * its periods' working days again when they're in).
- * @param {string} site
- */
-function scheduleForSite(site) {
-  if (!otherSiteSchedules.has(site)) {
-    otherSiteSchedules.set(site, null);
-    settingsStore.loadForSite(site).then((settings) => {
-      if (!otherSiteSchedules.has(site)) return;
-      const holidays = createPublicHolidays({ cache: holidayCache, onChange: () => timeOffSettings.refresh() });
-      otherSiteSchedules.set(site, { settings, holidays });
-      holidays.configure(settings.publicHolidays);
-    }, (err) => console.warn("Could not read a connection's settings for its time off:", err));
-  }
-  return otherSiteSchedules.get(site);
+/** The saved connections, for the time off panel's Applies to. */
+function timeOffConnections() {
+  return connections.connections.map((connection) => ({ site: connectionSite(connection), name: connectionName(connection) }));
 }
 
-// Any connection's Working Hours or Public Holidays changed, here or in another tab: the periods'
-// working days follow (the connection in use's also through showTargets()).
-platform.watchStorage((changes) => {
-  if (!['workingHours', 'workingHoursBySite', 'publicHolidaysBySite', 'publicHolidaysEnabled', 'publicHolidaysCountries']
-    .some((key) => key in changes)) return;
-  otherSiteSchedules.clear();
-  timeOffSettings.refresh();
-});
+/** A time off entry, by its ID, among every connection's; undefined when it's gone. */
+function findTimeOffEntry(id) {
+  return savedSettings?.timeOff.find((entry) => entry.id === id);
+}
 
-/** Reads the saved time off again, and shows it in Settings and on the week shown. */
+/**
+ * Opens the time off panel, in the worklog panel's place: to record an entry starting on `dateKey`
+ * (`entry` null), or to edit one. An open worklog panel is closed first, asking about unsaved
+ * changes as usual.
+ * @param {{ dateKey?: string, entry?: object | null }} options
+ */
+function openTimeOffPanel({ dateKey = '', entry = null }) {
+  closeDrawers();
+  if (worklogEditor) {
+    if (entry && worklogEditor.timeOffId === entry.id) {
+      worklogEditor.focus();
+      return;
+    }
+    if (!worklogEditor.requestClose()) return;
+  }
+  const id = entry?.id;
+  worklogEditor = openTimeOffEditor(worklogEditorRoot, {
+    entry,
+    dateKey,
+    connections: timeOffConnections(),
+    newId: () => crypto.randomUUID(),
+    workingDays: timeOffWorkingDays,
+    onSave: async (saved) => {
+      await settingsStore.saveTimeOffEntry(saved);
+      await showSavedTimeOff();
+      showToast(entry ? 'Time off updated.' : 'Time off recorded.', { success: true, subtitle: `${reasonLabel(saved.reason)} \u00b7 ${formatPeriodDates(saved)}` });
+    },
+    onDelete: entry ? () => deleteTimeOffEntry(entry) : undefined,
+    onClose: () => {
+      worklogEditor = null;
+      if (currentAggregatedData) renderDays(currentAggregatedData, currentBaseUrl);
+      // Back to Time Off for a new entry, or the entry's edit button where it was (the selected day,
+      // or Timesheet History's search, once it's gone).
+      (id ? timeOffViewScope().querySelector(`.time-off-edit-btn[data-time-off-id="${CSS.escape(id)}"]`) || timeOffFallbackFocus()
+        : recordTimeOffBtn)?.focus();
+    }
+  });
+  if (currentAggregatedData) renderDays(currentAggregatedData, currentBaseUrl);
+}
+
+/** Time Off, in the calendar navigation: an entry for the selected day, to start with (its dates can be changed in the panel). */
+function startRecordTimeOff() {
+  openTimeOffPanel({ dateKey: selectedDateKey });
+}
+
+/** Where the time off buttons shown are: Timesheet History's, while it shows, or the day's. */
+function timeOffViewScope() {
+  return currentClient && selectedView === 'history' ? worklogHistoryPanel.element : daysContainer;
+}
+
+/** Where focus goes when a time off button is gone: Timesheet History's search, or the selected day. */
+function timeOffFallbackFocus() {
+  return timeOffViewScope() === daysContainer ? selectedDayFocusTarget() : worklogHistoryPanel.element.querySelector('.worklog-history-search');
+}
+
+/** A time off entry's edit button (in the day's list, or in Timesheet History). */
+function editTimeOffEntry(id) {
+  const entry = findTimeOffEntry(id);
+  if (entry) openTimeOffPanel({ entry });
+}
+
+/** Deletes a time off entry (nothing else: the worklogs on its days stay as they are). */
+async function deleteTimeOffEntry(entry) {
+  await settingsStore.removeTimeOffEntry(entry.id);
+  await showSavedTimeOff();
+  showToast('Time off deleted.', { subtitle: `${reasonLabel(entry.reason)} \u00b7 ${formatPeriodDates(entry)}` });
+}
+
+/**
+ * Asks to confirm deleting a time off entry (its trash button), naming its reason and days. An open
+ * panel is closed first, asking about unsaved changes as usual.
+ * @param {string} id
+ */
+function confirmDeleteTimeOff(id) {
+  closeDrawers();
+  if (isDeleteDialogOpen) return;
+  if (worklogEditor && !worklogEditor.requestClose()) return;
+  const entry = findTimeOffEntry(id);
+  if (!entry) return;
+
+  isDeleteDialogOpen = true;
+  openDeleteWorklogDialog(deleteWorklogDialog, {
+    details: {
+      rows: [
+        ['Reason', entry.description ? `${reasonLabel(entry.reason)} \u00b7 ${entry.description}` : reasonLabel(entry.reason)],
+        ['Dates', formatPeriodDates(entry)]
+      ]
+    },
+    wording: DELETE_TIME_OFF_WORDING,
+    onDelete: () => deleteTimeOffEntry(entry),
+    onClose: (reason) => {
+      isDeleteDialogOpen = false;
+      ((reason === 'cancelled' && timeOffViewScope().querySelector(`.time-off-delete-btn[data-time-off-id="${CSS.escape(id)}"]`)) ||
+        timeOffFallbackFocus())?.focus();
+    }
+  });
+}
+
+const DELETE_TIME_OFF_WORDING = {
+  title: 'Delete time off?',
+  text: 'Its working days get their targets back. Worklogs logged on them stay as they are.',
+  confirm: 'Delete time off',
+  busy: 'Deleting…'
+};
+
+/** Reads the saved time off again, and shows it on the week shown. */
 async function showSavedTimeOff() {
   savedSettings = await settingsStore.load();
-  timeOffSettings.fill(savedSettings.timeOff);
   if (currentAggregatedData) renderDays(currentAggregatedData, currentBaseUrl);
 }
 
@@ -570,11 +623,16 @@ platform.watchStorage((changes) => {
   showSavedTimeOff().catch((err) => console.warn('Could not read the time off:', err));
 });
 
+// Counts the public holidays' arrivals, for Timesheet History's working days (historyTimeOff()).
+let holidaysRevision = 0;
 const publicHolidays = createPublicHolidays({
   cache: holidayCache,
   // Data that arrives after the week was rendered is added to its weekday cards in place, and the
   // Upcoming Public Holidays banner follows it (and any change of settings).
   onChange: () => {
+    // Timesheet History's time off counts its working days less the public holidays loaded.
+    holidaysRevision += 1;
+    if (currentClient && selectedView === 'history') worklogHistoryOptions();
     if (currentAggregatedData) {
       const holidays = holidaysForWeek(currentAggregatedData);
       updateHolidays(daysContainer, currentAggregatedData, holidays, { countryName: holidayCountryName });
@@ -916,8 +974,8 @@ function timeOffForWeek(week) {
  * @param {Map<string, object>} [holidays] - The week's public holidays, when already known
  */
 function showTargets(holidays) {
-  // The Time Off periods' working days follow the same schedule and holidays.
-  timeOffSettings.refresh();
+  // An open time off panel's working days follow the same schedule and holidays.
+  worklogEditor?.refresh?.();
   if (!currentAggregatedData) return;
   const targets = targetsForWeek(currentAggregatedData, holidays);
   updateTargets(daysContainer, currentAggregatedData, targets);
@@ -1199,7 +1257,7 @@ function updateSelectedDayMetric(targetDateKey) {
  */
 function renderDays(aggregatedData, baseUrl = '') {
   const holidays = holidaysForWeek(aggregatedData);
-  // Worklog History's panel is put back as it is: what had focus in it (its search, say) keeps it.
+  // Timesheet History's panel is put back as it is: what had focus in it (its search, say) keeps it.
   // (Only with a Jira site, which is set once the page's script has run, as is the panel.)
   const historyFocus = currentClient && worklogHistoryPanel.element.contains(document.activeElement) ? document.activeElement : null;
   renderWeek(daysContainer, aggregatedData, {
@@ -1223,6 +1281,9 @@ function renderDays(aggregatedData, baseUrl = '') {
     holidays,
     holidayCountryName,
     timeOff: timeOffForWeek(aggregatedData),
+    onEditTimeOff: editTimeOffEntry,
+    onDeleteTimeOff: confirmDeleteTimeOff,
+    editingTimeOffId: worklogEditor?.timeOffId,
     targets: targetsForWeek(aggregatedData, holidays),
     dayExpanded: isDayPanelExpanded,
     onToggleDay: (expanded) => { isDayPanelExpanded = expanded; },
@@ -1233,7 +1294,7 @@ function renderDays(aggregatedData, baseUrl = '') {
     view: selectedView,
     onSelectView: (view) => {
       selectedView = view;
-      // Worklog History asks Jira once it shows.
+      // Timesheet History asks Jira once it shows.
       if (view === 'history') loadWorklogHistory();
     },
     history: worklogHistoryOptions(),
@@ -1880,14 +1941,15 @@ function refreshActiveIssues({ keepShown = false } = {}) {
 }
 
 // ============================================================================
-// Worklog History of My Work
+// Timesheet History of My Work
 // ============================================================================
 
-// The worklogs the user submitted to Jira recently (src/ui/worklogHistory.js), from Jira alone: the
-// week's third view, beside Daily and Weekly Summary. Loaded once its tab is selected, for the period
-// chosen in Submitted (the last 7 days when the page opens; never remembered), and again on Sync,
-// Retry, or after a worklog is logged, edited, deleted, or submitted here. Each answer updates the
-// panel in place.
+// The worklogs the user submitted to Jira recently (src/ui/worklogHistory.js), and the time off
+// recorded here: the week's third view, beside Daily and Weekly Summary. The worklogs come from Jira
+// alone: loaded once its tab is selected, for the period chosen in Submitted (the last 7 days when
+// the page opens; never remembered), and again on Sync, Retry, or after a worklog is logged, edited,
+// deleted, or submitted here. Each answer updates the panel in place. The time off is this
+// browser's (historyTimeOff()), and follows every change at once.
 const worklogHistory = createWorklogHistoryLoader(() => worklogHistoryOptions());
 
 // The view's contents: one panel for the page, which keeps its search and filters as the week is
@@ -1898,8 +1960,25 @@ const worklogHistoryPanel = createWorklogHistoryPanel({
   sort: localStorage.getItem('jts-worklog-history-sort') ?? undefined,
   onSortChange: (sort) => localStorage.setItem('jts-worklog-history-sort', sort),
   onPeriodChange: () => loadWorklogHistory(),
-  onRetry: () => loadWorklogHistory({ force: true })
+  onRetry: () => loadWorklogHistory({ force: true }),
+  // Its time off rows' buttons, as in the day's list.
+  onEditTimeOff: editTimeOffEntry,
+  onDeleteTimeOff: confirmDeleteTimeOff
 });
+
+// The time off Timesheet History lists: the connection's (every connection's, and its own), each
+// with its calendar days and working days. Built again only when the settings (time off included),
+// the connection, or the public holidays loaded change, so the panel isn't drawn again for nothing.
+let historyTimeOffFrom = null;
+let historyTimeOffItems = [];
+function historyTimeOff() {
+  const from = [savedSettings, connectionSiteShown(), holidaysRevision];
+  if (!historyTimeOffFrom || from.some((value, index) => value !== historyTimeOffFrom[index])) {
+    historyTimeOffFrom = from;
+    historyTimeOffItems = timeOffHistoryItems(periodsForSite(savedSettings?.timeOff, connectionSiteShown()), { workingDays: timeOffWorkingDays });
+  }
+  return historyTimeOffItems;
+}
 
 /**
  * Loads the worklog history for the period shown, while it shows (its tab selected): nothing when
@@ -1915,13 +1994,13 @@ function loadWorklogHistory({ force = false } = {}) {
 }
 
 /**
- * Worklog History's options for the week's views (the panel, brought up to date), or undefined
+ * Timesheet History's options for the week's views (the panel, brought up to date), or undefined
  * without a Jira site.
  * @returns {object | undefined}
  */
 function worklogHistoryOptions() {
   if (!currentClient) return undefined;
-  worklogHistoryPanel.update({ state: worklogHistory.getState(currentClient), baseUrl: currentBaseUrl, timeFormat, now: new Date() });
+  worklogHistoryPanel.update({ state: worklogHistory.getState(currentClient), timeOff: historyTimeOff(), baseUrl: currentBaseUrl, timeFormat, now: new Date() });
   return worklogHistoryPanel;
 }
 
@@ -2868,7 +2947,7 @@ async function loadAndRenderWorklogs(options = {}) {
       includeRecentlyLogged: settings.showRecentlyLoggedIssues
     });
     checkViewFields(client, settings);
-    // Worklog History too, when it shows: on Sync, it asks Jira again.
+    // Timesheet History too, when it shows: on Sync, it asks Jira again.
     loadWorklogHistory({ force: Boolean(options.force) });
 
     const aggregated = await loadWeek(client, { monday, sunday });
@@ -3286,7 +3365,6 @@ function fillSettingsForm(settings) {
   workingHoursSettings.fill(settings.workingHours);
   applyStatusColors(document.documentElement, settings.workingHours.colors);
   showPrimaryCountry(settings);
-  timeOffSettings.fill(settings.timeOff);
 }
 
 /**
@@ -3333,7 +3411,6 @@ function fillConnectionForm(id, settings = savedSettings, { open = false } = {})
  * with nothing to cancel back to.
  */
 function showConnectionList() {
-  timeOffSettings.setConnections(connections.connections.map((connection) => ({ site: connectionSite(connection), name: connectionName(connection) })));
   const hasConnections = connections.connections.length > 0;
   const showsForm = !hasConnections || isConnectionFormOpen;
   connectionList.classList.toggle('hidden', showsForm);
@@ -3512,6 +3589,10 @@ async function loadSavedSettings() {
       return connectionsStore.load();
     }).catch(() => emptyConnections());
     applyActiveConnection();
+    // Time off recorded before 1.4.0 has no record of when it was recorded: it takes this moment,
+    // once, so Timesheet History lists it (src/settings/settingsStore.js). Should that fail, it's
+    // tried again on the next load; the calendar shows the time off either way.
+    await settingsStore.stampTimeOffRecordedTimes().catch((err) => console.warn('Could not date the time off:', err));
     const settings = await settingsStore.load();
     savedSettings = settings;
     fillSettingsForm(settings);
@@ -3584,6 +3665,10 @@ thisWeekBtn.addEventListener('click', () => {
   currentWeekStart = weekStartOf(new Date());
   selectedDateKey = getLocalDateKey(new Date());
   loadAndRenderWorklogs();
+});
+
+recordTimeOffBtn.addEventListener('click', () => {
+  startRecordTimeOff();
 });
 
 refreshWorklogsBtn.addEventListener('click', () => {

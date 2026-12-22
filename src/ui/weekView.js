@@ -14,7 +14,7 @@ import { renderTimerIcon } from './timerIcon.js';
 import { ALL_VIEW_ID, ALL_VIEW_NAME, dropPosition } from '../jira/customViews.js';
 import { tabAddButton, tabEditButton } from './tabBarButtons.js';
 import { countryFlag, indicatorCountries } from '../holidays/holidayIcons.js';
-import { timeOffLabel } from '../worklog/timeOff.js';
+import { timeOffLabel, reasonLabel, formatPeriodDates, periodDays, TIME_OFF_ALL_CONNECTIONS } from '../worklog/timeOff.js';
 
 // Daily duration that fills a weekday card's indicator bar on a day without a target (visual only).
 // A day with a target fills it at its target.
@@ -397,7 +397,7 @@ function renderHeaderTimer(controls, timer) {
 
 /**
  * Fills the Active timer (renderWeek() puts it below the weekly progress, or at the top of the
- * Weekly Summary and Worklog History): its label ("Active timer", or "Timer paused") on the first
+ * Weekly Summary and Timesheet History): its label ("Active timer", or "Timer paused") on the first
  * line; the timed issue (renderHeaderTimerSummary()) and its controls (renderHeaderTimer()) on the
  * second. Hidden, and empty, while no timer is active. The first call builds its contents; later
  * calls on the same container update them in place, and a control that had focus (Pause becoming
@@ -518,7 +518,7 @@ function uniqueIssues(issues) {
  * @param {'24h' | '12h'} [options.pending.timeFormat='24h'] - How the pending worklogs' start times are shown
  * @param {object} [options.pending.timer] - The timer, for Pending's Start timer buttons
  *   (renderPendingWorklogs()'s `timer`)
- * @param {object} [options.history] - Worklog History (src/ui/worklogHistory.js); with it, a third
+ * @param {object} [options.history] - Timesheet History (src/ui/worklogHistory.js); with it, a third
  *   group below the others (unless moved), apart from them: it never changes their contents
  * @param {HTMLElement} options.history.element - The panel, put in the group's body as it is
  * @param {() => { label: string, count: number | null, seconds: number | null }} options.history.header -
@@ -528,7 +528,7 @@ function uniqueIssues(issues) {
  * @param {(group: 'active' | 'pending' | 'history', expanded: boolean) => void} [options.onGroupToggle] -
  *   Called after a group's header expands or collapses that group (never another)
  * @param {string[]} [options.groupOrder] - The groups' order, by ID ('active', 'pending', 'history');
- *   groups it doesn't name follow in their default order (Issues, Worklog Queue, Worklog History)
+ *   groups it doesn't name follow in their default order (Issues, Worklog Queue, Timesheet History)
  * @param {(order: string[]) => void} [options.onGroupMove] - With it, and both groups shown, each
  *   group can be moved: dragged by the handle at the start of its header, or with Alt+Shift+Up /
  *   Down Arrow on its header button. The groups move in place (nothing is drawn again), then this is
@@ -968,14 +968,14 @@ function renderViewResults(view, views, { baseUrl, onLogWork, timer }) {
 }
 
 // Each group's icon, before its title (decorative): list-checks for Issues, clock for Pending
-// Worklogs, a clock turning back for Worklog History.
+// Worklogs, a clock turning back for Timesheet History.
 const GROUPS = [
   { id: 'active', label: 'Issues', icon: () => [
     svg('path', { d: 'm3 17 2 2 4-4' }), svg('path', { d: 'm3 7 2 2 4-4' }),
     svg('path', { d: 'M13 6h8' }), svg('path', { d: 'M13 12h8' }), svg('path', { d: 'M13 18h8' })] },
   { id: 'pending', label: 'Worklog Queue', icon: () => [
     svg('circle', { cx: '12', cy: '12', r: '10' }), svg('polyline', { points: '12 6 12 12 16 14' })] },
-  { id: 'history', label: 'Worklog History', icon: () => [
+  { id: 'history', label: 'Timesheet History', icon: () => [
     svg('path', { d: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' }), svg('path', { d: 'M3 3v5h5' }),
     svg('path', { d: 'M12 7v5l4 2' })] }
 ];
@@ -1068,7 +1068,7 @@ const gripIcon = () => svg('svg', { class: 'working-issues-group-grip', viewBox:
  * @param {HTMLElement | null} [options.announcer] - The section's status region
  * @param {string | null} [options.viewName] - The selected Issues view's name, for its header; none
  *   without view tabs
- * @param {object} [options.history] - renderWorkingIssues()'s `history`; no Worklog History group without it
+ * @param {object} [options.history] - renderWorkingIssues()'s `history`; no Timesheet History group without it
  * @returns {DocumentFragment}
  */
 function renderWorkingIssuesGroups(pending, activeCount, activeContent, { groupsExpanded, onGroupToggle, groupOrder, onGroupMove, announcer, viewName = null, history }) {
@@ -1184,7 +1184,7 @@ function renderWorkingIssuesGroups(pending, activeCount, activeContent, { groups
   // What the Worklog Queue header counts and totals: the selected group's tab.
   const pendingTab = pending ? pendingTabTotals(pending.entries, pending.tab, pending.groups) : null;
 
-  // What the Worklog History header names, counts, and totals: the period shown (in the view tabs'
+  // What the Timesheet History header names, counts, and totals: the period shown (in the view tabs'
   // blue, as it's what's chosen), once its worklogs are in.
   const historyHeader = history?.header();
 
@@ -1214,7 +1214,7 @@ function renderWorkingIssuesGroups(pending, activeCount, activeContent, { groups
       h('span', { class: 'working-issues-group-title' }, named || count === null ? label : `${label} (${count})`),
       named && renderGroupClassification(named, count));
     const groupBody = h('div', { id: `workingIssuesGroup-${id}`, class: 'working-issues-group-body' },
-      // Worklog History is one element for the page, put back here each time (src/ui/worklogHistory.js).
+      // Timesheet History is one element for the page, put back here each time (src/ui/worklogHistory.js).
       id === 'active' ? activeContent : id === 'history' ? history.element : renderPendingWorklogs({
         entries: pending.entries, site: pending.site, now: pending.now,
         onEdit: pending.onEdit, onDiscard: pending.onDiscard, onSubmit: pending.onSubmit,
@@ -1284,7 +1284,7 @@ function renderPendingTotal({ label, count, seconds }) {
 }
 
 /**
- * The Worklog History header's total: the time of the worklogs submitted in the period shown,
+ * The Timesheet History header's total: the time of the worklogs submitted in the period shown,
  * whatever the filters, in the Worklog Queue total's style.
  * @param {{ label: string, count: number, seconds: number }} header - The panel's header()
  * @returns {HTMLElement}
@@ -1452,7 +1452,7 @@ function timeOffMarker(periods) {
  * The time off icon: a calendar with a cross.
  * @param {string} className
  */
-function timeOffIcon(className) {
+export function timeOffIcon(className) {
   return svg('svg', { class: className, ...ICON_STROKE, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
     svg('rect', { x: '3', y: '4', width: '18', height: '18', rx: '2' }),
     svg('line', { x1: '16', y1: '2', x2: '16', y2: '6' }),
@@ -1460,6 +1460,56 @@ function timeOffIcon(className) {
     svg('line', { x1: '3', y1: '10', x2: '21', y2: '10' }),
     svg('line', { x1: '10', y1: '14', x2: '14', y2: '18' }),
     svg('line', { x1: '14', y1: '14', x2: '10', y2: '18' }));
+}
+
+/**
+ * A time off entry in the selected day's list, after its worklogs: its reason where a worklog has
+ * its issue ("Annual Leave"), its days and which connections it's for, its description, and "Time
+ * off" where a worklog has its duration (it's never worked time), then its edit and delete buttons.
+ *
+ * @param {{ id: string, startDate: string, endDate: string, reason: string, description: string, scope: string }} entry
+ * @param {{ editable?: boolean, deletable?: boolean, editing?: boolean }} [options]
+ * @returns {HTMLElement}
+ */
+export function renderTimeOffEntry(entry, { editable = false, deletable = false, editing = false } = {}) {
+  const reason = reasonLabel(entry.reason);
+  const days = periodDays(entry).length;
+  const dates = formatPeriodDates(entry);
+  const when = days === 1 ? 'Full day' : `${dates} \u00b7 ${days} days`;
+  const scope = entry.scope === TIME_OFF_ALL_CONNECTIONS ? 'All connections' : 'This connection';
+  return h('div', { class: `time-off-entry${editing ? ' is-editing' : ''}`, 'data-time-off-id': entry.id },
+    h('span', { class: 'time-off-entry-icon', 'aria-hidden': 'true' }, timeOffIcon('time-off-entry-icon-svg')),
+    h('div', { class: 'time-off-entry-body' },
+      h('span', { class: 'time-off-entry-reason' }, reason),
+      h('span', { class: 'time-off-entry-meta' }, `${when} \u00b7 ${scope}`),
+      entry.description && h('span', { class: 'time-off-entry-description' }, entry.description)),
+    h('div', { class: 'time-off-entry-side' },
+      h('span', { class: 'time-off-entry-badge' }, 'Time off'),
+      renderTimeOffActions(entry, { editable, deletable })));
+}
+
+/**
+ * A time off entry's edit and delete buttons (each with its ID in `data-time-off-id`), as in the
+ * day's list and in Timesheet History; null without either.
+ * @param {{ id: string, startDate: string, endDate: string, reason: string }} entry
+ * @param {{ editable?: boolean, deletable?: boolean, className?: string }} [options] - `className`: added to the group's
+ * @returns {HTMLElement | null}
+ */
+export function renderTimeOffActions(entry, { editable = false, deletable = false, className = '' } = {}) {
+  if (!editable && !deletable) return null;
+  const name = `${reasonLabel(entry.reason)}, ${formatPeriodDates(entry)}`;
+  return h('div', { class: `worklog-actions${className ? ` ${className}` : ''}` },
+    editable && h('button', { type: 'button', class: 'time-off-edit-btn', 'data-time-off-id': entry.id, 'aria-label': `Edit time off: ${name}`, title: 'Edit time off' },
+      buttonIcon(
+        svg('path', { d: 'M12 20h9' }),
+        svg('path', { d: 'M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z' }))),
+    deletable && h('button', { type: 'button', class: 'time-off-delete-btn', 'data-time-off-id': entry.id, 'aria-label': `Delete time off: ${name}`, title: 'Delete time off' },
+      buttonIcon(
+        svg('polyline', { points: '3 6 5 6 21 6' }),
+        svg('path', { d: 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6' }),
+        svg('path', { d: 'M10 11v6' }),
+        svg('path', { d: 'M14 11v6' }),
+        svg('path', { d: 'M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2' }))));
 }
 
 /**
@@ -1767,11 +1817,11 @@ const DAY_TABS = [
 const SUMMARY_TONES = 8;
 
 // The week's views, in order: the days (the default), the week's time as a whole, and the
-// worklogs submitted recently (only with renderWeek()'s `history`).
+// worklogs and time off submitted recently (only with renderWeek()'s `history`).
 const VIEWS = [
   { id: 'daily', label: 'Daily' },
   { id: 'weekly', label: 'Weekly Summary' },
-  { id: 'history', label: 'Worklog History' }
+  { id: 'history', label: 'Timesheet History' }
 ];
 
 /**
@@ -2148,9 +2198,15 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  * @param {Map<string, { icon: string, label: string, holidays?: Array<{ name: string, countryCodes: string[] }> }>} [options.holidays] -
  *   Public holidays shown as flags after a weekday's name, by date key (src/holidays/publicHolidays.js); display only
  * @param {(countryCode: string) => string} [options.holidayCountryName] - A country's name, for the holidays' tooltip
- * @param {Map<string, Array<{ reason: string, description: string }>>} [options.timeOff] - The connection's
- *   time off, by date key (src/worklog/timeOff.js timeOffByDate()): marked on the weekday cards and
- *   named in the selected day's panel; display only (the targets come with `targets`)
+ * @param {Map<string, Array<{ id: string, startDate: string, endDate: string, reason: string, description: string, scope: string }>>} [options.timeOff] -
+ *   The connection's time off entries, by date key (src/worklog/timeOff.js timeOffByDate()): marked
+ *   on the weekday cards (the icon, the stripes, and a Time off badge beside Today's), named in the
+ *   selected day's panel, and listed after its worklogs; display only (the targets come with `targets`)
+ * @param {(id: string) => void} [options.onEditTimeOff] - Called when a time off entry's edit button
+ *   is clicked; no edit buttons without it
+ * @param {(id: string) => void} [options.onDeleteTimeOff] - Called when a time off entry's delete
+ *   button is clicked; no delete buttons without it
+ * @param {string} [options.editingTimeOffId] - The time off entry open in its panel, highlighted in the list
  * @param {boolean} [options.dayExpanded] - Whether the selected day's panel shows its worklogs;
  *   collapsed otherwise. One state for every day.
  * @param {(expanded: boolean) => void} [options.onToggleDay] - Called after the selected day's
@@ -2164,10 +2220,10 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  * @param {(tab: 'worklogs' | 'summary') => void} [options.onSelectDayTab] - Called after another
  *   tab of the selected day is chosen; the panel switches tabs itself
  * @param {'daily' | 'weekly' | 'history'} [options.view] - The week's view: Daily (the weekday cards
- *   and the selected day's panel; the default), Weekly Summary, or Worklog History. My Work is below each.
+ *   and the selected day's panel; the default), Weekly Summary, or Timesheet History. My Work is below each.
  * @param {(view: 'daily' | 'weekly' | 'history') => void} [options.onSelectView] - Called after
  *   another view is chosen; the page switches views itself
- * @param {{ element: HTMLElement }} [options.history] - Worklog History (src/ui/worklogHistory.js):
+ * @param {{ element: HTMLElement }} [options.history] - Timesheet History (src/ui/worklogHistory.js):
  *   the third view, its panel put in as it is (one element for the page); no such tab without it
  * @param {(issue: { issueId: string, issueKey: string, issueSummary: string }) => void} [options.onLogWorkOnIssue] -
  *   Called with an issue when its log work (plus) button in the Weekly Summary is clicked; no such
@@ -2183,7 +2239,7 @@ function renderWeeklySummary(week, baseUrl, actions, targets) {
  *   updateTargets() updates them in place.
  * @param {'24h' | '12h'} [options.timeFormat='24h'] - How the worklogs' start times are shown
  */
-export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, timeOff, dayExpanded = false, onToggleDay, weekExpanded = true, onToggleWeek, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat, history }) {
+export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onSelectDay, onAddWorklog, onEditWorklog, onLogWork, onDeleteWorklog, editingWorklogId, justSaved, workingIssues, holidays, holidayCountryName, timeOff, onEditTimeOff, onDeleteTimeOff, editingTimeOffId, dayExpanded = false, onToggleDay, weekExpanded = true, onToggleWeek, dayTab = DAY_TABS[0].id, onSelectDayTab, view = VIEWS[0].id, onSelectView, onLogWorkOnIssue, timer, targets, timeFormat, history }) {
   const shownProgress = container.querySelector('.week-progress');
   const previousProgress = shownProgress && !shownProgress.classList.contains('hidden')
     ? shownProgress.querySelector('.week-progress-fill')?.getAttribute('style') ?? null
@@ -2219,10 +2275,13 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
         h('span', { class: 'day-holidays' }),
         // The time off icon, after the flags, on a day off only.
         timeOff?.get(day.dateKey) && timeOffMarker(timeOff.get(day.dateKey))),
-      // The day number, with the Today badge on the right of its row.
+      // The day number, with the Today and Time off badges on the right of its row (both on a day
+      // off today: side by side, or one above the other on a card too narrow for that).
       h('span', { class: 'day-date-row' },
         h('span', { class: 'day-date' }, String(day.dayOfMonth)),
-        day.isToday && h('span', { class: 'badge-today' }, 'Today')),
+        (day.isToday || timeOff?.get(day.dateKey)) && h('span', { class: 'day-badges' },
+          day.isToday && h('span', { class: 'badge-today' }, 'Today'),
+          timeOff?.get(day.dateKey) && h('span', { class: 'badge-time-off' }, 'Time off'))),
       h('span', { class: 'day-duration' }, day.formattedTotal),
       h('span', { class: 'day-count' }, `${day.worklogCount} ${day.worklogCount === 1 ? 'worklog' : 'worklogs'}`),
       h('span', { class: 'day-indicator', 'aria-hidden': 'true' },
@@ -2291,7 +2350,8 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
       svg('polyline', { points: '6 9 12 15 18 9' })),
     h('span', { class: 'day-panel-titles' },
       h('span', { class: 'day-panel-title' }, `${selectedDay.dayName}, ${LONG_DATE_FORMAT.format(selectedDay.date)}`),
-      h('span', { class: 'day-panel-meta' }, `${countLabel} \u2022 ${selectedDay.formattedTotal} total`),
+      // A day with time off tells its worked time apart from it: "1 worklog • 4h 00m worked".
+      h('span', { class: 'day-panel-meta' }, `${countLabel} \u2022 ${selectedDay.formattedTotal} ${selectedTimeOff ? 'worked' : 'total'}`),
       // The day's time off and its reason, when it's one: "Time off · Annual Leave · Trip".
       selectedTimeOff && h('span', { class: 'day-panel-time-off' },
         timeOffIcon('day-panel-time-off-icon'), `Time off \u00b7 ${timeOffLabel(selectedTimeOff)}`)));
@@ -2354,13 +2414,34 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
     worklogsPanel.appendChild(emptyPlaceholder);
   }
 
+  // The day's time off entries, after its worklogs (before the empty state of a day without any).
+  if (selectedTimeOff) {
+    const entries = h('div', { class: 'time-off-entries' }, selectedTimeOff.map((entry) => renderTimeOffEntry(entry, {
+      editable: Boolean(onEditTimeOff), deletable: Boolean(onDeleteTimeOff), editing: entry.id === editingTimeOffId
+    })));
+    entries.addEventListener('click', (event) => {
+      const editBtn = event.target.closest('.time-off-edit-btn');
+      if (editBtn) onEditTimeOff?.(editBtn.dataset.timeOffId);
+      const deleteBtn = event.target.closest('.time-off-delete-btn');
+      if (deleteBtn) onDeleteTimeOff?.(deleteBtn.dataset.timeOffId);
+    });
+    if (selectedDay.worklogs.length > 0) worklogsPanel.appendChild(entries);
+    else worklogsPanel.prepend(entries);
+  }
+
   if (selectedDay.worklogs.length === 0) {
-    // A day without worklogs: only its empty state, without the tabs.
+    // A day without worklogs: only its empty state (and its time off), without the tabs.
     body.append(...worklogsPanel.childNodes);
   } else {
     const summary = summarizeByIssue(selectedDay.worklogs);
     const summaryPanel = h('div', { id: 'selectedDaySummary', class: 'day-tab-panel', role: 'tabpanel', 'aria-labelledby': 'dayTab-summary' },
-      renderDaySummary(summary, baseUrl));
+      renderDaySummary(summary, baseUrl),
+      // A day with time off: its time worked, and its time off apart from it (never counted as worked).
+      selectedTimeOff && h('dl', { class: 'day-summary-breakdown' },
+        h('dt', {}, 'Time worked'),
+        h('dd', {}, selectedDay.formattedTotal),
+        h('dt', {}, 'Time off'),
+        h('dd', {}, `${selectedTimeOff.map((entry) => reasonLabel(entry.reason)).join(', ')} \u00b7 Full day`)));
     body.append(
       renderTabs(DAY_TABS.map((tab) => ({ ...tab, count: tab.id === 'worklogs' ? selectedDay.worklogs.length : summary.issues.length })),
         { worklogs: worklogsPanel, summary: summaryPanel }, dayTab, onSelectDayTab, { className: 'day-tabs', idPrefix: 'dayTab', label: 'Selected day' }),
@@ -2374,11 +2455,11 @@ export function renderWeek(container, week, { selectedDateKey, baseUrl = '', onS
   // The Weekly Summary view, from the same week, and the tabs that choose between the two views.
   const weeklyView = h('div', { id: 'weeklySummaryView', class: 'week-view-panel', role: 'tabpanel', 'aria-labelledby': 'viewTab-weekly' },
     renderWeeklySummary(week, baseUrl, { onLogWork: onLogWorkOnIssue, timer }, targets));
-  // Worklog History, the worklogs submitted recently, whatever week is shown.
+  // Timesheet History, the worklogs and time off submitted recently, whatever week is shown.
   const historyView = history && h('div', { id: 'worklogHistoryView', class: 'week-view-panel worklog-history-view', role: 'tabpanel', 'aria-labelledby': 'viewTab-history' },
     history.element);
   // The one Active timer follows the selected view: below the weekly progress in Daily, at the top
-  // of the Weekly Summary and of Worklog History (which have no weekly progress).
+  // of the Weekly Summary and of Timesheet History (which have no weekly progress).
   const viewPanels = { daily: dailyView, weekly: weeklyView, history: historyView };
   // The weekday cards' chevron, right of the tabs, only matters in Daily: elsewhere it keeps its place
   // (the tabs don't move) but is out of sight and reach.

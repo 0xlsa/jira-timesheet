@@ -85,24 +85,21 @@ export function createDeleteWorklogSession(onDelete) {
 /**
  * Builds the dialog contents.
  *
- * @param {ReturnType<typeof describeWorklogForDeletion>} details
+ * @param {ReturnType<typeof describeWorklogForDeletion> | { rows: Array<[string, string]> }} details -
+ *   A worklog's, or (another record, such as a time off entry) the rows to show, as label and value
  * @param {typeof DELETE_WORDING} [wording] - What the dialog says (deleting from Jira by default)
  * @returns {HTMLElement} The dialog body
  */
 export function renderDeleteWorklogDialog(details, wording = DELETE_WORDING) {
   const issue = details.issueSummary ? `${details.issueKey} · ${details.issueSummary}` : details.issueKey;
   const date = details.startTime ? `${details.date}, started ${details.startTime}` : details.date;
+  const rows = details.rows ?? [['Issue', issue], ['Date', date], ['Duration', details.duration]];
 
   return h('div', { class: 'confirm-dialog-body' },
     h('h2', { class: 'confirm-dialog-title', id: 'deleteWorklogTitle' }, wording.title),
     h('p', { class: 'confirm-dialog-text', id: 'deleteWorklogText' }, wording.text),
     h('dl', { class: 'confirm-dialog-details' },
-      h('dt', {}, 'Issue'),
-      h('dd', {}, issue),
-      h('dt', {}, 'Date'),
-      h('dd', {}, date),
-      h('dt', {}, 'Duration'),
-      h('dd', {}, details.duration)),
+      rows.flatMap(([label, value]) => [h('dt', {}, label), h('dd', {}, value)])),
     h('div', { class: 'panel-alert alert-danger confirm-dialog-error hidden', role: 'alert' },
       h('div', { class: 'alert-content' }, h('p', { 'data-delete-error': true }))),
     h('div', { class: 'confirm-dialog-actions' },

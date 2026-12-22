@@ -1,5 +1,5 @@
 /**
- * Loads Worklog History's worklogs (JiraClient.getSubmittedWorklogs()) and reports each state it
+ * Loads Timesheet History's worklogs (JiraClient.getSubmittedWorklogs()) and reports each state it
  * goes through. No DOM: the page controller renders the states, and asks for a load only while the
  * history is shown, so nothing is asked of Jira for a collapsed group.
  *

@@ -54,7 +54,8 @@ describe('WeekView - public holidays', () => {
     assert.deepEqual(friday.querySelector('.day-card-top').children.map((el) => el.className), ['day-name', 'day-holidays']);
     assert.equal(friday.querySelector('.day-name').textContent, 'Fri');
     assert.equal(friday.querySelector('.day-card-top').querySelectorAll('.day-holiday-flag').length, 2);
-    assert.deepEqual(friday.querySelector('.day-date-row').children.map((el) => [el.className, el.textContent]), [['day-date', '25'], ['badge-today', 'Today']]);
+    assert.deepEqual(friday.querySelector('.day-date-row').children.map((el) => [el.className, el.textContent]), [['day-date', '25'], ['day-badges', 'Today']]);
+    assert.deepEqual(friday.querySelector('.day-badges').children.map((el) => el.className), ['badge-today']);
   });
 
   it('shows country flags only, no festive icon: one, two, or two and "+N"', () => {
@@ -106,20 +107,25 @@ describe('WeekView - public holidays', () => {
   it('shows the Today badge on a normal (non-holiday) day, and only the number on other days', () => {
     const { container } = render(UK, new Date(2026, 11, 22));
     const row = (dateKey) => card(container, dateKey).querySelector('.day-date-row').children.map((el) => el.className);
-    assert.deepEqual(row('2026-12-22'), ['day-date', 'badge-today']);
+    assert.deepEqual(row('2026-12-22'), ['day-date', 'day-badges']);
+    assert.ok(card(container, '2026-12-22').querySelector('.day-badges').querySelector('.badge-today'));
     assert.deepEqual(row('2026-12-23'), ['day-date']);
     assert.equal(card(container, '2026-12-22').querySelector('.day-holidays').children.length, 0);
   });
 
-  it('lays out the day number row with the Today badge at its right end', () => {
+  it('lays out the day number row with the Today badge (and Time off\'s, in the same style) at its right end', () => {
     const css = readFileSync(new URL('../options.css', import.meta.url), 'utf8');
     const rule = (selector) => css.match(new RegExp(`^${selector.replace(/\./g, '\\.')} \\{([^}]*)\\}`, 'm'))?.[1] ?? '';
     assert.match(rule('.day-date-row'), /display: flex;/);
     assert.match(rule('.day-date-row'), /justify-content: space-between;/);
     assert.match(rule('.day-date-row'), /width: 100%;/);
-    assert.match(rule('.badge-today'), /flex-shrink: 0;/);
-    assert.match(rule('.badge-today'), /font-size: 10px;/);
-    assert.match(rule('.badge-today'), /padding: 2px 6px;/);
+    assert.match(rule('.day-badges'), /flex-wrap: wrap;/, 'one above the other on a narrow card');
+    assert.match(rule('.day-badges'), /justify-content: flex-end;/, 'at the right end');
+    const badges = css.match(/^\.badge-today,\n\.badge-time-off \{([^}]*)\}/m)?.[1] ?? '';
+    assert.match(badges, /flex-shrink: 0;/);
+    assert.match(badges, /font-size: 10px;/);
+    assert.match(badges, /padding: 2px 6px;/);
+    assert.match(badges, /text-transform: uppercase;/);
   });
 
   it('updates the flags in place: another country, or the feature turned off', () => {

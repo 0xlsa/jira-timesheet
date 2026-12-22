@@ -777,11 +777,18 @@ body {
   justify-content: flex-end;
 }
 
+.btn.btn-time-off,
 .btn.btn-refresh {
   padding: 6px 12px;
   font-size: 12px;
 }
 
+/* Sync is its icon alone: as tall as Time Off beside it */
+.btn.btn-refresh {
+  align-self: stretch;
+}
+
+.btn-time-off .icon,
 .btn-refresh .icon {
   width: 14px;
   height: 14px;
@@ -1379,23 +1386,38 @@ body {
   opacity: 1;
 }
 
-/* The day number on the left, the Today badge (today only) on the right of its row. */
+/* The day number on the left, the Today and Time off badges on the right of its row. Badges that
+   don't fit beside the number (Time off, on a narrow card) wrap to a line of their own under it,
+   still at the right; Today alone always fits. */
 .day-date-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: 2px 4px;
   width: 100%;
 }
 
 .day-date {
+  flex-shrink: 0;
   font-size: 20px;
   font-weight: 700;
   line-height: 1.2;
   color: var(--text-main);
 }
 
-.badge-today {
+/* The badges, at the right end: side by side, or one above the other when they don't fit. */
+.day-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 4px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.badge-today,
+.badge-time-off {
   flex-shrink: 0;
   font-size: 10px;
   font-weight: 700;
@@ -1405,6 +1427,13 @@ body {
   background-color: var(--primary-light);
   padding: 2px 6px;
   border-radius: var(--radius-xs);
+  white-space: nowrap;
+}
+
+/* Time off: Today's badge in the time off icon's grey, so the two never read as one. */
+.badge-time-off {
+  color: var(--text-subtle);
+  background-color: var(--bg-hover);
 }
 
 .day-duration {
@@ -1690,7 +1719,7 @@ body {
   }
 }
 
-/* Daily, Weekly Summary, and Worklog History: equal parts of one segmented control across the full
+/* Daily, Weekly Summary, and Timesheet History: equal parts of one segmented control across the full
    width, each a bordered button, the selected one in the selected tabs' blue. Unlike the selected
    day's underlined tabs, a control of its own, as it changes the whole view. */
 .view-tabs {
@@ -2205,7 +2234,7 @@ body {
   color: var(--success);
 }
 
-/* Day total with the add worklog button beside it */
+/* Day total with the Record time off and add worklog buttons beside it */
 .day-panel-side {
   display: flex;
   align-items: center;
@@ -2741,6 +2770,8 @@ body {
 .worklog-log-btn,
 .worklog-edit-btn,
 .worklog-delete-btn,
+.time-off-edit-btn,
+.time-off-delete-btn,
 .pending-timer-btn,
 .pending-submit-btn,
 .pending-edit-btn,
@@ -2762,6 +2793,8 @@ body {
 .worklog-log-btn:hover,
 .worklog-edit-btn:hover,
 .worklog-delete-btn:hover,
+.time-off-edit-btn:hover,
+.time-off-delete-btn:hover,
 .pending-timer-btn:hover,
 .pending-submit-btn:hover,
 .pending-edit-btn:hover,
@@ -2774,6 +2807,8 @@ body {
 .worklog-log-btn:focus-visible,
 .worklog-edit-btn:focus-visible,
 .worklog-delete-btn:focus-visible,
+.time-off-edit-btn:focus-visible,
+.time-off-delete-btn:focus-visible,
 .pending-timer-btn:focus-visible,
 .pending-submit-btn:focus-visible,
 .pending-edit-btn:focus-visible,
@@ -2786,6 +2821,8 @@ body {
 .worklog-log-btn .icon,
 .worklog-edit-btn .icon,
 .worklog-delete-btn .icon,
+.time-off-edit-btn .icon,
+.time-off-delete-btn .icon,
 .pending-timer-btn .icon,
 .pending-submit-btn .icon,
 .pending-edit-btn .icon,
@@ -2796,6 +2833,7 @@ body {
 }
 
 .worklog-delete-btn:hover,
+.time-off-delete-btn:hover,
 .pending-discard-btn:hover {
   color: var(--danger);
   background-color: var(--danger-bg);
@@ -3914,7 +3952,7 @@ body {
   flex-shrink: 0;
 }
 
-/* Worklog History (src/ui/worklogHistory.js), My Work's third group: its icon in a purple accent,
+/* Timesheet History (src/ui/worklogHistory.js), My Work's third group: its icon in a purple accent,
    and its header like the Worklog Queue's: its title, then the period in blue and its count, on one
    line, the period's total time at the far right. */
 .working-issues-group-icon.is-history {
@@ -3941,9 +3979,9 @@ body {
   white-space: nowrap;
 }
 
-/* The filters, above the list: the search, the period, and the order on one line, the search
-   taking the room left; on a narrow window, the search above the other two. Smaller than the
-   Settings form's fields. */
+/* The filters, above the list: the search, the period, the type, and the order on one line, the
+   search taking the room left; on a narrow window, the search above the other three. Smaller than
+   the Settings form's fields. */
 .worklog-history-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -4176,6 +4214,45 @@ body {
   color: var(--text-muted);
 }
 
+/* A time off row: "Time off" where a worklog has its issue key, in the calendar's Time off badge
+   grey (never a link), then its reason where a worklog has its summary; its edit and delete
+   buttons where a worklog has its duration. */
+.worklog-history-time-off-badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-subtle);
+  background-color: var(--bg-hover);
+  white-space: nowrap;
+}
+
+.worklog-history-time-off-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.worklog-history-time-off-reason {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.worklog-history-days {
+  white-space: nowrap;
+}
+
+.worklog-history-actions {
+  margin-top: -2px;
+}
+
 .worklog-history-more {
   margin: 8px 0 6px;
 }
@@ -4185,22 +4262,20 @@ body {
   margin-bottom: 8px;
 }
 
-/* Narrow: the search on a line of its own, then the period and the order side by side, sharing
-   the line, each select taking what's left beside its label */
+/* Narrow: the search on a line of its own, then the period, the type, and the order side by side,
+   each select taking what's left beside its label; one that wouldn't fit whole goes on to the next
+   line rather than cut its choice short */
 @media (max-width: 600px) {
   .worklog-history-search-field {
     flex-basis: 100%;
   }
 
   .worklog-history-field {
-    flex: 1 1 0;
-    min-width: 0;
+    flex: 1 1 auto;
   }
 
   .worklog-history-field select {
-    flex: 1 1 0;
-    width: 0;
-    min-width: 0;
+    flex: 1 1 auto;
   }
 }
 
@@ -4637,11 +4712,13 @@ body {
 }
 
 .worklog-editor input,
+.worklog-editor select,
 .worklog-editor textarea {
   color-scheme: dark;
 }
 
 [data-theme="light"] .worklog-editor input,
+[data-theme="light"] .worklog-editor select,
 [data-theme="light"] .worklog-editor textarea {
   color-scheme: light;
 }
@@ -7211,129 +7288,143 @@ select:disabled {
 }
 
 /* ==========================================================================
-   Time Off (Settings; src/ui/timeOffSettings.js): the periods, like Additional Assignment Fields'
-   list, each with Edit and Delete; the form below them, while adding or editing one.
+   Time Off entries (src/worklog/timeOff.js): in the selected day's panel, after its worklogs, in a
+   container like theirs, each row like a worklog's (the calendar icon where the issue key is, the
+   reason where its summary is, "Time off" where its duration is, then edit and delete); and the
+   time off panel (src/ui/timeOffEditor.js), in the worklog panel's place and style.
    ========================================================================== */
 
-.time-off-hint {
-  margin: 0 0 10px;
-}
-
-.time-off-list {
+.time-off-entries {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 0 0 10px;
-  padding: 0;
-  list-style: none;
+  padding: 0 14px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
 }
 
-.time-off-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px 6px 8px 12px;
-  background-color: var(--bg-card-highlight);
-  border: 1px solid var(--border-subtle);
+/* After the worklogs, or before a day's empty state */
+.worklog-list + .time-off-entries,
+.time-off-entries + .empty-day-placeholder {
+  margin-top: 8px;
+}
+
+.time-off-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 12px;
+  position: relative;
+  isolation: isolate;
+  padding: 8px 0;
+}
+
+.time-off-entry + .time-off-entry {
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* The entry open in the time off panel: the editing worklog's band */
+.time-off-entry.is-editing::before {
+  content: '';
+  position: absolute;
+  inset: 3px -8px;
+  z-index: -1;
   border-radius: var(--radius-sm);
-  font-size: 13px;
-  color: var(--text-main);
+  background-color: var(--primary-light);
+  box-shadow: inset 0 0 0 1px var(--primary-border);
+  pointer-events: none;
 }
 
-.time-off-item.is-editing {
-  border-color: var(--primary-border);
+.time-off-entry-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  color: var(--text-muted);
+  background-color: var(--bg-hover);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
 }
 
-.time-off-item-text {
+.time-off-entry-icon-svg {
+  width: 15px;
+  height: 15px;
+}
+
+.time-off-entry-body {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  padding-top: 4px;
 }
 
-.time-off-item-dates {
+.time-off-entry-reason {
+  font-size: 13px;
   font-weight: 600;
+  color: var(--text-main);
+  line-height: 1.4;
 }
 
-.time-off-item-meta,
-.time-off-item-description {
+.time-off-entry-meta,
+.time-off-entry-description {
   font-size: 12px;
   color: var(--text-subtle);
   overflow-wrap: anywhere;
 }
 
-.time-off-item-actions {
+.time-off-entry-side {
   display: flex;
-  flex-shrink: 0;
-  gap: 2px;
-  margin-left: auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
 }
 
-.time-off-action-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  background: none;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--text-subtle);
-  cursor: pointer;
-}
-
-.time-off-action-btn svg {
-  width: 14px;
-  height: 14px;
-}
-
-.time-off-action-btn:hover {
-  color: var(--text-main);
-  background-color: var(--bg-hover);
-}
-
-.time-off-delete-btn:hover {
-  color: var(--danger);
-}
-
-.time-off-action-btn:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 1px;
-}
-
-.time-off-form {
-  margin: 0 0 10px;
-  padding: 12px;
-  background-color: var(--bg-card-highlight);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-}
-
-.time-off-form-title {
-  margin-bottom: 10px;
+/* Where a worklog has its duration: never worked time, so grey, not the duration's blue */
+.time-off-entry-badge {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
+  color: var(--text-subtle);
+  background-color: var(--bg-hover);
+  border: 1px solid var(--border-color);
+  padding: 3px 12px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+/* The Summary tab of a day with time off: its time worked, and its time off apart from it */
+.day-summary-breakdown {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+
+.day-summary-breakdown dt {
+  color: var(--text-subtle);
+}
+
+.day-summary-breakdown dd {
+  margin: 0;
   color: var(--text-main);
+  font-variant-numeric: tabular-nums;
 }
 
-.time-off-form .time-off-field {
-  margin-bottom: 10px;
-}
-
-.time-off-dates {
+/* The time off panel's first and last day, side by side */
+.time-off-editor-dates {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 12px;
 }
 
-.time-off-form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+.editor-fields .time-off-editor-days {
+  margin: -8px 0 14px;
 }
 
-.time-off-status {
-  margin-top: 8px;
-  color: var(--danger);
+.editor-fields .time-off-editor-days:empty {
+  display: none;
 }

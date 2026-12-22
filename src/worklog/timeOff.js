@@ -1,17 +1,26 @@
 /**
- * Time Off: periods the user won't be working (annual leave, sick leave, and so on), which take
- * their working days' targets off in Working Hours & Targets (src/worklog/workingHours.js
- * evaluateWeek()). No DOM, no storage, and no Jira: Settings edits the periods, the settings store
- * keeps them, and the week view shows them.
+ * Time Off: the days the user isn't working (annual leave, sick leave, and so on), recorded in the
+ * timesheet as entries of their own, as work is recorded as worklogs. An entry is a full-day absence
+ * for one day or several in a row; it stays in the timesheet once its days are over, and can be
+ * edited or deleted like any other record. On a working day it takes the target off in Working
+ * Hours & Targets (src/worklog/workingHours.js evaluateWeek()); the worklogs logged on its days are
+ * never touched.
  *
- * A period is { id, startDate, endDate, reason, description, scope }:
+ * No DOM, no storage, and no Jira: the calendar records entries (src/ui/timeOffEditor.js), the
+ * settings store keeps them (the `timeOff` key, src/settings/settingsStore.js), and the week view
+ * shows them. An entry belongs to no provider: it's never sent to Jira, nor stored as a worklog.
+ *
+ * An entry is { id, startDate, endDate, reason, description, scope }:
  * - startDate, endDate: calendar dates, 'YYYY-MM-DD', both included; the end never before the
  *   start. They're compared as text, never as timestamps, so no time zone can move a day.
  * - reason: a TIME_OFF_REASONS id.
  * - description: optional, plain text, at most MAX_DESCRIPTION_LENGTH characters.
- * - scope: TIME_OFF_ALL_CONNECTIONS, or one Jira connection's site (`${deploymentType}|${baseUrl}`,
+ * - scope: TIME_OFF_ALL_CONNECTIONS, or one connection's site (`${deploymentType}|${baseUrl}`,
  *   connectionSite() in src/settings/connections.js), the identity every connection's own settings
- *   use. A period for a connection applies only while that connection is in use.
+ *   use. An entry for a connection applies only while that connection is in use.
+ *
+ * Time Off was a Settings section in 1.3.0, whose "periods" had this same shape under the same key:
+ * they read as entries, unchanged (the functions below still call an entry a period).
  */
 
 import { getLocalDateKey } from './worklogUtils.js';
@@ -63,21 +72,34 @@ export function validateTimeOff({ startDate, endDate }) {
   return errors;
 }
 
+/** An instant as an ISO string, or undefined when it isn't one. */
+function timestamp(value) {
+  const time = typeof value === 'string' ? Date.parse(value) : NaN;
+  return isNaN(time) ? undefined : new Date(time).toISOString();
+}
+
 /**
  * A stored period, checked: null when its dates aren't valid (it's then left out). A reason it
- * doesn't know reads as Other, a missing scope as every connection.
+ * doesn't know reads as Other, a missing scope as every connection. When it was recorded
+ * (`created`) and last saved (`updated`), ISO timestamps, are kept when known: Timesheet History
+ * lists an entry by when it was recorded. 1.3.0's periods have neither until the page dates them
+ * (settingsStore.stampTimeOffRecordedTimes()) or they're saved.
  * @param {unknown} raw
  */
 export function normalizePeriod(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id) return null;
   if (!isDateKey(raw.startDate) || !isDateKey(raw.endDate) || raw.endDate < raw.startDate) return null;
+  const created = timestamp(raw.created);
+  const updated = timestamp(raw.updated);
   return {
     id: raw.id,
     startDate: raw.startDate,
     endDate: raw.endDate,
     reason: TIME_OFF_REASONS.some((item) => item.id === raw.reason) ? raw.reason : 'other',
     description: typeof raw.description === 'string' ? raw.description.trim().slice(0, MAX_DESCRIPTION_LENGTH) : '',
-    scope: typeof raw.scope === 'string' && raw.scope ? raw.scope : TIME_OFF_ALL_CONNECTIONS
+    scope: typeof raw.scope === 'string' && raw.scope ? raw.scope : TIME_OFF_ALL_CONNECTIONS,
+    ...(created && { created }),
+    ...(updated && { updated })
   };
 }
 
@@ -158,15 +180,27 @@ export function timeOffLabel(periods) {
   return periods.map((period) => [reasonLabel(period.reason), period.description].filter(Boolean).join(' · ')).join('; ');
 }
 
+// The dates are formatted in UTC from their own numbers (utcDate()), so the time zone never changes
+// the day shown.
+const DAY_FORMAT = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const DAY_WITH_YEAR_FORMAT = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+
+/** A date key's day, as a timestamp at its midnight UTC. */
+const utcDate = (dateKey) => {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return Date.UTC(year, month - 1, day);
+};
+
 /**
- * The periods with one added, or replacing the one with its ID; in date order.
- * @param {Array<object>} periods
- * @param {object} period
+ * An entry's dates: "Mon, Dec 22, 2026", or "Mon, Dec 22 – Fri, Dec 26, 2026" (the first day's
+ * year only when it's not the last day's).
+ * @param {{ startDate: string, endDate: string }} period
  */
-export function withPeriod(periods, period) {
-  const valid = normalizePeriod(period);
-  if (!valid) return normalizeTimeOff(periods);
-  return normalizeTimeOff([...(periods ?? []).filter((item) => item?.id !== valid.id), valid]);
+export function formatPeriodDates({ startDate, endDate }) {
+  const end = DAY_WITH_YEAR_FORMAT.format(utcDate(endDate));
+  if (startDate === endDate) return end;
+  const sameYear = startDate.slice(0, 4) === endDate.slice(0, 4);
+  return `${(sameYear ? DAY_FORMAT : DAY_WITH_YEAR_FORMAT).format(utcDate(startDate))} – ${end}`;
 }
 
 /**

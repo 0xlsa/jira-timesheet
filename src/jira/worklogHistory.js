@@ -1,5 +1,5 @@
 /**
- * Worklog History (My Work): the worklogs the user submitted to Jira in a recent period, found by
+ * Timesheet History (My Work): the worklogs the user submitted to Jira in a recent period, found by
  * when each was submitted (its `created` time), whatever day its work was logged against. Only the
  * query and the period live here; JiraClient.getSubmittedWorklogs() reads the worklogs.
  *
