@@ -19,6 +19,8 @@ How to maintain this file (see "Changelog" under "Development and tests" in READ
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
 ### Changed
 
 - Time Off is now part of your timesheet, recorded like work rather than set up in Settings. Time Off, the new button beside Sync in the calendar navigation, records a full-day absence for a day or a range of days, with its reason (Annual Leave, Personal Leave, Sick Leave, or Other), the connections it's for (all of them or one), and an optional description. <!-- highlight -->
