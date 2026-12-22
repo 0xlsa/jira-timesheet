@@ -46,6 +46,10 @@ Show the official public holidays of one or more countries on the timesheet:
 
 ![Timesheet for Jira: Public Holidays settings](docs/screenshots/public-holidays-settings.png)
 
+Record your time off, for every connection or one, and see each period in calendar days and working days:
+
+![Timesheet for Jira: Time Off settings](docs/screenshots/time-off-settings.png)
+
 Press **?** for the keyboard shortcuts:
 
 ![Timesheet for Jira: keyboard shortcuts](docs/screenshots/keyboard-shortcuts.png)

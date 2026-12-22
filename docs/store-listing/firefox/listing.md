@@ -93,7 +93,8 @@ Recommended 1280×800 (1.6:1); no count limit. Proposed set, in this order:
 6. `docs/screenshots/connection-settings-cloud.png`: connection settings for Jira Cloud
 7. `docs/screenshots/connection-settings-data-center.png`: connection settings for Jira Data Center / Server
 8. `docs/screenshots/public-holidays-settings.png`: Public Holidays settings
-9. `docs/screenshots/keyboard-shortcuts.png`: the keyboard shortcuts
+9. `docs/screenshots/time-off-settings.png`: Time Off settings
+10. `docs/screenshots/keyboard-shortcuts.png`: the keyboard shortcuts
 
 The screenshots are 1280×800 PNG, captured in Chrome from the real options page with demonstration data by `docs/screenshots/source/capture.py` (the extension looks the same in Firefox). They show the KAN sample worklogs, the account name "Luciano de Sa", and the site `0xlsa.atlassian.net`; decide whether that's acceptable in public screenshots. The timer and pending worklog are seeded demonstration state, and Public Holidays is set to Italy, so the banner shows its next holiday, All Saints' Day on Nov 1. The connection settings screenshots have blank fields, and the Public Holidays one shows Jira Connection collapsed, so no email or token appears.
 
